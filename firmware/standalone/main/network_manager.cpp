@@ -91,7 +91,6 @@ void NotifyConnectionState(bool connected) {
 
 esp_err_t SaveCredentials(const std::string& ssid, const std::string& password);
 void SavePendingCredentials();
-esp_err_t StopProvisioning();
 esp_err_t StartProvisioning();
 
 void MarkStaOutageStarted() {
@@ -923,14 +922,6 @@ esp_err_t StartProvisioning() {
     chatai::diagnostics::Add("WIFI_RECOVERY", "AP_STARTED",
                              g_provisioning_ssid.c_str());
     return ESP_OK;
-}
-
-esp_err_t StopProvisioning() {
-    std::lock_guard<std::mutex> provisioning_lock(g_provisioning_mutex);
-    if (!g_provisioning_started.exchange(false)) return ESP_OK;
-    const esp_err_t result = esp_wifi_set_mode(WIFI_MODE_STA);
-    ESP_LOGI(kTag, "Wi-Fi setup AP stopped after station connection");
-    return result;
 }
 
 void EventHandler(void*, esp_event_base_t event_base, int32_t event_id, void* event_data) {
