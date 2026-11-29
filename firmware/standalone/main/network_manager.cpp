@@ -119,16 +119,12 @@ void WifiReconnectTask(void*) {
                 g_reconnect_attempts.store(0);
                 g_next_reconnect_ticks.store(0);
                 g_next_ap_retry_ticks.store(0);
-                if (g_provisioning_started.load() && !g_connection_pending.load()) {
-                    const esp_err_t stop_result = StopProvisioning();
-                    if (stop_result == ESP_OK) {
-                        chatai::diagnostics::Add(
-                            "WIFI_RECOVERY", "AP_STOPPED",
-                            "STA remained connected for 60000 ms; router LAN is stable");
-                    } else {
-                        chatai::diagnostics::Add(
-                            "WIFI_RECOVERY", "AP_STOP_FAILED", esp_err_to_name(stop_result));
-                    }
+                // Keep SoftAP available permanently as an independent
+                // Web Admin and OTA path. STA stability must not disable it.
+                if (g_provisioning_started.load()) {
+                    chatai::diagnostics::Add(
+                        "WIFI_RECOVERY", "AP_PERSISTENT",
+                        "STA is stable; management SoftAP remains enabled");
                 }
             }
         } else if (g_has_credentials.load() && !g_connection_pending.load() && g_initialized) {
@@ -718,8 +714,8 @@ async function pollWifiStatus(){
     wifiStatus.textContent=state.message;
     if(state.state===1||state.state===2)setTimeout(pollWifiStatus,1500);
     else if(state.state===3){
-      wifiStatus.textContent=state.message+" IP: "+state.ip+
-        ". Hãy chuyển iPhone sang Wi-Fi nhà rồi mở http://"+state.ip+"/admin để tiếp tục quản trị.";
+      wifiStatus.textContent=state.message+" IP router: "+state.ip+
+        ". Web Admin vẫn truy cập được qua Wi-Fi ChatAI-TPIOS tại http://192.168.50.1/admin hoặc qua router tại http://"+state.ip+"/admin.";
     }
   }catch(error){
     wifiStatus.textContent=error.message;
@@ -867,10 +863,11 @@ esp_err_t StartHttpServer() {
 
 esp_err_t StartProvisioning() {
     std::lock_guard<std::mutex> provisioning_lock(g_provisioning_mutex);
-    // Reapply APSTA/AP configuration even when provisioning was already
-    // marked active: a failed STA association can leave the shared radio
-    // on the router's channel and make the setup AP unreachable.
-    const bool was_started = g_provisioning_started.exchange(true);
+    // Do not restart AP DHCP or rewrite its configuration on every STA
+    // disconnect; that would evict the phone managing the device.
+    // In AP+STA mode the driver keeps both interfaces on the shared channel.
+    if (g_provisioning_started.load()) return ESP_OK;
+    g_provisioning_started.store(true);
 
     if (g_ap_netif == nullptr) {
         g_ap_netif = esp_netif_create_default_wifi_ap();
@@ -921,10 +918,9 @@ esp_err_t StartProvisioning() {
         return result;
     }
 
-    ESP_LOGI(kTag, "Open Wi-Fi setup AP %s: ssid=%s ip=192.168.50.1",
-             was_started ? "restored" : "started", g_provisioning_ssid.c_str());
-    chatai::diagnostics::Add("WIFI_RECOVERY",
-                             was_started ? "AP_RESTORED" : "AP_STARTED",
+    ESP_LOGI(kTag, "Open Wi-Fi management AP started: ssid=%s ip=192.168.50.1",
+             g_provisioning_ssid.c_str());
+    chatai::diagnostics::Add("WIFI_RECOVERY", "AP_STARTED",
                              g_provisioning_ssid.c_str());
     return ESP_OK;
 }
