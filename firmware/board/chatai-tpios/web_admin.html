@@ -44,8 +44,8 @@ header small{display:block}
 
 <section id="otaSection" class="hidden">
 <h2>Cập nhật firmware (OTA)</h2>
-<p>Chọn file BIN OTA hoặc ZIP chứa firmware BIN. Không chọn file USB-FLASH merged.</p>
-<label for="otaFile">Firmware (.bin hoặc .zip)</label>
+<p>Chọn ZIP OTA tải trực tiếp từ mục Releases. ZIP chỉ chứa một file BIN ứng dụng; không dùng file USB-FLASH.</p>
+<label for="otaFile">Gói firmware OTA (.zip hoặc BIN tương thích)</label>
 <input id="otaFile" type="file" accept=".bin,.zip,application/octet-stream,application/zip">
 <div id="otaFileInfo" class="muted"></div>
 <button id="otaUpload" type="button">Nạp firmware</button>
