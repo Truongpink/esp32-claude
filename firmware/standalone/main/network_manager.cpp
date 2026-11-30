@@ -128,13 +128,8 @@ void WifiReconnectTask(void*) {
                 g_reconnect_attempts.store(0);
                 g_next_reconnect_ticks.store(0);
                 g_next_ap_retry_ticks.store(0);
-                // Keep SoftAP available permanently as an independent
-                // Web Admin and OTA path. STA stability must not disable it.
-                if (g_provisioning_started.load()) {
-                    chatai::diagnostics::Add(
-                        "WIFI_RECOVERY", "AP_PERSISTENT",
-                        "STA is stable; management SoftAP remains enabled");
-                }
+                // Provisioning AP is normally stopped shortly after STA
+                // receives IPv4; recovery AP is only started after an outage.
             }
         } else if (g_connection_pending.load() && g_initialized) {
             const TickType_t due = g_next_reconnect_ticks.load();
