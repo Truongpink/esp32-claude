@@ -15,8 +15,8 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
-extern const char web_admin_html_start[] asm("_binary_boards_chatai_tpios_web_admin_html_start");
-extern const char web_admin_html_end[] asm("_binary_boards_chatai_tpios_web_admin_html_end");
+extern const char web_admin_html_start[] asm("_binary_web_admin_html_start");
+extern const char web_admin_html_end[] asm("_binary_web_admin_html_end");
 
 namespace {
 constexpr char TAG[] = "WebAdmin";
