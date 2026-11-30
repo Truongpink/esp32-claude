@@ -31,10 +31,48 @@ jobs:
       - name: Rename USB image to an unambiguous ChatAI filename
         run: sudo mv xiaozhi-src/build/merged-binary.bin xiaozhi-src/build/ChatAI-TPIOS-v0.1.1-USB-FLASH.bin
 
+      - name: Prepare application-only OTA BIN and ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s xiaozhi-src/build/xiaozhi.bin
+          cp xiaozhi-src/build/xiaozhi.bin xiaozhi-src/build/ChatAI-TPIOS-v0.1.1-OTA.bin
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZIP_STORED, ZipFile
+          build = Path("xiaozhi-src/build")
+          firmware = build / "ChatAI-TPIOS-v0.1.1-OTA.bin"
+          archive = build / "ChatAI-TPIOS-v0.1.1-OTA.zip"
+          with ZipFile(archive, "w", compression=ZIP_STORED) as zf:
+              zf.write(firmware, firmware.name)
+          with ZipFile(archive) as zf:
+              names = zf.namelist()
+              assert names == [firmware.name], names
+              assert zf.getinfo(firmware.name).file_size == firmware.stat().st_size
+          print(f"OTA BIN: {firmware.stat().st_size} bytes")
+          print(f"OTA ZIP: {archive.stat().st_size} bytes (stored, no compression)")
+          PY
+
       - name: Upload complete USB flash image
         uses: actions/upload-artifact@v4
         with:
           name: ChatAI-TPIOS-v0.1.1-USB-FLASH
           path: xiaozhi-src/build/ChatAI-TPIOS-v0.1.1-USB-FLASH.bin
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload application-only OTA BIN
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChatAI-TPIOS-v0.1.1-OTA-BIN
+          path: xiaozhi-src/build/ChatAI-TPIOS-v0.1.1-OTA.bin
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload application-only OTA ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChatAI-TPIOS-v0.1.1-OTA-ZIP
+          path: xiaozhi-src/build/ChatAI-TPIOS-v0.1.1-OTA.zip
           if-no-files-found: error
           retention-days: 14
