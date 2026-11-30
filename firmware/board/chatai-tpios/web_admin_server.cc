@@ -352,6 +352,18 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
         return ESP_OK;
     }
 
+    // A saved setting is not a live connection. Clear an old failure only when
+    // there is no currently active session; an open session continues using
+    // the credentials with which it was established until it is closed.
+    const GeminiRuntimeStatus runtime = WebAdminServer::GetGeminiRuntimeStatus();
+    if (runtime.session != "active" && runtime.session != "listening" &&
+        runtime.session != "speaking") {
+        const bool ready_to_connect = cJSON_IsTrue(enabled) && !expected_key.empty();
+        WebAdminServer::SetGeminiRuntimeStatus(
+            ready_to_connect ? "configured" : "disabled",
+            "not_attempted", "not_started", "inactive");
+    }
+
     cJSON* response = cJSON_CreateObject();
     cJSON_AddStringToObject(response, "message", "Đã lưu và xác minh cấu hình trong NVS. Gemini sẽ đọc cấu hình mới ở lần kết nối tiếp theo.");
     cJSON_AddBoolToObject(response, "key_configured", !expected_key.empty());
