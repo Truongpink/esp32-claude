@@ -12,6 +12,8 @@
 #include <mutex>
 #include <string>
 #include <cstring>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 
 extern const char index_html_start[] asm("_binary_wifi_configuration_html_start");
 
