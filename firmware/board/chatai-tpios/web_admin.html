@@ -205,46 +205,52 @@ const transportLabels={
  authentication_rejected:'Máy chủ từ chối xác thực',network_unavailable:'Mạng không khả dụng',
  disconnected:'Đã ngắt kết nối',error:'Lỗi truyền tải',transport_error:'Lỗi truyền tải'
 };
+const setupLabels={not_started:'Chưa gửi',waiting:'Đang chờ xác nhận',complete:'Hoàn tất',failed:'Thất bại',timeout:'Hết thời gian chờ',disconnected:'Đã ngắt'};
+const sessionLabels={inactive:'Không hoạt động',active:'Đang mở',listening:'Đang nghe',speaking:'Đang phát âm thanh'};
 async function loadAdmin(loadConfig=false){
+ let status;
  try{
   const s=await fetch('/api/status',{cache:'no-store'});
   if(!s.ok)throw Error('HTTP '+s.status);
-  const status=await s.json();
-  $('adminSection').classList.remove('hidden');$('geminiSection').classList.remove('hidden');$('helpSection').classList.remove('hidden');$('otaSection').classList.remove('hidden');
-  const dnsTls=status.gemini_transport==='connected'?'DNS/TCP/TLS và WebSocket handshake: Thành công':
-   status.gemini_transport==='dns_failed'?'DNS: Thất bại':
-   status.gemini_transport==='tls_failed'?'TLS: Thất bại':
-   status.gemini_transport==='connecting'?'DNS/TLS/WebSocket: Đang kiểm tra':'DNS/TLS: Chưa xác nhận';
-  const age=Number(status.gemini_status_age_ms||0);
-  const eventAge=age<1000?'vừa cập nhật':Math.floor(age/1000)+' giây trước';
-  $('status').textContent=
-   'Firmware: ChatAI TPIOS '+(status.firmware_version||'không rõ')+
-   '\nFile BIN: '+(status.firmware_file||'không rõ')+
-   '\nĐang chạy: '+(status.running_partition||'unknown')+
-   '\nPhân vùng khởi động: '+(status.boot_partition||'unknown')+
-   '\nTrạng thái OTA: '+(status.ota_state||'unknown')+
-   '\nWi-Fi: '+(status.network_connected?'Đã kết nối':'Chưa kết nối')+
-   '\nSSID: '+(status.ssid||'—')+
-   '\nIP: '+(status.ip||'—')+
-   '\nGemini bật: '+(status.enabled?'Có':'Không')+
-   '\nAPI Key: '+(status.key_configured?'Đã lưu (chưa xác thực)':'Chưa cấu hình')+
-   '\nGemini: '+(geminiLabels[status.gemini_phase]||'Chưa có dữ liệu')+
-   '\nTransport: '+(transportLabels[status.gemini_transport]||status.gemini_transport||'Chưa có dữ liệu')+
-   '\nDNS/TLS: '+dnsTls+
-   '\nGemini Setup: '+(status.gemini_setup||'Chưa có dữ liệu')+
-   '\nPhiên: '+(status.gemini_session||'Chưa có dữ liệu')+
-   '\nLỗi gần nhất: '+(status.gemini_last_error||'Không có')+
-   '\nLần đổi trạng thái Gemini: '+eventAge+
-   '\nWeb Admin cập nhật: '+new Date().toLocaleTimeString();
-  if(loadConfig){
-   const r=await fetch('/api/config',{cache:'no-store'});
-   if(!r.ok)throw Error('Không tải được cấu hình Gemini (HTTP '+r.status+').');
-   const cfg=await r.json();
-   $('model').value=cfg.model;$('prompt').value=cfg.system_prompt;$('enabled').checked=cfg.enabled;
-  }
+  status=await s.json();
  }catch(e){
   $('adminSection').classList.remove('hidden');
   $('status').textContent='MẤT LIÊN LẠC VỚI ESP32. Dữ liệu trạng thái trước đó không còn được xem là hiện tại.\nChi tiết: '+e.message+'\nThời điểm kiểm tra: '+new Date().toLocaleTimeString();
+  return;
+ }
+ $('adminSection').classList.remove('hidden');$('geminiSection').classList.remove('hidden');$('helpSection').classList.remove('hidden');$('otaSection').classList.remove('hidden');
+ const dnsTls=status.gemini_transport==='connected'?'DNS/TCP/TLS và WebSocket handshake: Thành công':
+  status.gemini_transport==='dns_failed'?'DNS: Thất bại':
+  status.gemini_transport==='tls_failed'?'TLS: Thất bại':
+  status.gemini_transport==='connecting'?'DNS/TLS/WebSocket: Đang kiểm tra':'DNS/TLS: Chưa xác nhận';
+ const age=Number(status.gemini_status_age_ms||0);
+ const eventAge=age<1000?'vừa cập nhật':Math.floor(age/1000)+' giây trước';
+ $('status').textContent=
+  'Firmware: ChatAI TPIOS '+(status.firmware_version||'không rõ')+
+  '\nFile BIN: '+(status.firmware_file||'không rõ')+
+  '\nĐang chạy: '+(status.running_partition||'unknown')+
+  '\nPhân vùng khởi động: '+(status.boot_partition||'unknown')+
+  '\nTrạng thái OTA: '+(status.ota_state||'unknown')+
+  '\nWi-Fi: '+(status.network_connected?'Đã kết nối':'Chưa kết nối')+
+  '\nSSID: '+(status.ssid||'—')+
+  '\nIP: '+(status.ip||'—')+
+  '\nGemini bật: '+(status.enabled?'Có':'Không')+
+  '\nAPI Key: '+(status.key_configured?'Đã lưu (chưa xác thực)':'Chưa cấu hình')+
+  '\nGemini: '+(geminiLabels[status.gemini_phase]||'Chưa có dữ liệu')+
+  '\nTransport: '+(transportLabels[status.gemini_transport]||status.gemini_transport||'Chưa có dữ liệu')+
+  '\nDNS/TLS: '+dnsTls+
+  '\nGemini Setup: '+(setupLabels[status.gemini_setup]||status.gemini_setup||'Chưa có dữ liệu')+
+  '\nPhiên: '+(sessionLabels[status.gemini_session]||status.gemini_session||'Chưa có dữ liệu')+
+  '\nLỗi gần nhất: '+(status.gemini_last_error||'Không có')+
+  '\nLần đổi trạng thái Gemini: '+eventAge+
+  '\nWeb Admin cập nhật: '+new Date().toLocaleTimeString();
+ if(loadConfig){
+  try{
+   const r=await fetch('/api/config',{cache:'no-store'});
+   if(!r.ok)throw Error('HTTP '+r.status);
+   const cfg=await r.json();
+   $('model').value=cfg.model;$('prompt').value=cfg.system_prompt;$('enabled').checked=cfg.enabled;
+  }catch(e){$('result').textContent='Không tải được cấu hình Gemini: '+e.message;}
  }
 }
 $('config').addEventListener('submit',async e=>{
