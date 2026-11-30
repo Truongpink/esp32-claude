@@ -17,6 +17,15 @@ jobs:
         with:
           ref: main
 
+      - name: Define one firmware version for this workflow run
+        id: firmware_version
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="v0.1.1-build-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"
+          echo "value=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Firmware version: ${VERSION}"
+
       - name: Prepare pinned XiaoZhi source and ChatAI overlay
         run: python3 scripts/prepare_upstream.py
 
@@ -32,52 +41,52 @@ jobs:
         run: sudo chown -R "$(id -u):$(id -g)" xiaozhi-src/build
 
       - name: Rename USB image to an unambiguous ChatAI filename
-        run: mv xiaozhi-src/build/merged-binary.bin xiaozhi-src/build/ChatAI-TPIOS-v0.1.1-USB-FLASH.bin
+        env:
+          FIRMWARE_VERSION: ${{ steps.firmware_version.outputs.value }}
+        run: mv xiaozhi-src/build/merged-binary.bin "xiaozhi-src/build/ChatAI-TPIOS-${FIRMWARE_VERSION}-USB-FLASH.bin"
 
-      - name: Prepare application-only OTA BIN and ZIP
+      - name: Prepare one application-only OTA ZIP
         shell: bash
+        env:
+          FIRMWARE_VERSION: ${{ steps.firmware_version.outputs.value }}
         run: |
           set -euo pipefail
-          test -s xiaozhi-src/build/xiaozhi.bin
-          cp xiaozhi-src/build/xiaozhi.bin xiaozhi-src/build/ChatAI-TPIOS-v0.1.1-OTA.bin
-          python3 - <<'PY'
+          BUILD_DIR="xiaozhi-src/build"
+          OTA_BASENAME="ChatAI-TPIOS-${FIRMWARE_VERSION}-OTA"
+          test -s "${BUILD_DIR}/xiaozhi.bin"
+          cp "${BUILD_DIR}/xiaozhi.bin" "${BUILD_DIR}/${OTA_BASENAME}.bin"
+          python3 - "${BUILD_DIR}" "${OTA_BASENAME}" <<'PY'
           from pathlib import Path
+          import sys
           from zipfile import ZIP_STORED, ZipFile
-          build = Path("xiaozhi-src/build")
-          firmware = build / "ChatAI-TPIOS-v0.1.1-OTA.bin"
-          archive = build / "ChatAI-TPIOS-v0.1.1-OTA.zip"
+
+          build = Path(sys.argv[1])
+          basename = sys.argv[2]
+          firmware = build / f"{basename}.bin"
+          archive = build / f"{basename}.zip"
           with ZipFile(archive, "w", compression=ZIP_STORED) as zf:
               zf.write(firmware, firmware.name)
           with ZipFile(archive) as zf:
               names = zf.namelist()
               assert names == [firmware.name], names
               assert zf.getinfo(firmware.name).file_size == firmware.stat().st_size
-          print(f"OTA BIN: {firmware.stat().st_size} bytes")
-          print(f"OTA ZIP: {archive.stat().st_size} bytes (stored, no compression)")
+          print(f"OTA version: {basename.removesuffix('-OTA')}")
+          print(f"OTA BIN inside ZIP: {firmware.name} ({firmware.stat().st_size} bytes)")
+          print(f"OTA ZIP: {archive.name} ({archive.stat().st_size} bytes)")
           PY
 
-      - name: Upload complete USB flash image
+      - name: Upload USB flash image
         uses: actions/upload-artifact@v4
         with:
-          name: ChatAI-TPIOS-v0.1.1-USB-FLASH
-          path: xiaozhi-src/build/ChatAI-TPIOS-v0.1.1-USB-FLASH.bin
+          name: ChatAI-TPIOS-${{ steps.firmware_version.outputs.value }}-USB-FLASH
+          path: xiaozhi-src/build/ChatAI-TPIOS-${{ steps.firmware_version.outputs.value }}-USB-FLASH.bin
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload application-only OTA BIN
+      - name: Upload the single OTA ZIP artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ChatAI-TPIOS-v0.1.1-OTA-BIN
-          path: xiaozhi-src/build/ChatAI-TPIOS-v0.1.1-OTA.bin
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload application-only OTA ZIP
-        uses: actions/upload-artifact@v4
-        with:
-          name: ChatAI-TPIOS-v0.1.1-OTA-ZIP
-          path: |
-            xiaozhi-src/build/ChatAI-TPIOS-v0.1.1-OTA.bin
-            xiaozhi-src/build/ChatAI-TPIOS-v0.1.1-OTA.zip
+          name: ChatAI-TPIOS-${{ steps.firmware_version.outputs.value }}-OTA
+          path: xiaozhi-src/build/ChatAI-TPIOS-${{ steps.firmware_version.outputs.value }}-OTA.zip
           if-no-files-found: error
           retention-days: 14

@@ -15,7 +15,8 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
-extern const char index_html_start[] asm("_binary_wifi_configuration_html_start");
+extern const char web_admin_html_start[] asm("_binary_boards_chatai_tpios_web_admin_html_start");
+extern const char web_admin_html_end[] asm("_binary_boards_chatai_tpios_web_admin_html_end");
 
 namespace {
 constexpr char TAG[] = "WebAdmin";
@@ -44,8 +45,12 @@ void SendError(httpd_req_t* req, const char* status, const char* message) {
 
 esp_err_t IndexHandler(httpd_req_t* req) {
     httpd_resp_set_type(req, "text/html; charset=utf-8");
-    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    return httpd_resp_sendstr(req, index_html_start);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+    httpd_resp_set_hdr(req, "Pragma", "no-cache");
+    httpd_resp_set_hdr(req, "Expires", "0");
+    httpd_resp_set_hdr(req, "X-ChatAI-Admin-Source", "firmware-embedded");
+    const size_t html_size = static_cast<size_t>(web_admin_html_end - web_admin_html_start);
+    return httpd_resp_send(req, web_admin_html_start, html_size);
 }
 
 esp_err_t StatusHandler(httpd_req_t* req) {

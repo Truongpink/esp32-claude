@@ -122,37 +122,46 @@ function readZipEntry(fileBuffer){
   if(compressed===0xFFFFFFFF||size===0xFFFFFFFF)throw Error('ZIP64 không được hỗ trợ trong bản OTA này.');
   const nameLen=view.getUint16(p+28,true),extraLen=view.getUint16(p+30,true),commentLen=view.getUint16(p+32,true),localOffset=view.getUint32(p+42,true);
   if(p+46+nameLen+extraLen+commentLen>bytes.length)throw Error('Mục ZIP bị cắt hoặc không hợp lệ.');
-  const name=new TextDecoder().decode(bytes.slice(p+46,p+46+nameLen));
-  if(name.toLowerCase().endsWith('.bin')&&!/usb-flash|merged-binary/i.test(name))candidates.push({name,method,compressed,size,localOffset});
+  const name=new TextDecoder().decode(bytes.slice(p+46,p+46+nameLen)),lower=name.toLowerCase();
+  if(lower.endsWith('.bin')&&!/usb-flash|merged-binary/i.test(lower))candidates.push({name,method,compressed,size,localOffset,type:'bin'});
+  else if(lower.endsWith('.zip'))candidates.push({name,method,compressed,size,localOffset,type:'zip'});
   p+=46+nameLen+extraLen+commentLen;
  }
- if(!candidates.length)throw Error('ZIP không chứa firmware BIN OTA.');
- let entry=candidates.find(x=>/ota/i.test(x.name))||null;
- if(!entry&&candidates.length===1)entry=candidates[0];
- if(!entry)throw Error('ZIP có nhiều file BIN, không xác định được firmware OTA.');
- if(entry.size>0x3F0000)throw Error('Firmware trong ZIP vượt quá dung lượng phân vùng OTA 4,128,768 byte.');
+ if(candidates.length!==1)throw Error('ZIP phải chứa đúng một file BIN OTA hoặc một ZIP OTA bên trong.');
+ const entry=candidates[0];
+ if(entry.type==='bin'&&entry.size>0x3F0000)throw Error('Firmware trong ZIP vượt quá dung lượng phân vùng OTA 4,128,768 byte.');
  const o=entry.localOffset;
  if(o+30>bytes.length||view.getUint32(o,true)!==0x04034b50)throw Error('Header firmware trong ZIP không hợp lệ.');
  const nameLen=view.getUint16(o+26,true),extraLen=view.getUint16(o+28,true),start=o+30+nameLen+extraLen;
- if(start+entry.compressed>bytes.length)throw Error('Dữ liệu BIN trong ZIP bị thiếu.');
+ if(start+entry.compressed>bytes.length)throw Error('Dữ liệu trong ZIP bị thiếu.');
  return {entry,data:new Blob([bytes.slice(start,start+entry.compressed)])};
 }
-async function extractOtaBin(file){
- if(/usb-flash|merged-binary/i.test(file.name))throw Error('Đây là BIN nạp USB, không phải BIN OTA. Hãy chọn artifact OTA-BIN hoặc OTA-ZIP.');
- if(/\.bin$/i.test(file.name)){
-  return {blob:file,name:file.name};
- }
- if(!/\.zip$/i.test(file.name))throw Error('Chỉ hỗ trợ file .bin hoặc .zip.');
- const parsed=readZipEntry(await file.arrayBuffer());
+async function unpackZipEntry(fileBuffer){
+ const parsed=readZipEntry(fileBuffer),entry=parsed.entry;
  let blob;
- if(parsed.entry.method===0)blob=parsed.data;
- else if(parsed.entry.method===8){
-  if(typeof DecompressionStream==='undefined')throw Error('Trình duyệt này chưa hỗ trợ giải nén ZIP DEFLATE. Hãy chọn file OTA BIN.');
+ if(entry.method===0)blob=parsed.data;
+ else if(entry.method===8){
+  if(typeof DecompressionStream==='undefined')throw Error('Safari chưa hỗ trợ giải nén ZIP DEFLATE. Hãy dùng ZIP OTA không nén.');
   try{blob=await new Response(parsed.data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();}
-  catch(e){throw Error('Không giải nén được BIN trong ZIP: '+e.message);}
+  catch(e){throw Error('Không giải nén được ZIP: '+e.message);}
  }else throw Error('ZIP dùng kiểu nén không hỗ trợ.');
- if(blob.size!==parsed.entry.size)throw Error('Kích thước BIN sau giải nén không khớp.');
- return {blob,name:parsed.entry.name.split('/').pop()};
+ if(blob.size!==entry.size)throw Error('Kích thước dữ liệu sau giải nén không khớp.');
+ return {entry,blob};
+}
+async function extractOtaBin(file){
+ if(/usb-flash|merged-binary/i.test(file.name))throw Error('Đây là BIN nạp USB, không phải BIN OTA. Hãy chọn gói OTA ZIP.');
+ if(/\.bin$/i.test(file.name))return {blob:file,name:file.name};
+ if(!/\.zip$/i.test(file.name))throw Error('Chỉ hỗ trợ file .bin hoặc .zip.');
+ let current=file;
+ for(let depth=0;depth<3;depth++){
+  const unpacked=await unpackZipEntry(await current.arrayBuffer());
+  if(unpacked.entry.type==='bin'){
+   if(/usb-flash|merged-binary/i.test(unpacked.entry.name))throw Error('ZIP chứa USB-FLASH merged, không thể dùng OTA.');
+   return {blob:unpacked.blob,name:unpacked.entry.name.split('/').pop()};
+  }
+  current=unpacked.blob;
+ }
+ throw Error('ZIP lồng quá nhiều lớp; không tìm thấy BIN OTA.');
 }
 $('otaFile').addEventListener('change',()=>{
  const file=$('otaFile').files[0];$('otaResult').textContent='';$('otaProgress').value=0;

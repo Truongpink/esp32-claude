@@ -71,7 +71,18 @@ cmake = UPSTREAM / "main" / "CMakeLists.txt"
 replace_once(
     cmake,
     'set(MAIN_PRIV_REQUIRES_EXTRA "")\n',
-    'set(MAIN_PRIV_REQUIRES_EXTRA "")\nlist(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_http_server)\n',
+    'set(MAIN_PRIV_REQUIRES_EXTRA "")\n'
+    'set(MAIN_EMBED_TXTFILES "")\n'
+    'if(CONFIG_BOARD_TYPE_CHAT_AI_TPIOS)\n'
+    '    list(APPEND MAIN_EMBED_TXTFILES "boards/chatai-tpios/web_admin.html")\n'
+    'endif()\n'
+    'list(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_http_server)\n',
+)
+replace_once(
+    cmake,
+    '                    EMBED_FILES ${LANG_SOUNDS} ${COMMON_SOUNDS}\n',
+    '                    EMBED_FILES ${LANG_SOUNDS} ${COMMON_SOUNDS}\n'
+    '                    EMBED_TXTFILES ${MAIN_EMBED_TXTFILES}\n',
 )
 
 replace_once(
