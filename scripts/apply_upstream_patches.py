@@ -32,6 +32,31 @@ replace_once(
     'config.ssid_prefix = "Xiaozhi";',
     'config.ssid_prefix = "ChatAI-TPIOS";',
 )
+
+# Preserve all user configuration when NVS reports an initialization problem.
+# Never erase NVS automatically at boot: stop startup safely and keep the
+# stored Gemini, Wi-Fi, Project, and Web Admin settings untouched.
+replace_once(
+    UPSTREAM / "main" / "main.cc",
+    '    // Initialize NVS flash for WiFi configuration\n'
+    '    esp_err_t ret = nvs_flash_init();\n'
+    '    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {\n'
+    '        ESP_LOGW(TAG, "Erasing NVS flash to fix corruption");\n'
+    '        ESP_ERROR_CHECK(nvs_flash_erase());\n'
+    '        ret = nvs_flash_init();\n'
+    '    }\n'
+    '    ESP_ERROR_CHECK(ret);\n',
+    '    // Initialize NVS without ever erasing user data automatically.\n'
+    '    esp_err_t ret = nvs_flash_init();\n'
+    '    if (ret != ESP_OK) {\n'
+    '        ESP_LOGE(TAG, "NVS initialization failed (%s). Automatic erase is disabled; preserving stored configuration. Application startup is stopped.", esp_err_to_name(ret));\n'
+    '        // NVS-backed services must not start with an invalid/unavailable store.\n'
+    '        // Block this task without rebooting or modifying the NVS partition.\n'
+    '        while (true) {\n'
+    '            vTaskDelay(pdMS_TO_TICKS(1000));\n'
+    '        }\n'
+    '    }\n',
+)
 replace_once(
     wifi_board,
     "config.show_ota_config = true;",
