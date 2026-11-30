@@ -126,6 +126,27 @@ void WifiReconnectTask(void*) {
                         "STA is stable; management SoftAP remains enabled");
                 }
             }
+        } else if (g_connection_pending.load() && g_initialized) {
+            const TickType_t due = g_next_reconnect_ticks.load();
+            if (due != 0 && static_cast<int32_t>(now - due) >= 0) {
+                g_next_reconnect_ticks.store(0);
+                const esp_err_t result = esp_wifi_connect();
+                if (result != ESP_OK && g_connection_pending.exchange(false)) {
+                    g_wifi_setup_state.store(4);
+                    chatai::diagnostics::Add(
+                        "WIFI", "RETRY_START_FAILED", esp_err_to_name(result));
+                    chatai::display::Notify("WI-FI", "Thu ket noi lai that bai");
+                    const esp_err_t ap_result = StartProvisioning();
+                    if (ap_result != ESP_OK) {
+                        ESP_LOGE(kTag, "Could not keep Wi-Fi setup AP after retry failure: %s",
+                                 esp_err_to_name(ap_result));
+                    }
+                } else if (result == ESP_OK) {
+                    chatai::diagnostics::Add(
+                        "WIFI", "RETRY_STARTED",
+                        "Second STA connection attempt started after 3000 ms");
+                }
+            }
         } else if (g_has_credentials.load() && !g_connection_pending.load() && g_initialized) {
             MarkStaOutageStarted();
             const TickType_t outage_started = g_sta_outage_started_ticks.load();
@@ -954,19 +975,38 @@ void EventHandler(void*, esp_event_base_t event_base, int32_t event_id, void* ev
         if (was_connected) NotifyConnectionState(false);
         const auto* disconnected = static_cast<const wifi_event_sta_disconnected_t*>(event_data);
         const int reason = disconnected != nullptr ? disconnected->reason : 0;
-        if (g_connection_pending.exchange(false)) {
+        if (g_connection_pending.load()) {
             g_wifi_disconnect_reason.store(reason);
-            g_wifi_setup_state.store(4);
-            chatai::diagnostics::Add("WIFI", "FAIL", "Wi-Fi credentials rejected or router unavailable");
-            chatai::display::Notify("WI-FI", "Ket noi that bai");
+            // APSTA shares one radio channel between the setup AP and router.
+            // Some routers temporarily reject the first association while the
+            // station follows the router channel. Retry once after a short
+            // delay before treating the submitted credentials as invalid.
+            if (g_reconnect_attempts.fetch_add(1) == 0) {
+                g_next_reconnect_ticks.store(
+                    xTaskGetTickCount() + pdMS_TO_TICKS(3000));
+                chatai::diagnostics::Add(
+                    "WIFI", "FIRST_ATTEMPT_RETRY",
+                    "STA disconnected during provisioning; retry scheduled in 3000 ms");
+                ESP_LOGW(kTag,
+                         "Wi-Fi provisioning attempt disconnected (reason=%d); retrying once in 3000 ms",
+                         reason);
+                return;
+            }
 
-            // A previously connected device may have stopped its setup AP.
-            // Restore provisioning access so the user can correct credentials
-            // after a failed Wi-Fi change.
-            const esp_err_t ap_result = StartProvisioning();
-            if (ap_result != ESP_OK) {
-                ESP_LOGE(kTag, "Could not restore Wi-Fi setup AP after connection failure: %s",
-                         esp_err_to_name(ap_result));
+            if (g_connection_pending.exchange(false)) {
+                g_next_reconnect_ticks.store(0);
+                g_wifi_setup_state.store(4);
+                chatai::diagnostics::Add(
+                    "WIFI", "FAIL",
+                    "Wi-Fi connection failed after one delayed retry");
+                chatai::display::Notify("WI-FI", "Ket noi that bai");
+
+                // Restore provisioning access so the user can correct credentials.
+                const esp_err_t ap_result = StartProvisioning();
+                if (ap_result != ESP_OK) {
+                    ESP_LOGE(kTag, "Could not restore Wi-Fi setup AP after connection failure: %s",
+                             esp_err_to_name(ap_result));
+                }
             }
             return;
         }
@@ -1206,7 +1246,8 @@ esp_err_t NetworkManager::Connect(
     g_wifi_disconnect_reason.store(0);
     g_wifi_setup_state.store(1);
     g_connection_pending.store(true);
-    g_reconnect_attempts = 0;
+    g_next_reconnect_ticks.store(0);
+    g_reconnect_attempts.store(0);
     const bool was_connected = g_connected.exchange(false);
     g_internet_available.store(false);
     if (was_connected) NotifyConnectionState(false);
