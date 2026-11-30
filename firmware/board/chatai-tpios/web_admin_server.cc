@@ -79,8 +79,17 @@ bool IsSameOrigin(httpd_req_t* req) {
     if (length >= 128) return false;
     char origin[128] = {};
     if (httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof(origin)) != ESP_OK) return false;
-    const std::string expected = "http://" + WifiManager::GetInstance().GetIpAddress();
-    return expected == origin;
+    const size_t host_length = httpd_req_get_hdr_value_len(req, "Host");
+    if (host_length == 0 || host_length >= 128) return false;
+    char host[128] = {};
+    if (httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) != ESP_OK) return false;
+
+    const std::string origin_value(origin);
+    const std::string host_origin = "http://" + std::string(host);
+    const std::string ip_origin = "http://" + WifiManager::GetInstance().GetIpAddress();
+    // Permit the device IP and same-origin .local hostnames (e.g. chatai-tpios.local).
+    return origin_value == ip_origin ||
+           (origin_value == host_origin && std::string(host).find(".local") != std::string::npos);
 }
 
 esp_err_t OtaUploadHandler(httpd_req_t* req) {
