@@ -98,9 +98,9 @@ cmake = UPSTREAM / "main" / "CMakeLists.txt"
 manifest = UPSTREAM / "main" / "idf_component.yml"
 replace_once(
     manifest,
-    "dependencies:\\n",
-    "dependencies:\\n"
-    "  espressif/mdns: ^1.15.1\\n",
+    "dependencies:\n",
+    "dependencies:\n"
+    "  espressif/mdns: ^1.15.1\n",
 )
 
 replace_once(
