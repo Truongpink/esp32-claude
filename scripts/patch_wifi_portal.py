@@ -46,6 +46,39 @@ def main() -> None:
     print(f"Installed ChatAI Web Admin page into {component.name} (v3.3.3).")
     print("Wi-Fi provisioning handlers (/scan, /submit, /exit) remain unchanged.")
 
+    # Gemini Live authenticates through a query parameter for this WebSocket
+    # endpoint. The transport's debug log previously printed the complete path,
+    # which would expose that credential when ESP logging is set to DEBUG.
+    websocket_sources = []
+    for source in managed.glob("*/src/web_socket.cc"):
+        manifest = source.parent / "idf_component.yml"
+        if manifest.is_file() and "78/esp-ml307" in manifest.read_text(encoding="utf-8"):
+            websocket_sources.append(source)
+
+    if len(websocket_sources) != 1:
+        raise SystemExit(
+            "Expected exactly one managed 78/esp-ml307 WebSocket source; "
+            f"found {len(websocket_sources)}. No WebSocket log patch was applied."
+        )
+
+    websocket_source = websocket_sources[0]
+    websocket_code = websocket_source.read_text(encoding="utf-8")
+    old_log = '    ESP_LOGD(TAG, "Connecting to %s://%s:%s%s", protocol.c_str(), host.c_str(), port.c_str(), path.c_str());'
+    new_log = (
+        '    const size_t query_pos = path.find(\'?\');\\n'
+        '    const std::string safe_path = query_pos == std::string::npos ? path : path.substr(0, query_pos) + "?[redacted]";\\n'
+        '    ESP_LOGD(TAG, "Connecting to %s://%s:%s%s", protocol.c_str(), host.c_str(), port.c_str(), safe_path.c_str());'
+    ).replace("\\n", "\n")
+    if new_log not in websocket_code:
+        if websocket_code.count(old_log) != 1:
+            raise SystemExit(
+                "The managed WebSocket logger no longer matches the verified "
+                "source anchor. No WebSocket log patch was applied."
+            )
+        websocket_code = websocket_code.replace(old_log, new_log, 1)
+        websocket_source.write_text(websocket_code, encoding="utf-8")
+    print(f"Redacted WebSocket query strings in {websocket_source.parent.name} debug logs.")
+
 
 if __name__ == "__main__":
     main()
