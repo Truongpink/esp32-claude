@@ -116,7 +116,9 @@ function readZipEntry(fileBuffer){
  let p=centralOffset,candidates=[];
  for(let i=0;i<count;i++){
   if(p+46>bytes.length||view.getUint32(p,true)!==0x02014b50)throw Error('Cấu trúc ZIP không hợp lệ.');
-  const method=view.getUint16(p+10,true),compressed=view.getUint32(p+20,true),size=view.getUint32(p+24,true);
+  const flags=view.getUint16(p+8,true),method=view.getUint16(p+10,true),compressed=view.getUint32(p+20,true),size=view.getUint32(p+24,true);
+  if(flags&1)throw Error('ZIP được mã hóa bằng mật khẩu không được hỗ trợ.');
+  if(compressed===0xFFFFFFFF||size===0xFFFFFFFF)throw Error('ZIP64 không được hỗ trợ trong bản OTA này.');
   const nameLen=view.getUint16(p+28,true),extraLen=view.getUint16(p+30,true),commentLen=view.getUint16(p+32,true),localOffset=view.getUint32(p+42,true);
   const name=new TextDecoder().decode(bytes.slice(p+46,p+46+nameLen));
   if(name.toLowerCase().endsWith('.bin')&&!/usb-flash|merged-binary/i.test(name))candidates.push({name,method,compressed,size,localOffset});
@@ -163,7 +165,7 @@ $('otaUpload').addEventListener('click',async()=>{
   $('otaFileInfo').textContent=image.name+' · '+(image.blob.size/1024/1024).toFixed(2)+' MB · BIN OTA hợp lệ';
   $('otaResult').textContent='Đang truyền firmware đến ESP32...';
   await new Promise((resolve,reject)=>{
-   const xhr=new XMLHttpRequest();xhr.open('POST','/api/ota');xhr.setRequestHeader('Content-Type','application/octet-stream');xhr.setRequestHeader('X-Firmware-Filename',image.name.replace(/[^a-zA-Z0-9._-]/g,'_'));xhr.timeout=300000;
+   const xhr=new XMLHttpRequest();xhr.open('POST','/api/ota');xhr.setRequestHeader('Content-Type','application/octet-stream');const uploadName=image.name.replace(/[^a-zA-Z0-9._-]/g,'_').replace(/\\.bin$/i,'.bin');xhr.setRequestHeader('X-Firmware-Filename',uploadName);xhr.timeout=300000;
    xhr.upload.onprogress=e=>{if(e.lengthComputable){const pct=Math.round(e.loaded/e.total*100);$('otaProgress').value=pct;$('otaResult').textContent='Đang ghi firmware: '+pct+'%';}};
    xhr.onload=()=>{let data={};try{data=JSON.parse(xhr.responseText||'{}');}catch(_){}if(xhr.status>=200&&xhr.status<300){$('otaResult').textContent=data.message||'Đã gửi firmware. Thiết bị đang khởi động lại.';resolve();}else reject(Error(data.error||'OTA thất bại (HTTP '+xhr.status+').'));};
    xhr.onerror=()=>reject(Error('Mất kết nối trong khi tải firmware.'));
