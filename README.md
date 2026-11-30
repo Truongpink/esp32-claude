@@ -14,13 +14,13 @@ Firmware project based on the upstream XiaoZhi ESP32 codebase, pinned to v2.6.0 
 
 Each manual workflow run reserves the next integer version from `firmware-version.txt`. The same version is embedded in the application and used in the OTA BIN filename, Actions artifact name, and Release ZIP filename.
 
-The GitHub Actions Artifacts list publishes the OTA artifact:
+The GitHub Actions Artifacts list publishes the firmware artifact:
 
-- Artifact: `chatai-tpios-<version>-OTA`
+- Artifact: `chatai-tpios-<version>`
 - Downloaded artifact ZIP contains the application BIN directly at its root: `chatai-tpios-<version>.bin`.
 - Extract the downloaded ZIP once. There is no ZIP nested inside it.
 
-The GitHub Release also publishes a direct OTA ZIP named `chatai-tpios-<version>.zip`, containing exactly one application-only BIN with the same version.
+The GitHub Release also publishes the same firmware ZIP named `chatai-tpios-<version>.zip`, containing exactly one application-only BIN with the same version.
 
 Never upload a USB-FLASH merged image through OTA.
 
@@ -42,4 +42,4 @@ The station-mode POST /api/ota handler streams the application-only image to the
 
 The workflow remains manual-only: GitHub Actions → Build ChatAI TPIOS firmware → Run workflow. The assistant does not run Actions, build, flash or OTA.
 
-The build fetches the pinned upstream XiaoZhi commit, applies the ChatAI overlay, embeds the Web Admin page, compiles for ESP32-S3 with ESP-IDF 6.1, and creates the merged USB image plus the single OTA ZIP artifact.
+The build fetches the pinned upstream XiaoZhi commit, applies the ChatAI overlay, embeds the Web Admin page, compiles for ESP32-S3 with ESP-IDF 6.1, and creates the application BIN and matching firmware ZIP.
