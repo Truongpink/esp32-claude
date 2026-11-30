@@ -239,8 +239,16 @@ void GeminiLiveProtocol::HandleServerMessage(const cJSON* root) {
     }
     const cJSON* error = cJSON_GetObjectItem(root, "error");
     if (cJSON_IsObject(error)) {
-        const cJSON* m = cJSON_GetObjectItem(error, "message"); last_server_error_ = cJSON_IsString(m) ? m->valuestring : "Gemini Live server error";
-        xEventGroupSetBits(event_group_, kSetupFailed); Fail(last_server_error_); return;
+        const cJSON* code = cJSON_GetObjectItem(error, "code");
+        const cJSON* status = cJSON_GetObjectItem(error, "status");
+        const cJSON* message = cJSON_GetObjectItem(error, "message");
+        last_server_error_.clear();
+        if (cJSON_IsNumber(code)) last_server_error_ = "HTTP " + std::to_string(code->valueint) + " ";
+        if (cJSON_IsString(status)) last_server_error_ += std::string(status->valuestring) + ": ";
+        last_server_error_ += cJSON_IsString(message) ? message->valuestring : "Gemini Live server error";
+        xEventGroupSetBits(event_group_, kSetupFailed);
+        Fail(last_server_error_);
+        return;
     }
     const cJSON* content = cJSON_GetObjectItem(root, "serverContent");
     if (cJSON_IsObject(content)) {
