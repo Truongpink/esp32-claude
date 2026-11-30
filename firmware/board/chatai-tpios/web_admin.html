@@ -13,7 +13,9 @@ section{background:#1b2230;border:1px solid #303b4d;border-radius:14px;padding:1
 label{display:block;margin:14px 0 6px}input,textarea,select{width:100%;padding:12px;border:1px solid #46536a;border-radius:8px;background:#111722;color:#fff;font:inherit}
 textarea{min-height:130px;resize:vertical}.inline{display:flex;gap:10px;align-items:center}.inline input{width:auto}
 button{border:0;border-radius:9px;padding:12px 18px;background:#4e8cff;color:#fff;font-weight:700;font-size:16px;margin-top:12px}
-button.secondary{background:#35445d}.muted{color:#aab4c4}#wifiResult,#result,#status{white-space:pre-wrap;margin-top:12px}
+button.secondary{background:#35445d}.muted{color:#aab4c4}#wifiResult,#result,#status,#otaResult{white-space:pre-wrap;margin-top:12px}
+#otaProgress{width:100%;height:9px;margin-top:12px;accent-color:#4e8cff}
+#otaFile{margin-top:8px}
 .hidden{display:none!important}.network{padding:10px 0;border-bottom:1px solid #303b4d}
 header small{display:block}
 </style>
@@ -38,6 +40,17 @@ header small{display:block}
 <section id="adminSection" class="hidden">
 <h2>Trạng thái thiết bị</h2>
 <div id="status">Đang tải...</div>
+</section>
+
+<section id="otaSection" class="hidden">
+<h2>Cập nhật firmware (OTA)</h2>
+<p>Chọn file BIN OTA hoặc ZIP chứa firmware BIN. Không chọn file USB-FLASH merged.</p>
+<label for="otaFile">Firmware (.bin hoặc .zip)</label>
+<input id="otaFile" type="file" accept=".bin,.zip,application/octet-stream,application/zip">
+<div id="otaFileInfo" class="muted"></div>
+<button id="otaUpload" type="button">Nạp firmware</button>
+<progress id="otaProgress" max="100" value="0"></progress>
+<div id="otaResult" role="status" aria-live="polite"></div>
 </section>
 
 <section id="geminiSection" class="hidden">
@@ -94,12 +107,79 @@ $('connect').addEventListener('click',async()=>{
   await fetch('/exit',{method:'POST'});
  }catch(e){$('wifiResult').textContent=e.message;$('connect').disabled=false;}
 });
+function readZipEntry(fileBuffer){
+ const view=new DataView(fileBuffer),bytes=new Uint8Array(fileBuffer);
+ const min=Math.max(0,bytes.length-65557);let eocd=-1;
+ for(let i=bytes.length-22;i>=min;i--){if(view.getUint32(i,true)===0x06054b50){eocd=i;break;}}
+ if(eocd<0)throw Error('File ZIP không hợp lệ (thiếu thư mục trung tâm).');
+ const count=view.getUint16(eocd+10,true),centralOffset=view.getUint32(eocd+16,true);
+ let p=centralOffset,candidates=[];
+ for(let i=0;i<count;i++){
+  if(p+46>bytes.length||view.getUint32(p,true)!==0x02014b50)throw Error('Cấu trúc ZIP không hợp lệ.');
+  const method=view.getUint16(p+10,true),compressed=view.getUint32(p+20,true),size=view.getUint32(p+24,true);
+  const nameLen=view.getUint16(p+28,true),extraLen=view.getUint16(p+30,true),commentLen=view.getUint16(p+32,true),localOffset=view.getUint32(p+42,true);
+  const name=new TextDecoder().decode(bytes.slice(p+46,p+46+nameLen));
+  if(name.toLowerCase().endsWith('.bin')&&!/usb-flash|merged-binary/i.test(name))candidates.push({name,method,compressed,size,localOffset});
+  p+=46+nameLen+extraLen+commentLen;
+ }
+ if(!candidates.length)throw Error('ZIP không chứa firmware BIN OTA.');
+ let entry=candidates.find(x=>/ota/i.test(x.name))||null;
+ if(!entry&&candidates.length===1)entry=candidates[0];
+ if(!entry)throw Error('ZIP có nhiều file BIN, không xác định được firmware OTA.');
+ const o=entry.localOffset;
+ if(o+30>bytes.length||view.getUint32(o,true)!==0x04034b50)throw Error('Header firmware trong ZIP không hợp lệ.');
+ const nameLen=view.getUint16(o+26,true),extraLen=view.getUint16(o+28,true),start=o+30+nameLen+extraLen;
+ if(start+entry.compressed>bytes.length)throw Error('Dữ liệu BIN trong ZIP bị thiếu.');
+ return {entry,data:new Blob([bytes.slice(start,start+entry.compressed)])};
+}
+async function extractOtaBin(file){
+ if(/\.bin$/i.test(file.name)){
+  return {blob:file,name:file.name};
+ }
+ if(!/\.zip$/i.test(file.name))throw Error('Chỉ hỗ trợ file .bin hoặc .zip.');
+ const parsed=readZipEntry(await file.arrayBuffer());
+ let blob;
+ if(parsed.entry.method===0)blob=parsed.data;
+ else if(parsed.entry.method===8){
+  if(typeof DecompressionStream==='undefined')throw Error('Trình duyệt này chưa hỗ trợ giải nén ZIP DEFLATE. Hãy chọn file OTA BIN.');
+  try{blob=await new Response(parsed.data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();}
+  catch(e){throw Error('Không giải nén được BIN trong ZIP: '+e.message);}
+ }else throw Error('ZIP dùng kiểu nén không hỗ trợ.');
+ if(blob.size!==parsed.entry.size)throw Error('Kích thước BIN sau giải nén không khớp.');
+ return {blob,name:parsed.entry.name.split('/').pop()};
+}
+$('otaFile').addEventListener('change',()=>{
+ const file=$('otaFile').files[0];$('otaResult').textContent='';$('otaProgress').value=0;
+ $('otaFileInfo').textContent=file?file.name+' · '+(file.size/1024/1024).toFixed(2)+' MB':'';
+});
+$('otaUpload').addEventListener('click',async()=>{
+ const file=$('otaFile').files[0];if(!file){$('otaResult').textContent='Vui lòng chọn file BIN hoặc ZIP.';return;}
+ const button=$('otaUpload');button.disabled=true;$('otaResult').textContent='Đang kiểm tra firmware...';
+ try{
+  const image=await extractOtaBin(file);
+  if(image.blob.size<4096)throw Error('Firmware BIN quá nhỏ.');
+  const first=new Uint8Array(await image.blob.slice(0,1).arrayBuffer());
+  if(first[0]!==0xE9)throw Error('File bên trong không phải ESP-IDF application BIN.');
+  $('otaFileInfo').textContent=image.name+' · '+(image.blob.size/1024/1024).toFixed(2)+' MB · BIN OTA hợp lệ';
+  $('otaResult').textContent='Đang truyền firmware đến ESP32...';
+  await new Promise((resolve,reject)=>{
+   const xhr=new XMLHttpRequest();xhr.open('POST','/api/ota');xhr.setRequestHeader('Content-Type','application/octet-stream');xhr.setRequestHeader('X-Firmware-Filename',image.name.replace(/[^a-zA-Z0-9._-]/g,'_'));xhr.timeout=300000;
+   xhr.upload.onprogress=e=>{if(e.lengthComputable){const pct=Math.round(e.loaded/e.total*100);$('otaProgress').value=pct;$('otaResult').textContent='Đang ghi firmware: '+pct+'%';}};
+   xhr.onload=()=>{let data={};try{data=JSON.parse(xhr.responseText||'{}');}catch(_){}if(xhr.status>=200&&xhr.status<300){$('otaResult').textContent=data.message||'Đã gửi firmware. Thiết bị đang khởi động lại.';resolve();}else reject(Error(data.error||'OTA thất bại (HTTP '+xhr.status+').'));};
+   xhr.onerror=()=>reject(Error('Mất kết nối trong khi tải firmware.'));
+   xhr.ontimeout=()=>reject(Error('Quá thời gian chờ OTA.'));
+   xhr.onabort=()=>reject(Error('Đã hủy OTA.'));
+   xhr.send(image.blob);
+  });
+ }catch(e){$('otaResult').textContent=e.message;}
+ finally{button.disabled=false;}
+});
 async function loadAdmin(){
  try{
   const [s,c]=await Promise.all([fetch('/api/status',{cache:'no-store'}),fetch('/api/config',{cache:'no-store'})]);
   if(!s.ok||!c.ok)throw Error('Web Admin Gemini không khả dụng ở chế độ cấu hình Wi-Fi.');
   const status=await s.json(),cfg=await c.json();
-  $('adminSection').classList.remove('hidden');$('geminiSection').classList.remove('hidden');$('helpSection').classList.remove('hidden');
+  $('adminSection').classList.remove('hidden');$('geminiSection').classList.remove('hidden');$('helpSection').classList.remove('hidden');$('otaSection').classList.remove('hidden');
   $('status').textContent='Wi-Fi: '+status.ssid+'\nIP: '+status.ip+'\nGemini: '+(status.enabled?'Đang bật':'Đang tắt')+'\nAPI key: '+(status.key_configured?'Đã lưu':'Chưa cấu hình');
   $('model').value=cfg.model;$('prompt').value=cfg.system_prompt;$('enabled').checked=cfg.enabled;
  }catch(e){}
