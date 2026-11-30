@@ -83,65 +83,61 @@ def main() -> None:
     if not websocket_header.is_file():
         raise SystemExit(f"Expected WebSocket public header not found: {websocket_header}")
     header_code = websocket_header.read_text(encoding="utf-8")
-    old_member = "    NetworkError last_error_{};\\n"
+    old_member = "    NetworkError last_error_{};\n"
     new_member = (
-        "    NetworkError last_error_{};\\n"
-        "    NetworkError handshake_error_ = NetworkError::ProtocolError();\\n"
-    ).replace("\\\\n", "\\n")
+        "    NetworkError last_error_{};\n"
+        "    NetworkError handshake_error_ = NetworkError::ProtocolError();\n"
+    )
     if new_member not in header_code:
         if header_code.count(old_member) != 1:
             raise SystemExit("WebSocket error member anchor changed; no auth-status patch applied.")
         header_code = header_code.replace(old_member, new_member, 1)
         websocket_header.write_text(header_code, encoding="utf-8")
 
-    old_reset = "    handshake_completed_ = false;\\n"
-    new_reset = "    handshake_completed_ = false;\\n    handshake_error_ = NetworkError::ProtocolError();\\n"
+    old_reset = "    handshake_completed_ = false;\n"
+    new_reset = "    handshake_completed_ = false;\n    handshake_error_ = NetworkError::ProtocolError();\n"
     if new_reset not in websocket_code:
         if websocket_code.count(old_reset) != 1:
             raise SystemExit("WebSocket handshake reset anchor changed; no auth-status patch applied.")
         websocket_code = websocket_code.replace(old_reset, new_reset, 1)
 
     old_reject = (
-        '                ESP_LOGE(TAG, "WebSocket handshake failed");\\n'
-        "                // 设置握手失败事件\\n"
-        "                xEventGroupSetBits(handshake_event_group_, HANDSHAKE_FAILED_BIT);\\n"
-        "                return;\\n"
+        '                ESP_LOGE(TAG, "WebSocket handshake failed");\n'
+        "                // 设置握手失败事件\n"
+        "                xEventGroupSetBits(handshake_event_group_, HANDSHAKE_FAILED_BIT);\n"
+        "                return;\n"
     )
     new_reject = (
-        "                const size_t status_start = handshake_response.find(' ');\\n"
-        "                if (status_start != std::string::npos && status_start + 4 <= handshake_response.size()) {\\n"
-        "                    const int status_code = std::atoi(handshake_response.c_str() + status_start + 1);\\n"
-        "                    handshake_error_ = (status_code == 401 || status_code == 403)\\n"
-        "                        ? NetworkError::AuthRejected(status_code)\\n"
-        "                        : NetworkError::ProtocolError(status_code);\\n"
-        "                }\\n"
-        '                ESP_LOGE(TAG, "WebSocket handshake failed");\\n'
-        "                xEventGroupSetBits(handshake_event_group_, HANDSHAKE_FAILED_BIT);\\n"
-        "                return;\\n"
+        "                const size_t status_start = handshake_response.find(' ');\n"
+        "                if (status_start != std::string::npos && status_start + 4 <= handshake_response.size()) {\n"
+        "                    const int status_code = std::atoi(handshake_response.c_str() + status_start + 1);\n"
+        "                    handshake_error_ = (status_code == 401 || status_code == 403)\n"
+        "                        ? NetworkError::AuthRejected(status_code)\n"
+        "                        : NetworkError::ProtocolError(status_code);\n"
+        "                }\n"
+        '                ESP_LOGE(TAG, "WebSocket handshake failed");\n'
+        "                xEventGroupSetBits(handshake_event_group_, HANDSHAKE_FAILED_BIT);\n"
+        "                return;\n"
     )
-    old_reject = old_reject.replace("\\\\n", "\\n")
-    new_reject = new_reject.replace("\\\\n", "\\n")
     if new_reject not in websocket_code:
         if websocket_code.count(old_reject) != 1:
             raise SystemExit("WebSocket handshake rejection anchor changed; no auth-status patch applied.")
         websocket_code = websocket_code.replace(old_reject, new_reject, 1)
 
     old_result = (
-        '        auto err = NetworkError::ProtocolError();\\n'
-        "        if (on_error_) {\\n"
-        "            on_error_(err);\\n"
-        "        }\\n"
-        "        return Fail(err);\\n"
+        '        auto err = NetworkError::ProtocolError();\n'
+        "        if (on_error_) {\n"
+        "            on_error_(err);\n"
+        "        }\n"
+        "        return Fail(err);\n"
     )
     new_result = (
-        "        auto err = handshake_error_;\\n"
-        "        if (on_error_) {\\n"
-        "            on_error_(err);\\n"
-        "        }\\n"
-        "        return Fail(err);\\n"
+        "        auto err = handshake_error_;\n"
+        "        if (on_error_) {\n"
+        "            on_error_(err);\n"
+        "        }\n"
+        "        return Fail(err);\n"
     )
-    old_result = old_result.replace("\\\\n", "\\n")
-    new_result = new_result.replace("\\\\n", "\\n")
     if new_result not in websocket_code:
         if websocket_code.count(old_result) != 1:
             raise SystemExit("WebSocket handshake result anchor changed; no auth-status patch applied.")
