@@ -47,12 +47,28 @@ void SendError(httpd_req_t* req, const char* status, const char* message) {
     SendJson(req, root, status);
 }
 
+const char* OtaStateName(const esp_partition_t* partition) {
+    if (partition == nullptr) return "unknown";
+    esp_ota_img_states_t state;
+    if (esp_ota_get_state_partition(partition, &state) != ESP_OK) return "unavailable";
+    switch (state) {
+        case ESP_OTA_IMG_NEW: return "new";
+        case ESP_OTA_IMG_PENDING_VERIFY: return "pending_verify";
+        case ESP_OTA_IMG_VALID: return "valid";
+        case ESP_OTA_IMG_INVALID: return "invalid";
+        case ESP_OTA_IMG_ABORTED: return "aborted";
+        case ESP_OTA_IMG_UNDEFINED: return "undefined";
+        default: return "unknown";
+    }
+}
+
 esp_err_t IndexHandler(httpd_req_t* req) {
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
     httpd_resp_set_hdr(req, "Pragma", "no-cache");
     httpd_resp_set_hdr(req, "Expires", "0");
     httpd_resp_set_hdr(req, "X-ChatAI-Admin-Source", "firmware-embedded");
+    httpd_resp_set_hdr(req, "X-ChatAI-Firmware-Version", CHATAI_FIRMWARE_VERSION);
     const size_t html_size = static_cast<size_t>(web_admin_html_end - web_admin_html_start);
     return httpd_resp_send(req, web_admin_html_start, html_size);
 }
@@ -66,6 +82,11 @@ esp_err_t StatusHandler(httpd_req_t* req) {
     cJSON_AddStringToObject(root, "firmware_version", CHATAI_FIRMWARE_VERSION);
     const std::string firmware_file = "chatai-tpios-" + std::string(CHATAI_FIRMWARE_VERSION) + ".bin";
     cJSON_AddStringToObject(root, "firmware_file", firmware_file.c_str());
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    const esp_partition_t* boot = esp_ota_get_boot_partition();
+    cJSON_AddStringToObject(root, "running_partition", running ? running->label : "unknown");
+    cJSON_AddStringToObject(root, "boot_partition", boot ? boot->label : "unknown");
+    cJSON_AddStringToObject(root, "ota_state", OtaStateName(running));
     cJSON_AddBoolToObject(root, "enabled", settings.GetBool("enabled", false));
     cJSON_AddBoolToObject(root, "key_configured", !settings.GetString("api_key").empty());
     SendJson(req, root);
@@ -207,8 +228,9 @@ esp_err_t OtaUploadHandler(httpd_req_t* req) {
     ESP_LOGI(TAG, "OTA accepted %s: %u bytes -> %s", filename,
              static_cast<unsigned>(written), target->label);
     cJSON* root = cJSON_CreateObject();
-    cJSON_AddStringToObject(root, "message", "Firmware đã được xác thực và ghi thành công. Thiết bị đang khởi động lại.");
+    cJSON_AddStringToObject(root, "message", "BIN đã được xác thực, ghi thành công và chọn làm phân vùng khởi động. Thiết bị đang khởi động lại; hãy kiểm tra lại phiên bản sau khi kết nối trở lại.");
     cJSON_AddStringToObject(root, "firmware", filename);
+    cJSON_AddStringToObject(root, "target_partition", target->label);
     cJSON_AddNumberToObject(root, "bytes", static_cast<double>(written));
     SendJson(req, root);
     vTaskDelay(pdMS_TO_TICKS(900));
