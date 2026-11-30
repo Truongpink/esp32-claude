@@ -51,7 +51,8 @@ def main() -> None:
     # which would expose that credential when ESP logging is set to DEBUG.
     websocket_sources = []
     for source in managed.glob("*/src/web_socket.cc"):
-        manifest = source.parent / "idf_component.yml"
+        component_root = source.parent.parent
+        manifest = component_root / "idf_component.yml"
         if manifest.is_file() and "78/esp-ml307" in manifest.read_text(encoding="utf-8"):
             websocket_sources.append(source)
 
@@ -79,7 +80,7 @@ def main() -> None:
         websocket_source.write_text(websocket_code, encoding="utf-8")
     print(f"Redacted WebSocket query strings in {websocket_source.parent.name} debug logs.")
 
-    websocket_header = websocket_source.parent / "include" / "web_socket.h"
+    websocket_header = websocket_source.parent.parent / "include" / "web_socket.h"
     if not websocket_header.is_file():
         raise SystemExit(f"Expected WebSocket public header not found: {websocket_header}")
     header_code = websocket_header.read_text(encoding="utf-8")
