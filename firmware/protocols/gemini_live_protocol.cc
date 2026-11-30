@@ -138,7 +138,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     websocket_->OnDisconnected([this]() {
         if (!setup_complete_) xEventGroupSetBits(event_group_, kSetupFailed);
         setup_complete_ = false; listening_ = false; audio_service_.EnablePcmBridge(false); audio_service_.EnablePcmPlaybackMode(false); audio_service_.ClearPcmPlayback();
-        if (!closing_) {
+        if (!closing_ && !error_occurred_) {
             WebAdminServer::SetGeminiRuntimeStatus("disconnected", "disconnected", "disconnected",
                                                    "inactive", "Gemini Live WebSocket was disconnected");
         }
