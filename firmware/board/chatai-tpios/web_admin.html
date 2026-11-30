@@ -223,6 +223,8 @@ async function loadAdmin(loadConfig=false){
  }
  $('adminSection').classList.remove('hidden');$('geminiSection').classList.remove('hidden');$('helpSection').classList.remove('hidden');$('otaSection').classList.remove('hidden');
  const dnsTls=status.gemini_transport==='connected'?'DNS/TCP/TLS và WebSocket handshake: Thành công':
+  status.gemini_transport==='authentication_rejected'?'DNS/TCP/TLS: Thành công; máy chủ từ chối xác thực HTTP 401/403':
+  status.gemini_transport==='websocket_handshake_failed'?'DNS/TCP/TLS: Thành công; WebSocket handshake thất bại':
   status.gemini_transport==='dns_failed'?'DNS: Thất bại':
   status.gemini_transport==='tls_failed'?'TLS: Thất bại':
   status.gemini_transport==='connecting'?'DNS/TLS/WebSocket: Đang kiểm tra':'DNS/TLS: Chưa xác nhận';
