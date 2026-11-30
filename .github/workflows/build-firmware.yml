@@ -87,6 +87,15 @@ jobs:
           print(f"OTA ZIP: {archive.name} ({archive.stat().st_size} bytes)")
           PY
 
+      - name: Upload OTA ZIP to GitHub Actions Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: chatai-tpios-${{ steps.firmware_version.outputs.value }}-OTA
+          path: xiaozhi-src/build/chatai-tpios-${{ steps.firmware_version.outputs.value }}.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
       - name: Publish the OTA ZIP as a direct GitHub Release asset
         env:
           GH_TOKEN: ${{ github.token }}
