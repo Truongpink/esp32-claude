@@ -12,27 +12,27 @@ Firmware project based on the upstream XiaoZhi ESP32 codebase, pinned to v2.6.0 
 
 ## Firmware artifacts and version
 
-Each manual workflow run creates one version string from the project release label, GitHub Actions run number, and source commit short SHA:
+Each manual workflow run reserves the next integer version from `firmware-version.txt`. The same version is embedded in the application and used in the OTA BIN filename, Actions artifact name, and Release ZIP filename.
 
-v0.1.1-build-<run-number>-<short-sha>
+The GitHub Actions Artifacts list publishes the OTA artifact:
 
-The same version is used in all generated firmware filenames and artifact names.
+- Artifact: `chatai-tpios-<version>-OTA`
+- Downloaded artifact ZIP contains the application BIN directly at its root: `chatai-tpios-<version>.bin`.
+- Extract the downloaded ZIP once. There is no ZIP nested inside it.
 
-Exactly two artifacts are published:
+The GitHub Release also publishes a direct OTA ZIP named `chatai-tpios-<version>.zip`, containing exactly one application-only BIN with the same version.
 
-1. ChatAI-TPIOS-<version>-USB-FLASH — merged BIN for first-time USB flashing.
-2. ChatAI-TPIOS-<version>-OTA — the only OTA artifact. Download it and upload the downloaded ZIP to Web Admin. The GitHub artifact download is an outer ZIP containing the OTA ZIP; Web Admin extracts both layers and then uploads the single application-only BIN.
-
-The inner OTA ZIP contains exactly one file:
-ChatAI-TPIOS-<version>-OTA.bin
-
-Never upload the USB-FLASH merged image through OTA.
+Never upload a USB-FLASH merged image through OTA.
 
 ## Web Admin asset
 
 The station-mode Web Admin serves its own boards/chatai-tpios/web_admin.html asset embedded in the main firmware component. It no longer depends on the Wi-Fi component's wifi_configuration.html symbol. The provisioning portal still receives the same page through scripts/patch_wifi_portal.py, preserving its existing Wi-Fi setup routes.
 
 The Web Admin root response uses explicit no-cache headers. The firmware-embedded page is served with its exact embedded length and a source-identification response header.
+
+## Local Web Admin
+
+When the ESP32-S3 is connected to the same Wi-Fi/LAN, open **http://chatai.local**. The device advertises its existing HTTP Web Admin through mDNS and does not require a fixed DHCP address. Client devices and the Wi-Fi network must support mDNS multicast; otherwise use the current IP shown by the router/device.
 
 ## OTA status
 
