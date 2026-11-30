@@ -346,6 +346,7 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
                 verify.GetString("system_prompt") == prompt->valuestring &&
                 verify.GetBool("enabled", false) == cJSON_IsTrue(enabled);
     }
+    const bool enabled_value = cJSON_IsTrue(enabled);
     cJSON_Delete(root);
     if (!saved) {
         SendError(req, "500 Internal Server Error", "NVS không xác nhận được cấu hình Gemini đã lưu; vui lòng thử lại");
@@ -358,7 +359,7 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
     const GeminiRuntimeStatus runtime = WebAdminServer::GetGeminiRuntimeStatus();
     if (runtime.session != "active" && runtime.session != "listening" &&
         runtime.session != "speaking") {
-        const bool ready_to_connect = cJSON_IsTrue(enabled) && !expected_key.empty();
+        const bool ready_to_connect = enabled_value && !expected_key.empty();
         WebAdminServer::SetGeminiRuntimeStatus(
             ready_to_connect ? "configured" : "disabled",
             "not_attempted", "not_started", "inactive");
