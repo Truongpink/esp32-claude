@@ -34,17 +34,6 @@ const char* TransportFailureStage(NetworkErrc code) {
         default: return "transport_error";
     }
 }
-std::string RedactSecret(std::string message, const std::string& secret) {
-    if (!secret.empty()) {
-        size_t pos = 0;
-        while ((pos = message.find(secret, pos)) != std::string::npos) {
-            message.replace(pos, secret.size(), "[redacted]");
-            pos += 10;
-        }
-    }
-    if (message.size() > 240) message.resize(240);
-    return message;
-}
 bool Decode64(const char* data, size_t size, std::vector<uint8_t>& out) {
     if (!data || !size || size > kMaxMessage || size % 4 != 0) return false;
     auto value = [](char c) -> int {
@@ -143,7 +132,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
             Fail("Gemini Live transport error: " + detail);
             WebAdminServer::SetGeminiRuntimeStatus("failed", TransportFailureStage(error.code),
                                                    setup_complete_ ? "complete" : "failed",
-                                                   "inactive", RedactSecret(detail, api_key_));
+                                                   "inactive", detail.substr(0, 240));
         }
     });
     websocket_->OnDisconnected([this]() {
@@ -165,7 +154,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         Fail("Gemini Live connection failed: " + detail);
         WebAdminServer::SetGeminiRuntimeStatus("failed", TransportFailureStage(error.code),
                                                "not_started", "inactive",
-                                               RedactSecret(detail, api_key_));
+                                               detail.substr(0, 240));
         CloseAudioChannel(false);
         return false;
     }
@@ -184,7 +173,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         Fail(detail);
         WebAdminServer::SetGeminiRuntimeStatus("failed", "connected",
                                                last_server_error_.empty() ? "timeout" : "failed",
-                                               "inactive", RedactSecret(detail, api_key_));
+                                               "inactive", detail.substr(0, 240));
         CloseAudioChannel(false);
         return false;
     }
@@ -323,6 +312,6 @@ void GeminiLiveProtocol::Fail(const std::string& message) {
     if (!setup_complete_ && event_group_) xEventGroupSetBits(event_group_, kSetupFailed);
     WebAdminServer::SetGeminiRuntimeStatus("failed", "error",
                                            setup_complete_ ? "complete" : "failed",
-                                           "inactive", RedactSecret(message, api_key_));
-    if (on_network_error_) on_network_error_(RedactSecret(message, api_key_));
+                                           "inactive", message.substr(0, 240));
+    if (on_network_error_) on_network_error_(message.substr(0, 240));
 }
