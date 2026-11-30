@@ -126,9 +126,16 @@ esp_err_t OtaUploadHandler(httpd_req_t* req) {
         return ESP_OK;
     }
 
+    const esp_partition_t* ota0 = esp_partition_find_first(
+        ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, "ota_0");
+    const esp_partition_t* ota1 = esp_partition_find_first(
+        ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, "ota_1");
+    const esp_partition_t* otadata = esp_partition_find_first(
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_OTA, "otadata");
     const esp_partition_t* running = esp_ota_get_running_partition();
     const esp_partition_t* target = esp_ota_get_next_update_partition(nullptr);
-    if (running == nullptr || target == nullptr || target == running ||
+    if (ota0 == nullptr || ota1 == nullptr || otadata == nullptr ||
+        running == nullptr || target == nullptr || target == running ||
         target->type != ESP_PARTITION_TYPE_APP ||
         (target->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_0 &&
          target->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_1)) {
