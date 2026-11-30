@@ -112,6 +112,7 @@ function readZipEntry(fileBuffer){
  const min=Math.max(0,bytes.length-65557);let eocd=-1;
  for(let i=bytes.length-22;i>=min;i--){if(view.getUint32(i,true)===0x06054b50){eocd=i;break;}}
  if(eocd<0)throw Error('File ZIP không hợp lệ (thiếu thư mục trung tâm).');
+ if(view.getUint16(eocd+4,true)!==0||view.getUint16(eocd+6,true)!==0||view.getUint16(eocd+8,true)!==view.getUint16(eocd+10,true))throw Error('ZIP nhiều phân vùng không được hỗ trợ.');
  const count=view.getUint16(eocd+10,true),centralOffset=view.getUint32(eocd+16,true);
  let p=centralOffset,candidates=[];
  for(let i=0;i<count;i++){
@@ -120,6 +121,7 @@ function readZipEntry(fileBuffer){
   if(flags&1)throw Error('ZIP được mã hóa bằng mật khẩu không được hỗ trợ.');
   if(compressed===0xFFFFFFFF||size===0xFFFFFFFF)throw Error('ZIP64 không được hỗ trợ trong bản OTA này.');
   const nameLen=view.getUint16(p+28,true),extraLen=view.getUint16(p+30,true),commentLen=view.getUint16(p+32,true),localOffset=view.getUint32(p+42,true);
+  if(p+46+nameLen+extraLen+commentLen>bytes.length)throw Error('Mục ZIP bị cắt hoặc không hợp lệ.');
   const name=new TextDecoder().decode(bytes.slice(p+46,p+46+nameLen));
   if(name.toLowerCase().endsWith('.bin')&&!/usb-flash|merged-binary/i.test(name))candidates.push({name,method,compressed,size,localOffset});
   p+=46+nameLen+extraLen+commentLen;
@@ -128,6 +130,7 @@ function readZipEntry(fileBuffer){
  let entry=candidates.find(x=>/ota/i.test(x.name))||null;
  if(!entry&&candidates.length===1)entry=candidates[0];
  if(!entry)throw Error('ZIP có nhiều file BIN, không xác định được firmware OTA.');
+ if(entry.size>0x3F0000)throw Error('Firmware trong ZIP vượt quá dung lượng phân vùng OTA 4,128,768 byte.');
  const o=entry.localOffset;
  if(o+30>bytes.length||view.getUint32(o,true)!==0x04034b50)throw Error('Header firmware trong ZIP không hợp lệ.');
  const nameLen=view.getUint16(o+26,true),extraLen=view.getUint16(o+28,true),start=o+30+nameLen+extraLen;
