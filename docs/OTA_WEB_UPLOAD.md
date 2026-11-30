@@ -8,12 +8,12 @@ The build publishes three separate outputs:
 
 - `ChatAI-TPIOS-v0.1.1-USB-FLASH.bin`: merged image for first-time USB flashing. It contains bootloader, partition table, OTA data, assets and application; **never upload this file through Web Admin OTA**.
 - `ChatAI-TPIOS-v0.1.1-OTA.bin`: application-only ESP-IDF image for Web Admin OTA.
-- `ChatAI-TPIOS-v0.1.1-OTA.zip`: ZIP containing exactly the application-only OTA BIN. The ZIP is stored without compression so it can be parsed on iOS Safari without requiring a native decompression library. The Web Admin also supports ordinary DEFLATE ZIP entries when the browser exposes `DecompressionStream('deflate-raw')`.
+- `ChatAI-TPIOS-v0.1.1-OTA.zip`: ZIP containing exactly the application-only OTA BIN. The ZIP is stored without compression so it can be parsed on iOS Safari without requiring a native decompression library. The downloadable GitHub Actions `OTA-ZIP` artifact contains both the OTA BIN and this ZIP; GitHub wraps artifacts in an outer ZIP, and the Web Admin selects the single OTA BIN from that downloaded archive. The Web Admin also supports ordinary DEFLATE ZIP entries when the browser exposes `DecompressionStream('deflate-raw')`.
 
 ## Upload flow
 
 1. Connect the device to the home Wi-Fi and open its Web Admin at the device IP or same-origin `.local` hostname.
-2. Choose an application-only `.bin` or a `.zip` containing the OTA BIN. ZIP files with multiple BIN candidates are rejected unless one has an OTA-identifying filename. Merged USB images are excluded.
+2. Choose an application-only `.bin`, the direct OTA `.zip`, or the downloaded GitHub `OTA-ZIP` artifact archive. ZIP files with multiple BIN candidates are rejected unless one has an OTA-identifying filename. Merged USB images are excluded.
 3. The browser extracts the selected BIN locally and checks the ESP image magic byte before upload. The ESP32 receives only the BIN at `POST /api/ota`; it never receives the ZIP archive.
 4. The server streams the request body to the inactive OTA app partition in bounded 1 KiB chunks. It does not buffer the full firmware in RAM.
 5. The server verifies that the upload fits the actual inactive OTA partition, then calls `esp_ota_end()` for ESP-IDF image validation.
