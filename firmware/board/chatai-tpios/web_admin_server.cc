@@ -6,6 +6,8 @@
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include <esp_system.h>
+#include <esp_timer.h>
+#include <cctype>
 #include <esp_log.h>
 #include <wifi_manager.h>
 #include <cJSON.h>
@@ -29,6 +31,8 @@ constexpr size_t kMaxBody = 4096;
 std::mutex ota_mutex;
 httpd_handle_t server = nullptr;
 std::mutex server_mutex;
+std::mutex gemini_status_mutex;
+GeminiRuntimeStatus gemini_runtime_status;
 
 
 
@@ -90,6 +94,15 @@ esp_err_t StatusHandler(httpd_req_t* req) {
     cJSON_AddStringToObject(root, "ota_state", OtaStateName(running));
     cJSON_AddBoolToObject(root, "enabled", settings.GetBool("enabled", false));
     cJSON_AddBoolToObject(root, "key_configured", !settings.GetString("api_key").empty());
+    const GeminiRuntimeStatus gemini = WebAdminServer::GetGeminiRuntimeStatus();
+    cJSON_AddStringToObject(root, "gemini_phase", gemini.phase.c_str());
+    cJSON_AddStringToObject(root, "gemini_transport", gemini.transport.c_str());
+    cJSON_AddStringToObject(root, "gemini_setup", gemini.setup.c_str());
+    cJSON_AddStringToObject(root, "gemini_session", gemini.session.c_str());
+    cJSON_AddStringToObject(root, "gemini_last_error", gemini.last_error.c_str());
+    cJSON_AddNumberToObject(root, "gemini_status_age_ms", static_cast<double>(gemini.age_ms));
+    const std::string ip = wifi.GetIpAddress();
+    cJSON_AddBoolToObject(root, "network_connected", !ip.empty());
     SendJson(req, root);
     return ESP_OK;
 }
@@ -284,10 +297,31 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
         return ESP_OK;
     }
 
-    Settings existing("gemini", false);
-    const bool has_key = !existing.GetString("api_key").empty() ||
-                         (key && key->valuestring && key->valuestring[0] != '\0');
-    if (cJSON_IsTrue(enabled) && !has_key) {
+    std::string existing_key;
+    {
+        Settings existing("gemini", false);
+        existing_key = existing.GetString("api_key");
+    }
+
+    std::string submitted_key = key && key->valuestring ? key->valuestring : "";
+    while (!submitted_key.empty() &&
+           std::isspace(static_cast<unsigned char>(submitted_key.front()))) {
+        submitted_key.erase(submitted_key.begin());
+    }
+    while (!submitted_key.empty() &&
+           std::isspace(static_cast<unsigned char>(submitted_key.back()))) {
+        submitted_key.pop_back();
+    }
+    if (submitted_key.size() > 256 ||
+        std::any_of(submitted_key.begin(), submitted_key.end(),
+                    [](unsigned char ch) { return std::isspace(ch) != 0; })) {
+        cJSON_Delete(root);
+        SendError(req, "400 Bad Request", "API key không hợp lệ: tối đa 256 ký tự và không chứa khoảng trắng bên trong");
+        return ESP_OK;
+    }
+
+    const std::string expected_key = submitted_key.empty() ? existing_key : submitted_key;
+    if (cJSON_IsTrue(enabled) && expected_key.empty()) {
         cJSON_Delete(root);
         SendError(req, "400 Bad Request", "Enter an API key before enabling Gemini Live");
         return ESP_OK;
@@ -295,22 +329,60 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
 
     {
         Settings settings("gemini", true);
-        if (key && key->valuestring && key->valuestring[0] != '\0') {
-            settings.SetString("api_key", key->valuestring);
+        if (!submitted_key.empty()) {
+            settings.SetString("api_key", submitted_key);
         }
         settings.SetString("model", model->valuestring);
         settings.SetString("system_prompt", prompt->valuestring);
         settings.SetBool("enabled", cJSON_IsTrue(enabled));
     }
+
+    // Verify the committed values by reopening NVS read-only. Never return or log the key.
+    bool saved = false;
+    {
+        Settings verify("gemini", false);
+        saved = verify.GetString("api_key") == expected_key &&
+                verify.GetString("model") == model->valuestring &&
+                verify.GetString("system_prompt") == prompt->valuestring &&
+                verify.GetBool("enabled", false) == cJSON_IsTrue(enabled);
+    }
     cJSON_Delete(root);
+    if (!saved) {
+        SendError(req, "500 Internal Server Error", "NVS không xác nhận được cấu hình Gemini đã lưu; vui lòng thử lại");
+        return ESP_OK;
+    }
 
     cJSON* response = cJSON_CreateObject();
-    cJSON_AddStringToObject(response, "message", "Đã lưu. Khởi động lại thiết bị để áp dụng cấu hình Gemini.");
+    cJSON_AddStringToObject(response, "message", "Đã lưu và xác minh cấu hình trong NVS. Gemini sẽ đọc cấu hình mới ở lần kết nối tiếp theo.");
+    cJSON_AddBoolToObject(response, "key_configured", !expected_key.empty());
     SendJson(req, response);
     return ESP_OK;
 }
 
 } // namespace
+
+void WebAdminServer::SetGeminiRuntimeStatus(const std::string& phase,
+                                            const std::string& transport,
+                                            const std::string& setup,
+                                            const std::string& session,
+                                            const std::string& last_error) {
+    std::lock_guard<std::mutex> lock(gemini_status_mutex);
+    gemini_runtime_status.phase = phase;
+    gemini_runtime_status.transport = transport;
+    gemini_runtime_status.setup = setup;
+    gemini_runtime_status.session = session;
+    gemini_runtime_status.last_error = last_error;
+    gemini_runtime_status.updated_at_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
+}
+
+GeminiRuntimeStatus WebAdminServer::GetGeminiRuntimeStatus() {
+    std::lock_guard<std::mutex> lock(gemini_status_mutex);
+    GeminiRuntimeStatus result = gemini_runtime_status;
+    const uint64_t now = static_cast<uint64_t>(esp_timer_get_time() / 1000);
+    result.age_ms = result.updated_at_ms == 0 || now < result.updated_at_ms
+        ? 0 : now - result.updated_at_ms;
+    return result;
+}
 
 void WebAdminServer::Start() {
     std::lock_guard<std::mutex> lock(server_mutex);
