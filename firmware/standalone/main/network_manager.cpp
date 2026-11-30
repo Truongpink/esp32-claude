@@ -43,6 +43,7 @@ constexpr char kFirmwareBuildKey[] = "fw_build";
 constexpr size_t kMaxFormLength = 512;
 constexpr uint32_t kStaStableConnectionMs = 60000;
 constexpr uint32_t kApStartRetryMs = 5000;
+constexpr uint32_t kProvisioningGraceMs = 5000;
 
 esp_netif_t* g_sta_netif = nullptr;
 esp_netif_t* g_ap_netif = nullptr;
@@ -110,6 +111,14 @@ void WifiReconnectTask(void*) {
         const TickType_t now = xTaskGetTickCount();
         if (g_connected.load()) {
             const TickType_t connected_since = g_sta_connected_since_ticks.load();
+            if (g_provisioning_started.load() && connected_since != 0 &&
+                now - connected_since >= pdMS_TO_TICKS(kProvisioningGraceMs)) {
+                const esp_err_t ap_result = StopProvisioning();
+                if (ap_result != ESP_OK) {
+                    ESP_LOGW(kTag, "Could not stop setup AP after STA received IPv4: %s",
+                             esp_err_to_name(ap_result));
+                }
+            }
             if (connected_since != 0 &&
                 now - connected_since >= pdMS_TO_TICKS(kStaStableConnectionMs)) {
                 if (g_sta_outage_started_ticks.exchange(0) != 0) {
@@ -298,17 +307,6 @@ void InternetCheckTask(void*) {
             } else {
                 ESP_LOGW(kTag, "Internet unavailable: Xiaozhi DNS or TCP port 443 check failed");
                 chatai::diagnostics::Add("INTERNET", "FAIL", "DNS or TCP 443 probe failed");
-            }
-        }
-
-        // Keep APSTA only while provisioning or waiting for a usable router
-        // connection. Once the network is verified, return to the original
-        // ChatAI STA-only operating mode.
-        if (available && g_provisioning_started.load()) {
-            const esp_err_t stop_result = StopProvisioning();
-            if (stop_result != ESP_OK) {
-                ESP_LOGW(kTag, "Could not stop setup AP after Wi-Fi verification: %s",
-                         esp_err_to_name(stop_result));
             }
         }
 
@@ -747,7 +745,7 @@ async function pollWifiStatus(){
     if(state.state===1||state.state===2)setTimeout(pollWifiStatus,1500);
     else if(state.state===3){
       wifiStatus.textContent=state.message+" IP router: "+state.ip+
-        ". Web Admin vẫn truy cập được qua Wi-Fi ChatAI-TPIOS tại http://192.168.50.1/admin hoặc qua router tại http://"+state.ip+"/admin.";
+        ". Sau khi SoftAP đóng, mở Web Admin qua router tại http://"+state.ip+"/admin.";
     }
   }catch(error){
     wifiStatus.textContent=error.message;
@@ -967,7 +965,7 @@ esp_err_t StopProvisioning() {
         ESP_LOGI(kTag, "Wi-Fi setup AP stopped; station-only mode restored");
         chatai::diagnostics::Add(
             "WIFI_RECOVERY", "AP_STOPPED",
-            "Router connectivity verified; STA-only mode restored");
+            "STA received IPv4; provisioning grace period elapsed");
     }
     return result;
 }
