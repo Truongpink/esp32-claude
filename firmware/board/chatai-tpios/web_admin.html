@@ -210,7 +210,10 @@ const sessionLabels={inactive:'Không hoạt động',active:'Đang mở',listen
 async function loadAdmin(loadConfig=false){
  let status;
  try{
-  const s=await fetch('/api/status',{cache:'no-store'});
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),3000);
+  let s;
+  try{s=await fetch('/api/status',{cache:'no-store',signal:controller.signal});}
+  finally{clearTimeout(timeout);}
   if(!s.ok)throw Error('HTTP '+s.status);
   status=await s.json();
  }catch(e){
