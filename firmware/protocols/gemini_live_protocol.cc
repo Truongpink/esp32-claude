@@ -170,8 +170,10 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     EventBits_t bits = xEventGroupWaitBits(event_group_, kSetupComplete | kSetupFailed, pdTRUE, pdFALSE, pdMS_TO_TICKS(15000));
     if (!(bits & kSetupComplete)) {
         const std::string detail = last_server_error_.empty() ? "Gemini Live setup timed out" : last_server_error_;
+        const bool transport_connected = websocket_ && websocket_->IsConnected();
         Fail(detail);
-        WebAdminServer::SetGeminiRuntimeStatus("failed", "connected",
+        WebAdminServer::SetGeminiRuntimeStatus("failed",
+                                               transport_connected ? "connected" : "disconnected",
                                                last_server_error_.empty() ? "timeout" : "failed",
                                                "inactive", detail.substr(0, 240));
         CloseAudioChannel(false);
