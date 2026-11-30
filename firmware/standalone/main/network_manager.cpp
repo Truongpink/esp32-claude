@@ -92,6 +92,7 @@ void NotifyConnectionState(bool connected) {
 esp_err_t SaveCredentials(const std::string& ssid, const std::string& password);
 void SavePendingCredentials();
 esp_err_t StartProvisioning();
+esp_err_t StopProvisioning();
 
 void MarkStaOutageStarted() {
     if (!g_has_credentials.load() || g_connection_pending.load()) return;
@@ -297,6 +298,17 @@ void InternetCheckTask(void*) {
             } else {
                 ESP_LOGW(kTag, "Internet unavailable: Xiaozhi DNS or TCP port 443 check failed");
                 chatai::diagnostics::Add("INTERNET", "FAIL", "DNS or TCP 443 probe failed");
+            }
+        }
+
+        // Keep APSTA only while provisioning or waiting for a usable router
+        // connection. Once the network is verified, return to the original
+        // ChatAI STA-only operating mode.
+        if (available && g_provisioning_started.load()) {
+            const esp_err_t stop_result = StopProvisioning();
+            if (stop_result != ESP_OK) {
+                ESP_LOGW(kTag, "Could not stop setup AP after Wi-Fi verification: %s",
+                         esp_err_to_name(stop_result));
             }
         }
 
@@ -945,6 +957,21 @@ esp_err_t StartProvisioning() {
     return ESP_OK;
 }
 
+esp_err_t StopProvisioning() {
+    std::lock_guard<std::mutex> provisioning_lock(g_provisioning_mutex);
+    if (!g_provisioning_started.load()) return ESP_OK;
+
+    const esp_err_t result = esp_wifi_set_mode(WIFI_MODE_STA);
+    if (result == ESP_OK) {
+        g_provisioning_started.store(false);
+        ESP_LOGI(kTag, "Wi-Fi setup AP stopped; station-only mode restored");
+        chatai::diagnostics::Add(
+            "WIFI_RECOVERY", "AP_STOPPED",
+            "Router connectivity verified; STA-only mode restored");
+    }
+    return result;
+}
+
 void EventHandler(void*, esp_event_base_t event_base, int32_t event_id, void* event_data) {
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
         if (g_has_credentials) {
@@ -1036,18 +1063,9 @@ void EventHandler(void*, esp_event_base_t event_base, int32_t event_id, void* ev
         ESP_LOGW(kTag, "Wi-Fi disconnected; reason=%d", reason);
         chatai::diagnostics::Add("WIFI", "DISCONNECTED", "station connection lost; reconnect worker scheduled");
         if (g_has_credentials.load()) {
-            // Restore the local management path immediately on router loss;
-            // do not wait for the 60-second STA stability/recovery timer.
-            const esp_err_t ap_result = StartProvisioning();
-            if (ap_result != ESP_OK) {
-                g_next_ap_retry_ticks.store(
-                    xTaskGetTickCount() + pdMS_TO_TICKS(kApStartRetryMs));
-                ESP_LOGE(kTag, "Could not restore setup AP after STA disconnect: %s",
-                         esp_err_to_name(ap_result));
-                chatai::diagnostics::Add(
-                    "WIFI_RECOVERY", "AP_DISCONNECT_RECOVERY_FAILED",
-                    esp_err_to_name(ap_result));
-            }
+            // Keep the station in STA-only mode while reconnecting. Starting
+            // APSTA on every disconnect can force channel changes during
+            // association and recreate the instability this mode avoids.
             const uint8_t attempt = g_reconnect_attempts.load();
             const uint32_t backoff_ms = std::min<uint32_t>(
                 1000u << std::min<unsigned>(attempt > 0 ? attempt - 1 : 0, 5), 30000u);
@@ -1095,18 +1113,8 @@ void EventHandler(void*, esp_event_base_t event_base, int32_t event_id, void* ev
         ESP_LOGW(kTag, "Wi-Fi station lost its IPv4 address");
         chatai::diagnostics::Add("WIFI", "FAIL", "station lost IPv4 address");
         if (g_has_credentials.load() && !g_connection_pending.load()) {
-            // Losing the router IP also restores SoftAP immediately so the
-            // phone can keep managing the device while STA reconnects.
-            const esp_err_t ap_result = StartProvisioning();
-            if (ap_result != ESP_OK) {
-                g_next_ap_retry_ticks.store(
-                    xTaskGetTickCount() + pdMS_TO_TICKS(kApStartRetryMs));
-                ESP_LOGE(kTag, "Could not restore setup AP after STA lost IP: %s",
-                         esp_err_to_name(ap_result));
-                chatai::diagnostics::Add(
-                    "WIFI_RECOVERY", "AP_LOST_IP_RECOVERY_FAILED",
-                    esp_err_to_name(ap_result));
-            }
+            // Retry the saved station first. The recovery AP is deferred until
+            // the existing outage timer expires instead of forcing APSTA now.
             g_next_reconnect_ticks.store(xTaskGetTickCount() + pdMS_TO_TICKS(1000));
         }
     }
@@ -1173,11 +1181,12 @@ esp_err_t NetworkManager::Initialize() {
                   static_cast<unsigned long>(esp_random()));
     g_form_token = token;
 
-    // Always start the setup AP alongside STA. This gives the user a
-    // local recovery/OTA path immediately after power-on, even when saved
-    // router credentials exist or the router is unavailable.
-    result = StartProvisioning();
-    if (result != ESP_OK) return result;
+    // Match the earlier ChatAI Wi-Fi behavior: saved credentials start in
+    // STA-only mode. APSTA is used only when the user must provision Wi-Fi.
+    if (!g_has_credentials.load()) {
+        result = StartProvisioning();
+        if (result != ESP_OK) return result;
+    }
 
     result = StartHttpServer();
     if (result != ESP_OK) return result;
@@ -1191,12 +1200,12 @@ esp_err_t NetworkManager::Initialize() {
         return ESP_ERR_NO_MEM;
     }
 
-    if (g_has_credentials) {
-        ESP_LOGI(kTag, "Wi-Fi AP+STA initialized; setup AP is available while saved router connects");
-        chatai::diagnostics::Add("WIFI", "APSTA_READY",
-                                 "Setup AP active; saved router connection started independently");
+    if (g_has_credentials.load()) {
+        ESP_LOGI(kTag, "Wi-Fi STA-only initialized; connecting with saved router credentials");
+        chatai::diagnostics::Add("WIFI", "STA_READY",
+                                 "Saved router credentials loaded; SoftAP is not started");
     } else {
-        ESP_LOGI(kTag, "No saved Wi-Fi network; setup AP started for provisioning");
+        ESP_LOGI(kTag, "No saved Wi-Fi network; APSTA setup mode started for provisioning");
     }
     return ESP_OK;
 }
