@@ -73,6 +73,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ChatAI-TPIOS-v0.1.1-OTA-ZIP
-          path: xiaozhi-src/build/ChatAI-TPIOS-v0.1.1-OTA.zip
+          path: |
+            xiaozhi-src/build/ChatAI-TPIOS-v0.1.1-OTA.bin
+            xiaozhi-src/build/ChatAI-TPIOS-v0.1.1-OTA.zip
           if-no-files-found: error
           retention-days: 14
