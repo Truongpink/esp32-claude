@@ -258,7 +258,7 @@ void GeminiLiveProtocol::HandleServerMessage(const cJSON* root) {
         const cJSON* input = cJSON_GetObjectItem(root, "inputTranscription");
         if (cJSON_IsObject(input)) { const cJSON* t = cJSON_GetObjectItem(input, "text"); if (cJSON_IsString(t)) EmitTranscript("stt", nullptr, t->valuestring); }
         const cJSON* output = cJSON_GetObjectItem(root, "outputTranscription");
-        if (cJSON_IsObject(output)) { const cJSON* t = cJSON_GetObjectItem(output, "text"); if (cJSON_IsString(t)) { if (!output_turn_started_) { output_turn_started_ = true; EmitTranscript("tts", "start", ""); } EmitTranscript("tts", "sentence_start", t->valuestring); } }
+        if (cJSON_IsObject(output)) { const cJSON* t = cJSON_GetObjectItem(output, "text"); if (cJSON_IsString(t)) { if (!output_turn_started_) { output_turn_started_ = true; EmitTranscript("tts", "start", ""); WebAdminServer::SetGeminiRuntimeStatus("speaking", "connected", "complete", "speaking"); } EmitTranscript("tts", "sentence_start", t->valuestring); } }
     }
     if (cJSON_IsObject(cJSON_GetObjectItem(root, "goAway"))) ESP_LOGW(TAG, "Gemini Live server requested session shutdown");
 }
@@ -267,7 +267,7 @@ void GeminiLiveProtocol::HandleServerContent(const cJSON* content) {
     const cJSON* input = cJSON_GetObjectItem(content, "inputTranscription");
     if (cJSON_IsObject(input)) { const cJSON* t = cJSON_GetObjectItem(input, "text"); if (cJSON_IsString(t)) EmitTranscript("stt", nullptr, t->valuestring); }
     const cJSON* output = cJSON_GetObjectItem(content, "outputTranscription");
-    if (cJSON_IsObject(output)) { const cJSON* t = cJSON_GetObjectItem(output, "text"); if (cJSON_IsString(t)) { if (!output_turn_started_) { output_turn_started_ = true; EmitTranscript("tts", "start", ""); } EmitTranscript("tts", "sentence_start", t->valuestring); } }
+    if (cJSON_IsObject(output)) { const cJSON* t = cJSON_GetObjectItem(output, "text"); if (cJSON_IsString(t)) { if (!output_turn_started_) { output_turn_started_ = true; EmitTranscript("tts", "start", ""); WebAdminServer::SetGeminiRuntimeStatus("speaking", "connected", "complete", "speaking"); } EmitTranscript("tts", "sentence_start", t->valuestring); } }
     const cJSON* turn = cJSON_GetObjectItem(content, "modelTurn"); const cJSON* parts = cJSON_IsObject(turn) ? cJSON_GetObjectItem(turn, "parts") : nullptr;
     if (cJSON_IsArray(parts)) { const cJSON* part = nullptr; cJSON_ArrayForEach(part, parts) HandleAudioPart(part); }
     if (cJSON_IsTrue(cJSON_GetObjectItem(content, "turnComplete"))) EmitTtsStop();
