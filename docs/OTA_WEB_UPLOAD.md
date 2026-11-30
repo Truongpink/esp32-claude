@@ -1,32 +1,36 @@
 # Local Web Admin firmware update (OTA)
 
-The Web Admin accepts a raw ESP-IDF application firmware `.bin` file. It does not accept a merged image containing bootloader/partition table, nor an arbitrary binary.
+This document describes the OTA implementation added to the run-8 source snapshot.
+
+## Firmware artifacts
+
+The build publishes three separate outputs:
+
+- `ChatAI-TPIOS-v0.1.1-USB-FLASH.bin`: merged image for first-time USB flashing. It contains bootloader, partition table, OTA data, assets and application; **never upload this file through Web Admin OTA**.
+- `ChatAI-TPIOS-v0.1.1-OTA.bin`: application-only ESP-IDF image for Web Admin OTA.
+- `ChatAI-TPIOS-v0.1.1-OTA.zip`: ZIP containing exactly the application-only OTA BIN. The ZIP is stored without compression so it can be parsed on iOS Safari without requiring a native decompression library. The Web Admin also supports ordinary DEFLATE ZIP entries when the browser exposes `DecompressionStream('deflate-raw')`.
 
 ## Upload flow
 
-1. Open the device Web Admin over its private Wi-Fi LAN.
-2. Select the ChatAI TPIOS application `.bin` and press **Nạp firmware**.
-3. The browser streams the file as `application/octet-stream` to `POST /api/ota`; the device writes bounded 1 KiB chunks directly to the inactive application partition.
-4. The handler checks that an inactive OTA application partition exists and that the declared upload length fits its actual partition size.
-5. ESP-IDF validates the image with `esp_ota_end`. Only after validation succeeds does the device call `esp_ota_set_boot_partition`.
-6. The device responds and restarts. An interrupted upload or failed validation leaves the current boot partition selected.
-
-The uploader does not buffer the complete firmware in RAM. The file must fit the inactive slot. The upstream default slot size is 0x3F0000 bytes (4,128,768 bytes, approximately 3.94 MiB); the handler checks the actual target partition size at runtime and does not assume this default.
+1. Connect the device to the home Wi-Fi and open its Web Admin at the device IP or same-origin `.local` hostname.
+2. Choose an application-only `.bin` or a `.zip` containing the OTA BIN. ZIP files with multiple BIN candidates are rejected unless one has an OTA-identifying filename. Merged USB images are excluded.
+3. The browser extracts the selected BIN locally and checks the ESP image magic byte before upload. The ESP32 receives only the BIN at `POST /api/ota`; it never receives the ZIP archive.
+4. The server streams the request body to the inactive OTA app partition in bounded 1 KiB chunks. It does not buffer the full firmware in RAM.
+5. The server verifies that the upload fits the actual inactive OTA partition, then calls `esp_ota_end()` for ESP-IDF image validation.
+6. Only after image validation succeeds does it call `esp_ota_set_boot_partition()` and restart. Interrupted transfers and invalid images do not select the new partition.
 
 ## Partition layout and rollback
 
-The pinned upstream v2.6.0 `sdkconfig.defaults` enables `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`, selects 16 MB flash and `partitions/v2/16m.csv`. That default table contains two 0x3F0000-byte OTA app slots and an 8 MB assets partition. A generated `sdkconfig` may override defaults; the firmware does not hardcode offsets and asks ESP-IDF for the next update partition at runtime.
+The pinned upstream defaults select the 16 MB `partitions/v2/16m.csv` table. It contains two 0x3F0000-byte OTA app slots and an 8 MB assets partition. The handler asks ESP-IDF for the inactive update partition at runtime and checks its actual size; it does not hardcode partition offsets.
 
-After the application activation task has completed its asset/version checks and initialized the selected protocol, it marks a pending-verify image valid with `esp_ota_mark_app_valid_cancel_rollback()`. This is later than the Wi-Fi/Web Admin callback and avoids accepting the image before the application has initialized its main services. If startup never reaches that point, ESP-IDF's rollback mechanism can revert to the previous valid image, provided rollback is enabled in the firmware's bootloader configuration and the device has a compatible OTA partition table.
-
-The actual partition table already installed on the user's physical board has not been read back or verified. The first USB/serial installation must use a matching partition table and leave two OTA app slots available. Do not flash an OTA image until the first installation is known to have the correct layout.
+The upstream defaults enable `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`. Rollback only works when the installed bootloader and partition table are compatible and the newly booted application reaches the upstream image-validation confirmation point. The actual partition table installed on the user's physical board has not been read back or verified. Do not assume rollback is available until the installed layout is confirmed.
 
 ## Security and limitations
 
-There is no PIN or login, as requested. Any device able to reach the ESP32 on the same LAN can submit a firmware image and replace the running firmware. The endpoint rejects browser requests with a mismatched Origin, but Origin checking is not authentication and does not stop non-browser clients.
+There is no PIN or login. Any device that can reach the ESP32 Web Admin on the same LAN may upload firmware. Origin checking is a browser CSRF mitigation, not authentication. Same-origin requests to the device IP and `.local` hostname are accepted.
 
-The server uses plain HTTP. The firmware binary is not confidential, but the same server also carries Gemini API key settings. Use only a trusted private network; do not forward port 80 to the Internet or expose the device to an untrusted Wi-Fi network.
+The server uses plain HTTP. Use only a trusted private LAN; do not forward port 80 to the Internet or expose the device to an untrusted Wi-Fi network. The handler validates ESP-IDF image structure but does not add a publisher-specific cryptographic signature. Only upload firmware from the trusted ChatAI TPIOS build process.
 
-The handler verifies image structure through ESP-IDF OTA validation, but it does not cryptographically authenticate a publisher-specific signature. Secure Boot / signed-image enforcement is not configured by this change. Only upload firmware obtained from the trusted ChatAI TPIOS build process.
+## Verification status
 
-No build, hardware OTA test, GitHub Actions workflow, or flash operation has been run.
+Source-level implementation and workflow artifact definitions are present. No GitHub Actions build, browser test, hardware OTA test, flash operation or physical partition-table readback has been run yet. Therefore OTA is **not yet hardware-verified**.
