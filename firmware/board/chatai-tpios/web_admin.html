@@ -138,6 +138,7 @@ function readZipEntry(fileBuffer){
  return {entry,data:new Blob([bytes.slice(start,start+entry.compressed)])};
 }
 async function extractOtaBin(file){
+ if(/usb-flash|merged-binary/i.test(file.name))throw Error('Đây là BIN nạp USB, không phải BIN OTA. Hãy chọn artifact OTA-BIN hoặc OTA-ZIP.');
  if(/\.bin$/i.test(file.name)){
   return {blob:file,name:file.name};
  }
