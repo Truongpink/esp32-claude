@@ -67,7 +67,7 @@ header small{display:block}
 <button type="submit">Lưu cấu hình</button>
 <div id="result"></div>
 </form>
-<p><small>Cấu hình Gemini có hiệu lực sau khi khởi động lại thiết bị.</small></p>
+<p><small>Cấu hình đã lưu được đọc ở lần kết nối Gemini tiếp theo; không cần khởi động lại thiết bị.</small></p>
 </section>
 
 <section id="helpSection" class="hidden">
@@ -205,7 +205,7 @@ const transportLabels={
  authentication_rejected:'Máy chủ từ chối xác thực',network_unavailable:'Mạng không khả dụng',
  disconnected:'Đã ngắt kết nối',error:'Lỗi truyền tải',transport_error:'Lỗi truyền tải'
 };
-const setupLabels={not_started:'Chưa gửi',waiting:'Đang chờ xác nhận',complete:'Hoàn tất',failed:'Thất bại',timeout:'Hết thời gian chờ',disconnected:'Đã ngắt'};
+const setupLabels={not_started:'Chưa gửi',waiting:'Đang chờ xác nhận',complete:'Hoàn tất',failed:'Thất bại',timeout:'Hết thời gian chờ',disconnected:'Đã ngắt',not_active:'Không hoạt động'};
 const sessionLabels={inactive:'Không hoạt động',active:'Đang mở',listening:'Đang nghe',speaking:'Đang phát âm thanh'};
 async function loadAdmin(loadConfig=false){
  let status;
@@ -224,7 +224,7 @@ async function loadAdmin(loadConfig=false){
   status.gemini_transport==='tls_failed'?'TLS: Thất bại':
   status.gemini_transport==='connecting'?'DNS/TLS/WebSocket: Đang kiểm tra':'DNS/TLS: Chưa xác nhận';
  const age=Number(status.gemini_status_age_ms||0);
- const eventAge=age<1000?'vừa cập nhật':Math.floor(age/1000)+' giây trước';
+ const eventAge=status.gemini_phase==='not_started'?'Chưa có lần thử kết nối':(age<1000?'vừa cập nhật':Math.floor(age/1000)+' giây trước');
  $('status').textContent=
   'Firmware: ChatAI TPIOS '+(status.firmware_version||'không rõ')+
   '\nFile BIN: '+(status.firmware_file||'không rõ')+
