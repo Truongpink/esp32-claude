@@ -195,7 +195,7 @@ async function loadAdmin(){
   if(!s.ok||!c.ok)throw Error('Web Admin Gemini không khả dụng ở chế độ cấu hình Wi-Fi.');
   const status=await s.json(),cfg=await c.json();
   $('adminSection').classList.remove('hidden');$('geminiSection').classList.remove('hidden');$('helpSection').classList.remove('hidden');$('otaSection').classList.remove('hidden');
-  $('status').textContent='Wi-Fi: '+status.ssid+'\nIP: '+status.ip+'\nGemini: '+(status.enabled?'Đang bật':'Đang tắt')+'\nAPI key: '+(status.key_configured?'Đã lưu':'Chưa cấu hình');
+  $('status').textContent='Firmware: ChatAI TPIOS '+status.firmware_version+'\nFile BIN: '+status.firmware_file+'\nWi-Fi: '+status.ssid+'\nIP: '+status.ip+'\nGemini: '+(status.enabled?'Đang bật':'Đang tắt')+'\nAPI key: '+(status.key_configured?'Đã lưu':'Chưa cấu hình');
   $('model').value=cfg.model;$('prompt').value=cfg.system_prompt;$('enabled').checked=cfg.enabled;
  }catch(e){}
 }

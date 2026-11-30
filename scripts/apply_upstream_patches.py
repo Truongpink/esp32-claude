@@ -84,6 +84,12 @@ replace_once(
     '                    EMBED_FILES ${LANG_SOUNDS} ${COMMON_SOUNDS}\n'
     '                    EMBED_TXTFILES ${MAIN_EMBED_TXTFILES}\n',
 )
+replace_once(
+    cmake,
+    '                        PRIVATE TEXT_FONT_SIZE=${TEXT_FONT_SIZE} TEXT_FONT_BPP=${TEXT_FONT_BPP}\n',
+    '                        PRIVATE TEXT_FONT_SIZE=${TEXT_FONT_SIZE} TEXT_FONT_BPP=${TEXT_FONT_BPP}\n'
+    '                        PRIVATE CHATAI_FIRMWARE_VERSION=\\"${CHATAI_FIRMWARE_VERSION}\\"\n',
+)
 
 replace_once(
     cmake,

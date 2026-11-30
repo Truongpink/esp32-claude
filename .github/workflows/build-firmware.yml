@@ -3,8 +3,12 @@ name: Build ChatAI TPIOS firmware
 on:
   workflow_dispatch:
 
+concurrency:
+  group: chatai-tpios-firmware-version
+  cancel-in-progress: false
+
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -17,14 +21,27 @@ jobs:
         with:
           ref: main
 
-      - name: Define one firmware version for this workflow run
+      - name: Reserve and commit the next firmware version
         id: firmware_version
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="v0.1.1-build-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"
-          echo "value=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Firmware version: ${VERSION}"
+          git fetch origin main
+          git checkout -B main FETCH_HEAD
+          CURRENT="$(tr -d '[:space:]' < firmware-version.txt)"
+          if [[ ! "$CURRENT" =~ ^[0-9]+$ ]]; then
+            echo "Invalid firmware-version.txt value: $CURRENT" >&2
+            exit 1
+          fi
+          VERSION=$((10#$CURRENT + 1))
+          printf '%s\n' "$VERSION" > firmware-version.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add firmware-version.txt
+          git commit -m "chore(release): reserve ChatAI TPIOS firmware $VERSION"
+          git push origin HEAD:main
+          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Reserved ChatAI TPIOS version: $VERSION"
 
       - name: Prepare pinned XiaoZhi source and ChatAI overlay
         run: python3 scripts/prepare_upstream.py
@@ -35,7 +52,7 @@ jobs:
           esp_idf_version: v6.1
           target: esp32s3
           path: xiaozhi-src
-          command: idf.py reconfigure && python3 ../scripts/patch_wifi_portal.py && idf.py reconfigure && idf.py build && idf.py merge-bin
+          command: idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} reconfigure && python3 ../scripts/patch_wifi_portal.py && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} reconfigure && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} build && idf.py merge-bin
 
       - name: Restore build output ownership for artifact preparation
         run: sudo chown -R "$(id -u):$(id -g)" xiaozhi-src/build
@@ -43,7 +60,7 @@ jobs:
       - name: Rename USB image to an unambiguous ChatAI filename
         env:
           FIRMWARE_VERSION: ${{ steps.firmware_version.outputs.value }}
-        run: mv xiaozhi-src/build/merged-binary.bin "xiaozhi-src/build/ChatAI-TPIOS-${FIRMWARE_VERSION}-USB-FLASH.bin"
+        run: mv xiaozhi-src/build/merged-binary.bin "xiaozhi-src/build/chatai-tpios-${FIRMWARE_VERSION}-usb-flash.bin"
 
       - name: Prepare one application-only OTA ZIP
         shell: bash
@@ -52,7 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           BUILD_DIR="xiaozhi-src/build"
-          OTA_BASENAME="ChatAI-TPIOS-${FIRMWARE_VERSION}-OTA"
+          OTA_BASENAME="chatai-tpios-${FIRMWARE_VERSION}"
           test -s "${BUILD_DIR}/xiaozhi.bin"
           cp "${BUILD_DIR}/xiaozhi.bin" "${BUILD_DIR}/${OTA_BASENAME}.bin"
           python3 - "${BUILD_DIR}" "${OTA_BASENAME}" <<'PY'
@@ -70,23 +87,23 @@ jobs:
               names = zf.namelist()
               assert names == [firmware.name], names
               assert zf.getinfo(firmware.name).file_size == firmware.stat().st_size
-          print(f"OTA version: {basename.removesuffix('-OTA')}")
-          print(f"OTA BIN inside ZIP: {firmware.name} ({firmware.stat().st_size} bytes)")
+          print(f"Firmware version: {basename.removeprefix('chatai-tpios-')}")
+          print(f"OTA BIN: {firmware.name} ({firmware.stat().st_size} bytes)")
           print(f"OTA ZIP: {archive.name} ({archive.stat().st_size} bytes)")
           PY
 
       - name: Upload USB flash image
         uses: actions/upload-artifact@v4
         with:
-          name: ChatAI-TPIOS-${{ steps.firmware_version.outputs.value }}-USB-FLASH
-          path: xiaozhi-src/build/ChatAI-TPIOS-${{ steps.firmware_version.outputs.value }}-USB-FLASH.bin
+          name: chatai-tpios-${{ steps.firmware_version.outputs.value }}-usb-flash
+          path: xiaozhi-src/build/chatai-tpios-${{ steps.firmware_version.outputs.value }}-usb-flash.bin
           if-no-files-found: error
           retention-days: 14
 
       - name: Upload the single OTA ZIP artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ChatAI-TPIOS-${{ steps.firmware_version.outputs.value }}-OTA
-          path: xiaozhi-src/build/ChatAI-TPIOS-${{ steps.firmware_version.outputs.value }}-OTA.zip
+          name: chatai-tpios-${{ steps.firmware_version.outputs.value }}
+          path: xiaozhi-src/build/chatai-tpios-${{ steps.firmware_version.outputs.value }}.zip
           if-no-files-found: error
           retention-days: 14

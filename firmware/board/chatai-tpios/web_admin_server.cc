@@ -18,6 +18,10 @@
 extern const char web_admin_html_start[] asm("_binary_web_admin_html_start");
 extern const char web_admin_html_end[] asm("_binary_web_admin_html_end");
 
+#ifndef CHATAI_FIRMWARE_VERSION
+#define CHATAI_FIRMWARE_VERSION "0"
+#endif
+
 namespace {
 constexpr char TAG[] = "WebAdmin";
 constexpr size_t kMaxBody = 4096;
@@ -59,6 +63,9 @@ esp_err_t StatusHandler(httpd_req_t* req) {
     cJSON* root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "ip", wifi.GetIpAddress().c_str());
     cJSON_AddStringToObject(root, "ssid", wifi.GetSsid().c_str());
+    cJSON_AddStringToObject(root, "firmware_version", CHATAI_FIRMWARE_VERSION);
+    const std::string firmware_file = "chatai-tpios-" + std::string(CHATAI_FIRMWARE_VERSION) + ".bin";
+    cJSON_AddStringToObject(root, "firmware_file", firmware_file.c_str());
     cJSON_AddBoolToObject(root, "enabled", settings.GetBool("enabled", false));
     cJSON_AddBoolToObject(root, "key_configured", !settings.GetString("api_key").empty());
     SendJson(req, root);
