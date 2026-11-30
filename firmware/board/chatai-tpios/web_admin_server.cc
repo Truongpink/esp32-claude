@@ -2,6 +2,7 @@
 
 #include "settings.h"
 #include <esp_http_server.h>
+#include <mdns.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include <esp_system.h>
@@ -346,6 +347,27 @@ void WebAdminServer::Start() {
         ESP_LOGE(TAG, "Could not register local Web Admin routes");
         return;
     }
+    // Advertise the existing Web Admin over mDNS. The ESP-IDF mDNS
+    // component tracks the station netif, including DHCP address changes and
+    // Wi-Fi reconnects, so the hostname does not depend on a fixed IP.
+    esp_err_t mdns_result = mdns_init();
+    if (mdns_result == ESP_OK) {
+        mdns_result = mdns_hostname_set("chatai");
+        if (mdns_result == ESP_OK) {
+            mdns_result = mdns_instance_name_set("ChatAI TPIOS");
+        }
+        if (mdns_result == ESP_OK) {
+            mdns_result = mdns_service_add(nullptr, "_http", "_tcp", 80, nullptr, 0);
+        }
+        if (mdns_result == ESP_OK) {
+            ESP_LOGI(TAG, "mDNS ready: http://chatai.local");
+        } else {
+            ESP_LOGE(TAG, "Could not configure mDNS hostname/service: %s", esp_err_to_name(mdns_result));
+        }
+    } else {
+        ESP_LOGE(TAG, "Could not initialize mDNS: %s; Web Admin remains available by IP", esp_err_to_name(mdns_result));
+    }
+
     ESP_LOGI(TAG, "Local Web Admin started on port 80");
 }
 
