@@ -114,7 +114,8 @@ replace_once(
     UPSTREAM / "main" / "application.cc",
     '#include "websocket_protocol.h"\n',
     '#include "websocket_protocol.h"\n'
-    '#include "gemini_live_protocol.h"\n',
+    '#include "gemini_live_protocol.h"\n'
+    '#include <esp_ota_ops.h>\n',
 )
 replace_once(
     UPSTREAM / "main" / "application.cc",
@@ -154,6 +155,29 @@ replace_once(
     '\n'
     '    // Start Gemini Live without contacting XiaoZhi cloud services.\n'
     '    InitializeProtocol();\n',
+)
+
+# Confirm an OTA image only after the application activation path has completed.
+replace_once(
+    UPSTREAM / "main" / "application.cc",
+    'void Application::HandleActivationDoneEvent() {\n    ESP_LOGI(TAG, "Activation done");\n',
+    'void Application::HandleActivationDoneEvent() {\n'
+    '    // Confirm OTA only after the application has completed its activation path.\n'
+    '    // This preserves rollback protection during early startup, but prevents a\n'
+    '    // later reset from reverting firmware that reached its usable state.\n'
+    '    const esp_partition_t* running_partition = esp_ota_get_running_partition();\n'
+    '    esp_ota_img_states_t ota_state;\n'
+    '    if (running_partition != nullptr &&\n'
+    '        esp_ota_get_state_partition(running_partition, &ota_state) == ESP_OK &&\n'
+    '        ota_state == ESP_OTA_IMG_PENDING_VERIFY) {\n'
+    '        const esp_err_t confirm_result = esp_ota_mark_app_valid_cancel_rollback();\n'
+    '        if (confirm_result == ESP_OK) {\n'
+    '            ESP_LOGI(TAG, "OTA firmware confirmed after application activation");\n'
+    '        } else {\n'
+    '            ESP_LOGE(TAG, "Failed to confirm OTA firmware: %s", esp_err_to_name(confirm_result));\n'
+    '        }\n'
+    '    }\n'
+    '    ESP_LOGI(TAG, "Activation done");\n',
 )
 
 # Show the ChatAI TPIOS wordmark briefly before the ready status.
