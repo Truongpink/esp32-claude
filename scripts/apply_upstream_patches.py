@@ -93,6 +93,16 @@ replace_once(
 )
 
 cmake = UPSTREAM / "main" / "CMakeLists.txt"
+# ESP-IDF 6.x ships mDNS as a managed component rather than a built-in one.
+# Declare it in the upstream main component manifest before requiring it in CMake.
+manifest = UPSTREAM / "main" / "idf_component.yml"
+replace_once(
+    manifest,
+    "dependencies:\\n",
+    "dependencies:\\n"
+    "  espressif/mdns: ^1.15.1\\n",
+)
+
 replace_once(
     cmake,
     'set(MAIN_PRIV_REQUIRES_EXTRA "")\n',
