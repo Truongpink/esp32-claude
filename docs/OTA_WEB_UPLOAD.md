@@ -1,43 +1,41 @@
 # Local Web Admin firmware update (OTA)
 
-## Version and artifacts
+## Firmware package
 
-Each workflow run generates one immutable version label:
+Each workflow run reserves the next sequential version from `firmware-version.txt` and builds:
 
-v0.1.1-build-<GitHub run number>-<short commit SHA>
+- Direct GitHub Release asset: `chatai-tpios-N.zip`
+- The ZIP contains exactly one file: `chatai-tpios-N.bin`
+- The BIN is an ESP-IDF application image for OTA, not a merged USB-flash image.
 
-That exact label is used for the USB image, OTA BIN inside the archive, OTA ZIP filename, and GitHub artifact names.
+The workflow does not generate or publish a USB-FLASH image, does not publish a separate BIN asset, and does not upload the ZIP through `actions/upload-artifact`.
 
-The workflow publishes only two artifacts:
+Download the ZIP asset directly from the GitHub Release linked in the workflow run summary. This avoids GitHub Actions artifact packaging, which wraps an uploaded ZIP in an additional outer ZIP. The Web Admin accepts the direct OTA ZIP and extracts its single BIN before upload.
 
-- ChatAI-TPIOS-<version>-USB-FLASH: merged image for first-time USB flashing. Never upload this through Web Admin OTA.
-- ChatAI-TPIOS-<version>-OTA: the single OTA artifact. Its payload is one ZIP file named ChatAI-TPIOS-<version>-OTA.zip.
-
-The OTA ZIP contains exactly one application-only BIN named ChatAI-TPIOS-<version>-OTA.bin. There is no separate OTA-BIN artifact.
-
-GitHub wraps downloadable artifacts in an outer ZIP. The Web Admin accepts either the inner OTA ZIP or the downloaded GitHub artifact ZIP: it extracts the one nested ZIP when present, then extracts the one application BIN. Ambiguous archives containing multiple BIN/ZIP payload candidates are rejected. ZIP64, encrypted ZIP, and multi-disk ZIP are not supported. The generated inner OTA ZIP uses ZIP_STORED to avoid requiring decompression on iOS Safari.
+The generated ZIP is stored without compression for iOS Safari compatibility. The packaging step checks that the archive contains exactly one entry with the expected BIN filename and matching file size.
 
 ## Upload flow
 
-1. Connect the device to the home Wi-Fi and open Web Admin at the device IP or same-origin .local hostname.
-2. Download the single ...-OTA artifact from the workflow run.
-3. Select the downloaded ZIP in Web Admin. The browser unwraps the GitHub artifact ZIP if needed, extracts the OTA ZIP, validates the application BIN magic byte and streams only that BIN to POST /api/ota.
+1. Connect the device to home Wi-Fi and open Web Admin at the device IP or same-origin `.local` hostname.
+2. Open the direct `chatai-tpios-N.zip` asset from the GitHub Release.
+3. Select the ZIP in Web Admin. The browser extracts the one application BIN, validates the ESP-IDF image magic byte, and streams only that BIN to `POST /api/ota`.
 4. The server writes the image to the inactive OTA app partition in bounded 1 KiB chunks.
-5. The server validates the ESP-IDF image with esp_ota_end() and calls esp_ota_set_boot_partition() only after validation succeeds.
-6. The device restarts. Interrupted transfers and invalid images do not select the new partition.
+5. The server validates the image with `esp_ota_end()`, then selects the target partition with `esp_ota_set_boot_partition()`.
+6. The device restarts. The success response means the BIN was validated, written, and selected for the next boot; it does not by itself prove that the new firmware completed booting.
+7. After the device reconnects, reload Web Admin and check the reported firmware version, running partition, boot partition, and OTA state. The page response also includes `X-ChatAI-Firmware-Version` and `X-ChatAI-Admin-Source: firmware-embedded` headers for diagnostics.
 
 ## Web Admin page source
 
-The station Web Admin page is embedded directly into the main firmware component from boards/chatai-tpios/web_admin.html. Its HTTP root handler serves this dedicated firmware asset, not the Wi-Fi provisioning component's wifi_configuration.html asset. This removes the station admin page's dependency on the mutable provisioning-page asset.
+The station Web Admin page is embedded directly into the main firmware component from `boards/chatai-tpios/web_admin.html`. Its HTTP root handler serves this firmware asset, not the Wi-Fi provisioning component's `wifi_configuration.html` asset.
 
-The root response sends explicit Cache-Control: no-store, no-cache, must-revalidate, max-age=0, Pragma: no-cache, and Expires: 0 headers. It also returns X-ChatAI-Admin-Source: firmware-embedded for diagnostics. The Wi-Fi provisioning portal continues to use its existing embedded page and routes.
+The root response sends explicit no-cache headers. The status endpoint also sends `Cache-Control: no-store` and reports the running and selected boot partitions. This helps distinguish a stale browser response from a device that actually booted the previous firmware.
 
-## Partition layout and rollback
+## OTA rollback
 
-The pinned upstream defaults select the 16 MB partitions/v2/16m.csv table. It contains two 0x3F0000-byte OTA app slots and an 8 MB assets partition. The OTA handler asks ESP-IDF for the inactive update partition at runtime and checks its actual size; it does not hardcode partition offsets.
+ESP-IDF application rollback can revert to the previous app if the new app resets before its rollback confirmation point. The default ESP-IDF mode confirms the app during system startup before `app_main`; an application-controlled confirmation mode instead requires an explicit `esp_ota_mark_app_valid_cancel_rollback()` after diagnostics.
 
-Rollback depends on the installed bootloader, partition table, and application validation path. The physical board's installed partition table has not been read back here; do not assume rollback is available until confirmed.
+The workflow does not run on-device tests, and the actual bootloader configuration and installed partition table have not been read back from the board. Use the Web Admin partition/state diagnostics and serial boot log to establish whether a reported version change is a real boot rollback or a page/host mismatch. Do not treat the HTTP upload response alone as proof that the new app is running.
 
 ## Verification status
 
-The source and workflow changes are subject to the next user-triggered GitHub Actions run. No Actions run, firmware build, Safari test, hardware OTA test, or physical partition-table readback has been initiated by the assistant. The changes must be verified on the user's device before treating OTA and refresh behavior as hardware-confirmed.
+The workflow and source changes require a user-triggered GitHub Actions run and a physical OTA test. No Actions run, firmware build, flash, OTA, Safari test, or hardware verification has been initiated by the assistant.
