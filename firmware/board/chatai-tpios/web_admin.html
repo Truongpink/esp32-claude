@@ -189,15 +189,63 @@ $('otaUpload').addEventListener('click',async()=>{
  }catch(e){$('otaResult').textContent=e.message;}
  finally{button.disabled=false;}
 });
-async function loadAdmin(){
+const geminiLabels={
+ not_started:'Chưa thử kết nối',starting:'Đang khởi tạo',disabled:'Gemini đang tắt',
+ not_configured:'Chưa cấu hình API Key',connecting:'Đang kết nối',
+ websocket_connected:'WebSocket đã kết nối',setup_waiting:'Đang chờ Gemini xác nhận Setup',
+ setup_complete:'Gemini đã xác nhận Setup',ready:'Sẵn sàng',listening:'Đang nghe',
+ speaking:'Đang phát âm thanh',failed:'Kết nối thất bại',disconnected:'Đã ngắt kết nối',
+ closed:'Phiên đã đóng'
+};
+const transportLabels={
+ not_attempted:'Chưa thử',connecting:'Đang kiểm tra DNS/TLS và WebSocket',
+ connected:'Đã kết nối',dns_failed:'Lỗi DNS',tls_failed:'Lỗi TLS/chứng chỉ',
+ tcp_connect_failed:'Không kết nối được TCP',transport_timeout:'Hết thời gian kết nối',
+ websocket_handshake_failed:'WebSocket handshake bị từ chối',
+ authentication_rejected:'Máy chủ từ chối xác thực',network_unavailable:'Mạng không khả dụng',
+ disconnected:'Đã ngắt kết nối',error:'Lỗi truyền tải',transport_error:'Lỗi truyền tải'
+};
+async function loadAdmin(loadConfig=false){
  try{
-  const [s,c]=await Promise.all([fetch('/api/status',{cache:'no-store'}),fetch('/api/config',{cache:'no-store'})]);
-  if(!s.ok||!c.ok)throw Error('Web Admin Gemini không khả dụng ở chế độ cấu hình Wi-Fi.');
-  const status=await s.json(),cfg=await c.json();
+  const s=await fetch('/api/status',{cache:'no-store'});
+  if(!s.ok)throw Error('HTTP '+s.status);
+  const status=await s.json();
   $('adminSection').classList.remove('hidden');$('geminiSection').classList.remove('hidden');$('helpSection').classList.remove('hidden');$('otaSection').classList.remove('hidden');
-  $('status').textContent='Firmware: ChatAI TPIOS '+status.firmware_version+'\nFile BIN: '+status.firmware_file+'\nĐang chạy: '+(status.running_partition||'unknown')+'\nPhân vùng khởi động: '+(status.boot_partition||'unknown')+'\nTrạng thái OTA: '+(status.ota_state||'unknown')+'\nWi-Fi: '+status.ssid+'\nIP: '+status.ip+'\nGemini: '+(status.enabled?'Đang bật':'Đang tắt')+'\nAPI key: '+(status.key_configured?'Đã lưu':'Chưa cấu hình');
-  $('model').value=cfg.model;$('prompt').value=cfg.system_prompt;$('enabled').checked=cfg.enabled;
- }catch(e){}
+  const dnsTls=status.gemini_transport==='connected'?'DNS/TCP/TLS và WebSocket handshake: Thành công':
+   status.gemini_transport==='dns_failed'?'DNS: Thất bại':
+   status.gemini_transport==='tls_failed'?'TLS: Thất bại':
+   status.gemini_transport==='connecting'?'DNS/TLS/WebSocket: Đang kiểm tra':'DNS/TLS: Chưa xác nhận';
+  const age=Number(status.gemini_status_age_ms||0);
+  const eventAge=age<1000?'vừa cập nhật':Math.floor(age/1000)+' giây trước';
+  $('status').textContent=
+   'Firmware: ChatAI TPIOS '+(status.firmware_version||'không rõ')+
+   '\nFile BIN: '+(status.firmware_file||'không rõ')+
+   '\nĐang chạy: '+(status.running_partition||'unknown')+
+   '\nPhân vùng khởi động: '+(status.boot_partition||'unknown')+
+   '\nTrạng thái OTA: '+(status.ota_state||'unknown')+
+   '\nWi-Fi: '+(status.network_connected?'Đã kết nối':'Chưa kết nối')+
+   '\nSSID: '+(status.ssid||'—')+
+   '\nIP: '+(status.ip||'—')+
+   '\nGemini bật: '+(status.enabled?'Có':'Không')+
+   '\nAPI Key: '+(status.key_configured?'Đã lưu (chưa xác thực)':'Chưa cấu hình')+
+   '\nGemini: '+(geminiLabels[status.gemini_phase]||'Chưa có dữ liệu')+
+   '\nTransport: '+(transportLabels[status.gemini_transport]||status.gemini_transport||'Chưa có dữ liệu')+
+   '\nDNS/TLS: '+dnsTls+
+   '\nGemini Setup: '+(status.gemini_setup||'Chưa có dữ liệu')+
+   '\nPhiên: '+(status.gemini_session||'Chưa có dữ liệu')+
+   '\nLỗi gần nhất: '+(status.gemini_last_error||'Không có')+
+   '\nLần đổi trạng thái Gemini: '+eventAge+
+   '\nWeb Admin cập nhật: '+new Date().toLocaleTimeString();
+  if(loadConfig){
+   const r=await fetch('/api/config',{cache:'no-store'});
+   if(!r.ok)throw Error('Không tải được cấu hình Gemini (HTTP '+r.status+').');
+   const cfg=await r.json();
+   $('model').value=cfg.model;$('prompt').value=cfg.system_prompt;$('enabled').checked=cfg.enabled;
+  }
+ }catch(e){
+  $('adminSection').classList.remove('hidden');
+  $('status').textContent='MẤT LIÊN LẠC VỚI ESP32. Dữ liệu trạng thái trước đó không còn được xem là hiện tại.\nChi tiết: '+e.message+'\nThời điểm kiểm tra: '+new Date().toLocaleTimeString();
+ }
 }
 $('config').addEventListener('submit',async e=>{
  e.preventDefault();$('result').textContent='Đang lưu...';
@@ -207,12 +255,14 @@ $('config').addEventListener('submit',async e=>{
   const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const data=await r.json();if(!r.ok)throw Error(data.error||'Không lưu được cấu hình');
   $('key').value='';$('result').textContent=data.message;
+  await loadAdmin(false);
  }catch(e){$('result').textContent=e.message;}
 });
 (async()=>{
  try{await scanWifi();$('wifiSection').classList.remove('hidden');}
  catch(e){}
- await loadAdmin();
+ await loadAdmin(true);
+ setInterval(()=>loadAdmin(false),2000);
  if($('wifiSection').classList.contains('hidden')&&$('adminSection').classList.contains('hidden')){
   $('adminSection').classList.remove('hidden');$('status').textContent='Không thể tải thông tin thiết bị. Hãy kiểm tra kết nối và mở lại trang.';
  }
