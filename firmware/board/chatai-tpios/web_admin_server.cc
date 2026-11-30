@@ -2,9 +2,13 @@
 
 #include "settings.h"
 #include <esp_http_server.h>
+#include <esp_ota_ops.h>
+#include <esp_partition.h>
+#include <esp_system.h>
 #include <esp_log.h>
 #include <wifi_manager.h>
 #include <cJSON.h>
+#include <algorithm>
 #include <mutex>
 #include <string>
 #include <cstring>
@@ -14,6 +18,7 @@ extern const char index_html_start[] asm("_binary_wifi_configuration_html_start"
 namespace {
 constexpr char TAG[] = "WebAdmin";
 constexpr size_t kMaxBody = 4096;
+std::mutex ota_mutex;
 httpd_handle_t server = nullptr;
 std::mutex server_mutex;
 
@@ -74,6 +79,111 @@ bool IsSameOrigin(httpd_req_t* req) {
     if (httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof(origin)) != ESP_OK) return false;
     const std::string expected = "http://" + WifiManager::GetInstance().GetIpAddress();
     return expected == origin;
+}
+
+esp_err_t OtaUploadHandler(httpd_req_t* req) {
+    if (!IsSameOrigin(req)) {
+        SendError(req, "403 Forbidden", "Cross-origin request rejected");
+        return ESP_OK;
+    }
+    if (req->content_len < static_cast<int>(kMaxBody)) {
+        SendError(req, "400 Bad Request", "Firmware BIN rỗng hoặc quá nhỏ");
+        return ESP_OK;
+    }
+
+    char filename[65] = {};
+    const size_t filename_len = httpd_req_get_hdr_value_len(req, "X-Firmware-Filename");
+    if (filename_len == 0 || filename_len >= sizeof(filename) ||
+        httpd_req_get_hdr_value_str(req, "X-Firmware-Filename", filename, sizeof(filename)) != ESP_OK ||
+        filename_len < 5 || std::strcmp(filename + filename_len - 4, ".bin") != 0) {
+        SendError(req, "400 Bad Request", "Tên firmware phải kết thúc bằng .bin");
+        return ESP_OK;
+    }
+    for (size_t i = 0; i < filename_len; ++i) {
+        const char c = filename[i];
+        const bool valid = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                           (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+        if (!valid) {
+            SendError(req, "400 Bad Request", "Tên firmware chứa ký tự không hợp lệ");
+            return ESP_OK;
+        }
+    }
+
+    std::unique_lock<std::mutex> lock(ota_mutex, std::try_to_lock);
+    if (!lock.owns_lock()) {
+        SendError(req, "409 Conflict", "Đang có một quá trình OTA khác");
+        return ESP_OK;
+    }
+
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    const esp_partition_t* target = esp_ota_get_next_update_partition(nullptr);
+    if (running == nullptr || target == nullptr || target == running ||
+        target->type != ESP_PARTITION_TYPE_APP ||
+        (target->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_0 &&
+         target->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_1)) {
+        SendError(req, "503 Service Unavailable", "Không tìm thấy phân vùng OTA còn trống");
+        return ESP_OK;
+    }
+    const size_t image_size = static_cast<size_t>(req->content_len);
+    if (image_size > target->size) {
+        SendError(req, "413 Content Too Large", "Firmware lớn hơn phân vùng OTA còn trống");
+        return ESP_OK;
+    }
+
+    esp_ota_handle_t ota_handle = 0;
+    esp_err_t result = esp_ota_begin(target, image_size, &ota_handle);
+    if (result != ESP_OK) {
+        ESP_LOGE(TAG, "esp_ota_begin failed: %s", esp_err_to_name(result));
+        SendError(req, "500 Internal Server Error", "Không thể bắt đầu ghi firmware");
+        return ESP_OK;
+    }
+
+    uint8_t buffer[1024];
+    size_t remaining = image_size;
+    size_t written = 0;
+    while (remaining > 0) {
+        const size_t wanted = std::min(remaining, sizeof(buffer));
+        const int received = httpd_req_recv(req, reinterpret_cast<char*>(buffer), wanted);
+        if (received <= 0) {
+            esp_ota_abort(ota_handle);
+            ESP_LOGE(TAG, "OTA interrupted after %u bytes", static_cast<unsigned>(written));
+            SendError(req, "400 Bad Request", "Tải firmware bị gián đoạn; firmware cũ vẫn được giữ");
+            return ESP_OK;
+        }
+        result = esp_ota_write(ota_handle, buffer, static_cast<size_t>(received));
+        if (result != ESP_OK) {
+            esp_ota_abort(ota_handle);
+            ESP_LOGE(TAG, "esp_ota_write failed: %s", esp_err_to_name(result));
+            SendError(req, "500 Internal Server Error", "Không thể ghi firmware vào phân vùng OTA");
+            return ESP_OK;
+        }
+        remaining -= static_cast<size_t>(received);
+        written += static_cast<size_t>(received);
+    }
+
+    result = esp_ota_end(ota_handle);
+    if (result != ESP_OK) {
+        ESP_LOGE(TAG, "OTA image validation failed: %s", esp_err_to_name(result));
+        SendError(req, "400 Bad Request", "BIN không phải ESP-IDF application image hợp lệ");
+        return ESP_OK;
+    }
+    result = esp_ota_set_boot_partition(target);
+    if (result != ESP_OK) {
+        ESP_LOGE(TAG, "esp_ota_set_boot_partition failed: %s", esp_err_to_name(result));
+        SendError(req, "500 Internal Server Error", "Không thể chọn firmware mới để khởi động");
+        return ESP_OK;
+    }
+
+    ESP_LOGI(TAG, "OTA accepted %s: %u bytes -> %s", filename,
+             static_cast<unsigned>(written), target->label);
+    cJSON* root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "message", "Firmware đã được xác thực và ghi thành công. Thiết bị đang khởi động lại.");
+    cJSON_AddStringToObject(root, "firmware", filename);
+    cJSON_AddNumberToObject(root, "bytes", static_cast<double>(written));
+    SendJson(req, root);
+    vTaskDelay(pdMS_TO_TICKS(900));
+    esp_restart();
+    return ESP_OK;
 }
 
 esp_err_t ConfigPostHandler(httpd_req_t* req) {
@@ -155,7 +265,7 @@ void WebAdminServer::Start() {
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
-    config.max_uri_handlers = 4;
+    config.max_uri_handlers = 5;
     config.stack_size = 8192;
 
     if (httpd_start(&server, &config) != ESP_OK) {
@@ -169,6 +279,7 @@ void WebAdminServer::Start() {
         {.uri = "/api/status", .method = HTTP_GET, .handler = StatusHandler, .user_ctx = nullptr},
         {.uri = "/api/config", .method = HTTP_GET, .handler = ConfigGetHandler, .user_ctx = nullptr},
         {.uri = "/api/config", .method = HTTP_POST, .handler = ConfigPostHandler, .user_ctx = nullptr},
+        {.uri = "/api/ota", .method = HTTP_POST, .handler = OtaUploadHandler, .user_ctx = nullptr},
     };
     bool ok = true;
     for (const auto& route : routes) {
