@@ -340,7 +340,7 @@ esp_err_t ConfigGetHandler(httpd_req_t* req) {
     cJSON_AddStringToObject(root, "model", model.c_str());
     cJSON_AddStringToObject(root, "system_prompt", settings.GetString(
         "system_prompt",
-        "You are ChatAI TPIOS, a helpful Vietnamese voice assistant. Speak naturally in Vietnamese unless the user asks for another language. Keep replies concise and conversational."
+        "Bạn là trợ lý ChatAI TPIOS. Hãy giao tiếp tự nhiên, thân thiện và rõ ràng bằng tiếng Việt. Chỉ trả lời bằng giọng nói trong phiên hội thoại thời gian thực."
     ).c_str());
     cJSON_AddBoolToObject(root, "enabled", settings.GetBool("enabled", false));
     SendJson(req, root);
