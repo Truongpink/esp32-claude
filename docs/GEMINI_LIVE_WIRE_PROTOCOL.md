@@ -11,7 +11,7 @@ This document records the Gemini Live wire contract and distinguishes implemente
 - Do not send audio until the server returns `setupComplete`.
 - Keep the selected model name and endpoint in one configuration location. As checked against Google's current Live API documentation on 2026-11-17, `gemini-3.8-live` is a supported Live model and is the firmware default. The model remains configurable through Web Admin/NVS.
 
-The firmware uses the `x-goog-api-key` handshake header. Google's current GenAI Go SDK also sends this header on its Live WebSocket handshake. The Google raw-WebSocket quickstart additionally documents `?key=`; the header avoids placing the long-lived key in the URL path, which this board's WebSocket transport may log.
+The firmware uses the documented `?key=` query parameter for the Gemini Developer API raw WebSocket handshake, matching the user-confirmed working baseline. The build-time patch in `scripts/patch_wifi_portal.py` redacts the query string from the upstream WebSocket debug log. For the separate REST `Models.list` request used by Web Admin, the API key is sent in the `x-goog-api-key` HTTP header and is never returned to the browser.
 
 ## Setup message shape
 
