@@ -89,15 +89,18 @@ def apply_pcm_playback_ring(upstream: Path) -> None:
     replace_once(
         source,
         "void AudioService::EnablePcmPlaybackMode(bool enable) {\n"
+        "    pcm_playback_mode_.store(enable);\n"
+        "}\n",
+        "bool AudioService::EnablePcmPlaybackMode(bool enable) {\n"
         "    if (enable && pcm_playback_buffer_ == nullptr) {\n"
         "        pcm_playback_buffer_ = static_cast<int16_t*>(\n"
         "            heap_caps_malloc(kPcmPlaybackBufferBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));\n"
         "        if (pcm_playback_buffer_ == nullptr) {\n"
-        "            ESP_LOGE(TAG, \"Could not allocate Gemini PCM playback ring in PSRAM\");\n"
+        "            ESP_LOGE(TAG, \\"Could not allocate Gemini PCM playback ring in PSRAM\\");\n"
         "            return false;\n"
         "        }\n"
         "        pcm_playback_capacity_samples_ = kPcmPlaybackBufferBytes / sizeof(int16_t);\n"
-        "        ESP_LOGI(TAG, \"Gemini PCM ring allocated in PSRAM: %u bytes (%u ms)\",\n"
+        "        ESP_LOGI(TAG, \\"Gemini PCM ring allocated in PSRAM: %u bytes (%u ms)\\",\n"
         "                 static_cast<unsigned>(kPcmPlaybackBufferBytes),\n"
         "                 static_cast<unsigned>(pcm_playback_capacity_samples_ * 1000 / 24000));\n"
         "    }\n"
