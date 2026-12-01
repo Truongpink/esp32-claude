@@ -6,22 +6,64 @@
 <meta name="color-scheme" content="dark">
 <title>ChatAI TPIOS</title>
 <style>
-:root{color-scheme:dark;font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#10131a;color:#edf1f7}
-*{box-sizing:border-box}body{max-width:680px;margin:24px auto;padding:0 16px 36px}
-h1{font-size:26px;margin:8px 0 4px}h2{font-size:19px;margin:0 0 14px}p,small{color:#aab4c4}
-section{background:#1b2230;border:1px solid #303b4d;border-radius:14px;padding:18px;margin:18px 0}
-label{display:block;margin:14px 0 6px}input,textarea,select{width:100%;padding:12px;border:1px solid #46536a;border-radius:8px;background:#111722;color:#fff;font:inherit}
-textarea{min-height:130px;resize:vertical}.inline{display:flex;gap:10px;align-items:center}.inline input{width:auto}
-button{border:0;border-radius:9px;padding:12px 18px;background:#4e8cff;color:#fff;font-weight:700;font-size:16px;margin-top:12px}
-button.secondary{background:#35445d}.muted{color:#aab4c4}#wifiResult,#result,#status,#otaResult{white-space:pre-wrap;margin-top:12px}
-#otaProgress{width:100%;height:9px;margin-top:12px;accent-color:#4e8cff}
+:root{color-scheme:dark;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#0c111b;color:#edf3ff;--panel:rgba(25,34,49,.88);--line:rgba(164,185,218,.15);--muted:#9baac0;--accent:#8ab4ff}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:22px}
+body{max-width:960px;margin:0 auto;padding:22px 18px calc(112px + env(safe-area-inset-bottom))}
+h1{font-size:clamp(25px,5vw,34px);letter-spacing:-.8px;margin:0 0 5px}
+h2{font-size:19px;letter-spacing:-.25px;margin:0 0 14px}
+p,small{color:var(--muted);line-height:1.55}
+header{position:relative;padding:22px 22px 20px;border:1px solid var(--line);border-radius:25px;background:radial-gradient(ellipse at 88% 0%,rgba(85,139,255,.22),transparent 48%),linear-gradient(135deg,#202c42,#151e2d 70%);box-shadow:0 18px 50px rgba(0,0,0,.2);overflow:hidden}
+header:after{content:"";position:absolute;width:150px;height:150px;border-radius:50%;right:-70px;bottom:-105px;background:rgba(107,157,255,.14);filter:blur(3px)}
+header small{display:block}
+.eyebrow{font-size:11px;font-weight:750;letter-spacing:1.5px;text-transform:uppercase;color:#9dbcf0;margin-bottom:9px}
+.hero-sub{font-size:13px;margin:0}
+.quick-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin:20px 0 24px}
+.quick-card{min-width:0;min-height:116px;padding:15px 10px 13px;border:1px solid var(--line);border-radius:20px;background:linear-gradient(155deg,rgba(37,51,73,.96),rgba(23,31,46,.94));color:inherit;text-decoration:none;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:12px;box-shadow:0 8px 24px rgba(0,0,0,.12);transition:transform .16s,border-color .16s}
+.quick-card:active{transform:scale(.97)}
+.quick-card:focus-visible,.dock a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.app-icon{width:45px;height:45px;border-radius:15px;display:grid;place-items:center;font-size:23px;box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 6px 15px rgba(0,0,0,.2)}
+.icon-wifi{background:linear-gradient(145deg,#3aaf9b,#176b68)}
+.icon-ai{background:linear-gradient(145deg,#7c77ee,#4644a8)}
+.icon-ota{background:linear-gradient(145deg,#e6a34b,#a85c26)}
+.icon-log{background:linear-gradient(145deg,#d46eaa,#873d83)}
+.icon-device{background:linear-gradient(145deg,#4b9be6,#315eaa)}
+.quick-title{font-size:13px;font-weight:700;line-height:1.2}
+.quick-hint{display:block;font-size:10px;font-weight:450;color:var(--muted);margin-top:4px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:19px;margin:14px 0;box-shadow:0 10px 30px rgba(0,0,0,.12);scroll-margin-bottom:100px}
+label{display:block;margin:14px 0 6px;font-size:13px;font-weight:600;color:#d9e4f5}
+input,textarea,select{width:100%;padding:12px 13px;border:1px solid #3c4b63;border-radius:11px;background:#101927;color:#fff;font:inherit;min-height:45px}
+textarea{min-height:130px;resize:vertical}.inline{display:flex;gap:10px;align-items:center}.inline input{width:auto;min-height:0;accent-color:#7daaff}
+button{border:0;border-radius:11px;padding:12px 17px;background:linear-gradient(135deg,#639cff,#4779dc);color:#fff;font-weight:700;font-size:14px;margin-top:12px;min-height:43px}
+button:disabled{opacity:.55}
+button.secondary{background:#34445e}.muted{color:var(--muted)}
+#wifiResult,#result,#status,#otaResult{white-space:pre-wrap;margin-top:12px;line-height:1.65;overflow-wrap:anywhere}
+#status{padding:14px;border-radius:13px;background:rgba(9,15,25,.48);border:1px solid var(--line);font-size:13px}
+#otaProgress{width:100%;height:9px;margin-top:12px;accent-color:#75a7ff}
 #otaFile{margin-top:8px}
 .hidden{display:none!important}.network{padding:10px 0;border-bottom:1px solid #303b4d}
-header small{display:block}
+.actions{display:flex;flex-wrap:wrap;gap:8px}
+.dock{position:fixed;z-index:20;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(560px,calc(100% - 28px));display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;padding:9px 8px;border:1px solid rgba(200,218,247,.2);border-radius:22px;background:rgba(24,33,48,.88);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);box-shadow:0 14px 45px rgba(0,0,0,.42)}
+.dock a{min-width:0;min-height:54px;border-radius:15px;color:#b9c8df;text-decoration:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:10px;font-weight:650}
+.dock a:active{background:rgba(133,172,236,.17)}
+.dock .dock-icon{font-size:19px;line-height:1}
+@media(min-width:760px){body{padding-top:30px}.quick-grid{gap:16px}.quick-card{min-height:132px;padding:17px}.app-icon{width:50px;height:50px;font-size:25px}section{padding:23px;margin:17px 0}.dock{bottom:16px}}
+@media(max-width:520px){body{padding:12px 12px calc(100px + env(safe-area-inset-bottom))}header{padding:19px;border-radius:21px}.quick-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0 18px}.quick-card{min-height:94px;flex-direction:row;align-items:center;justify-content:flex-start;padding:13px;gap:12px}.app-icon{width:43px;height:43px;flex:0 0 43px;border-radius:14px}.quick-hint{font-size:10px}section{padding:16px;border-radius:17px;margin:12px 0}.dock{width:calc(100% - 20px);bottom:calc(7px + env(safe-area-inset-bottom));padding:7px 5px;border-radius:19px}.dock a{min-height:50px;font-size:9px}.dock .dock-icon{font-size:18px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition:none!important}}
 </style>
 </head>
 <body>
-<header><h1>ChatAI TPIOS</h1><small>Quản trị thiết bị ESP32-S3</small></header>
+<header>
+<div class="eyebrow">ESP32-S3 · DEVICE CONTROL</div>
+<h1>ChatAI TPIOS</h1>
+<p class="hero-sub">Quản trị thiết bị · Kết nối · Trí tuệ nhân tạo</p>
+</header>
+<nav class="quick-grid" aria-label="Truy cập nhanh">
+<a class="quick-card" href="#wifiSection"><span class="app-icon icon-wifi" aria-hidden="true">⌁</span><span class="quick-title">Wi-Fi<span class="quick-hint">Mạng & kết nối</span></span></a>
+<a class="quick-card" href="#geminiSection"><span class="app-icon icon-ai" aria-hidden="true">✧</span><span class="quick-title">Gemini Live<span class="quick-hint">Cấu hình AI</span></span></a>
+<a class="quick-card" href="#otaSection"><span class="app-icon icon-ota" aria-hidden="true">↥</span><span class="quick-title">Cập nhật OTA<span class="quick-hint">Firmware</span></span></a>
+<a class="quick-card" href="#geminiLogSection"><span class="app-icon icon-log" aria-hidden="true">≋</span><span class="quick-title">Nhật ký<span class="quick-hint">Chẩn đoán</span></span></a>
+</nav>
 
 <section id="wifiSection" class="hidden">
 <h2>Cấu hình Wi-Fi</h2>
@@ -84,6 +126,14 @@ header small{display:block}
 <section id="helpSection" class="hidden">
 <p>Muốn đổi Wi-Fi, giữ nút BOOT khoảng 2 giây để mở lại mạng cấu hình ChatAI TPIOS.</p>
 </section>
+
+<nav class="dock" aria-label="Điều hướng nhanh">
+<a href="#"><span class="dock-icon" aria-hidden="true">⌂</span><span>Tổng quan</span></a>
+<a href="#wifiSection"><span class="dock-icon" aria-hidden="true">⌁</span><span>Wi-Fi</span></a>
+<a href="#geminiSection"><span class="dock-icon" aria-hidden="true">✧</span><span>Gemini</span></a>
+<a href="#otaSection"><span class="dock-icon" aria-hidden="true">↥</span><span>OTA</span></a>
+<a href="#geminiLogSection"><span class="dock-icon" aria-hidden="true">≋</span><span>Nhật ký</span></a>
+</nav>
 
 <script>
 const $=id=>document.getElementById(id);
