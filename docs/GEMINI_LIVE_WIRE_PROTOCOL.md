@@ -56,6 +56,18 @@ The AFE output bridge supplies signed PCM16 mono at 16 kHz. Serialize each bound
 
 Use server-side automatic VAD initially. Send `audioStreamEnd: true` only when the microphone stream is intentionally stopped/closed, not after every short audio frame.
 
+## WebSocket frame type and setup gate
+
+Gemini Live server events use JSON messages over WebSocket text frames. Audio output is carried as base64 data in JSON inlineData; an arbitrary WebSocket binary frame is not a documented raw-PCM audio packet.
+
+The transport therefore:
+- Parses text frames as JSON objects.
+- As a compatibility fallback, also parses a binary frame only when its payload is a complete valid JSON object.
+- Ignores an unrecognized binary payload with a one-time diagnostic; it never guesses a binary audio codec or sample rate and does not tear down an otherwise healthy connection solely because such a frame arrived.
+- Opens the audio channel only after a valid setupComplete message. A setup failure and a real setup timeout are reported as separate states.
+
+The pinned WebSocket transport reassembles fragmented data messages before invoking OnData and supplies the original message's binary/text flag. Control frames such as Ping/Pong are handled by the transport layer, not by the Gemini JSON callback.
+
 ## Speaker output
 
 For each received message:

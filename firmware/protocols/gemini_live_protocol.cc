@@ -8,7 +8,7 @@
 #define TAG "GeminiLive"
 namespace {
 constexpr char kUrl[] = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
-constexpr char kApiKeyModel[] = "gemini-2.5-flash-native-audio-preview-12-2025";
+constexpr char kApiKeyModel[] = "gemini-3.8-live";
 constexpr size_t kMaxMessage = WebSocket::MAX_MESSAGE_SIZE;
 const char kB64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 std::string Encode64(const uint8_t* data, size_t size) {
@@ -102,10 +102,10 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         return false;
     }
     api_key_ = cfg.GetString("api_key"); model_ = cfg.GetString("model", kApiKeyModel);
-    // Gemini 3.8 Live is served through Google Cloud Agent Platform (project/location + ADC),
-    // not this Gemini Developer API-key WebSocket transport. Keep existing saved configs usable.
-    if (model_ == "gemini-3.8-live" || model_ == "models/gemini-3.8-live") {
-        ESP_LOGW(TAG, "Gemini 3.8 Live requires Agent Platform authentication; using API-key model %s", kApiKeyModel);
+    // Migrate the previous preview default to the current GA Live model.
+    if (model_ == "gemini-2.5-flash-native-audio-preview-12-2025" ||
+        model_ == "models/gemini-2.5-flash-native-audio-preview-12-2025") {
+        ESP_LOGW(TAG, "Migrating legacy Gemini Live preview model to %s", kApiKeyModel);
         model_ = kApiKeyModel;
     }
     system_instruction_ = cfg.GetString("system_prompt", "You are ChatAI TPIOS, a helpful Vietnamese voice assistant. Speak naturally in Vietnamese unless the user asks for another language. Keep replies concise and conversational.");
@@ -130,17 +130,21 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     auto socket = network->CreateWebSocket(1);
     if (!socket) { WebAdminServer::AddGeminiDiagnosticLog("websocket_create_failed", "Không tạo được WebSocket."); Fail("Failed to create Gemini Live WebSocket"); return false; }
     websocket_ = std::shared_ptr<WebSocket>(std::move(socket));
+    // Gemini Live accepts the API key in this handshake header. Do not put it
+    // in the URL: the upstream WebSocket transport logs the URL path at debug level.
+    websocket_->SetHeader("x-goog-api-key", api_key_.c_str());
+    binary_frame_warning_logged_ = false;
     websocket_->OnData([this](const char* data, size_t size, bool binary) {
-        if (binary) {
-            WebAdminServer::AddGeminiDiagnosticLog("ws_binary_frame", "Nhận frame nhị phân, cần JSON text.");
-            ESP_LOGE(TAG, "Gemini Live sent a binary WebSocket frame (%u bytes); expected JSON text",
-                     static_cast<unsigned>(size));
-            Fail("Gemini Live sent a binary WebSocket frame; expected JSON text");
-            return;
-        }
         if (!size) {
+            if (binary) {
+                if (!binary_frame_warning_logged_) {
+                    WebAdminServer::AddGeminiDiagnosticLog("ws_binary_frame_ignored", "Bỏ qua frame nhị phân rỗng; chờ message JSON Gemini.");
+                    binary_frame_warning_logged_ = true;
+                }
+                return;
+            }
             WebAdminServer::AddGeminiDiagnosticLog("ws_empty_message", "WebSocket nhận message rỗng.");
-            ESP_LOGE(TAG, "Gemini Live sent an empty WebSocket message");
+            ESP_LOGE(TAG, "Gemini Live sent an empty text WebSocket message");
             Fail("Gemini Live sent an empty WebSocket message");
             return;
         }
@@ -151,9 +155,33 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
             Fail("Gemini Live WebSocket message exceeds the receive limit");
             return;
         }
+
+        // Gemini Live server events are JSON. Audio is base64 inside JSON
+        // inlineData, not a raw WebSocket binary audio frame. Accept a binary
+        // frame only if its payload is still a valid JSON object; never guess
+        // the meaning or sample format of arbitrary binary bytes.
         cJSON* root = cJSON_ParseWithLength(data, size);
-        if (!root) { WebAdminServer::AddGeminiDiagnosticLog("json_parse_failed", "Không phân tích được JSON từ Gemini."); Fail("Gemini Live returned invalid JSON"); return; }
-        HandleServerMessage(root); cJSON_Delete(root); last_incoming_time_ = std::chrono::steady_clock::now();
+        if (!root || !cJSON_IsObject(root)) {
+            if (root) cJSON_Delete(root);
+            if (binary) {
+                if (!binary_frame_warning_logged_) {
+                    WebAdminServer::AddGeminiDiagnosticLog("ws_binary_frame_ignored", "Bỏ qua frame nhị phân không chứa JSON Gemini hợp lệ; tiếp tục chờ setupComplete.");
+                    ESP_LOGW(TAG, "Ignoring unsupported Gemini binary WebSocket frame (%u bytes)", static_cast<unsigned>(size));
+                    binary_frame_warning_logged_ = true;
+                }
+                return;
+            }
+            WebAdminServer::AddGeminiDiagnosticLog("json_parse_failed", "Không phân tích được JSON object từ Gemini.");
+            Fail("Gemini Live returned invalid JSON");
+            return;
+        }
+        if (binary && !binary_frame_warning_logged_) {
+            WebAdminServer::AddGeminiDiagnosticLog("ws_binary_json_frame", "Nhận frame nhị phân có JSON hợp lệ; xử lý như message Gemini.");
+            binary_frame_warning_logged_ = true;
+        }
+        HandleServerMessage(root);
+        cJSON_Delete(root);
+        last_incoming_time_ = std::chrono::steady_clock::now();
     });
     websocket_->OnError([this](const NetworkError& error) {
         if (!closing_) {
@@ -178,7 +206,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     });
     // The Gemini Live WebSocket endpoint authenticates with the API key in the query string.
     // Keep the key out of logs; do not log this URL.
-    const std::string url = std::string(kUrl) + "?key=" + api_key_;
+    const std::string url = kUrl;
     WebAdminServer::SetGeminiRuntimeStatus("connecting", "connecting", "not_started", "inactive");
     if (auto connected = websocket_->Connect(url.c_str()); !connected) {
         const NetworkError error = connected.error();
@@ -204,13 +232,17 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     WebAdminServer::SetGeminiRuntimeStatus("setup_waiting", "connected", "waiting", "inactive");
     EventBits_t bits = xEventGroupWaitBits(event_group_, kSetupComplete | kSetupFailed, pdTRUE, pdFALSE, pdMS_TO_TICKS(15000));
     if (!(bits & kSetupComplete)) {
-        WebAdminServer::AddGeminiDiagnosticLog("setup_timeout_or_failed", last_server_error_.empty() ? "Hết thời gian chờ setupComplete." : last_server_error_);
-        const std::string detail = last_server_error_.empty() ? "Gemini Live setup timed out" : last_server_error_;
+        const bool setup_failed = (bits & kSetupFailed) != 0;
+        const std::string detail = !last_server_error_.empty()
+            ? last_server_error_
+            : (setup_failed ? "Gemini Live setup failed before setupComplete"
+                            : "Gemini Live setup timed out");
+        WebAdminServer::AddGeminiDiagnosticLog(setup_failed ? "setup_failed" : "setup_timeout", detail);
         const bool transport_connected = websocket_ && websocket_->IsConnected();
         Fail(detail);
         WebAdminServer::SetGeminiRuntimeStatus("failed",
                                                transport_connected ? "connected" : "disconnected",
-                                               last_server_error_.empty() ? "timeout" : "failed",
+                                               setup_failed ? "failed" : "timeout",
                                                "inactive", detail.substr(0, 240));
         CloseAudioChannel(false);
         return false;

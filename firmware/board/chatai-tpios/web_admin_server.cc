@@ -148,9 +148,10 @@ esp_err_t GeminiLogsClearHandler(httpd_req_t* req) {
 esp_err_t ConfigGetHandler(httpd_req_t* req) {
     Settings settings("gemini", false);
     cJSON* root = cJSON_CreateObject();
-    std::string model = settings.GetString("model", "gemini-2.5-flash-native-audio-preview-12-2025");
-    if (model == "gemini-3.8-live" || model == "models/gemini-3.8-live") {
-        model = "gemini-2.5-flash-native-audio-preview-12-2025";
+    std::string model = settings.GetString("model", "gemini-3.8-live");
+    if (model == "gemini-2.5-flash-native-audio-preview-12-2025" ||
+        model == "models/gemini-2.5-flash-native-audio-preview-12-2025") {
+        model = "gemini-3.8-live";
     }
     cJSON_AddStringToObject(root, "model", model.c_str());
     cJSON_AddStringToObject(root, "system_prompt", settings.GetString(
