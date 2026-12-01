@@ -2,6 +2,22 @@
 
 Các quy tắc trong tệp này là bắt buộc đối với mọi lần làm việc, chỉnh sửa và hỗ trợ dự án.
 
+## 0. OTA PROTECTED PRIORITY — P0 / BẤT KHẢ XÂM PHẠM
+
+**Ưu tiên cao nhất trong mọi công việc kỹ thuật của ChatAI TPIOS là bảo toàn khả năng cài đặt và khởi động firmware qua OTA.** Không đánh đổi OTA để lấy sự tiện lợi, thẩm mỹ, tối ưu mã nguồn hoặc tiến độ của tính năng khác.
+
+- Mặc định **KHÔNG ĐƯỢC SỬA** bất kỳ file, mã nguồn, cấu hình, API, giao diện, dữ liệu hoặc luồng xử lý nào có liên quan trực tiếp hay gián tiếp đến OTA.
+- Phạm vi bảo vệ gồm: Web Admin OTA UI; chọn/đọc/giải nén file .bin và .zip; kiểm tra firmware và kích thước; HTTP endpoint/API; upload/stream; ghi flash; OTA partition table và ota_0/ota_1; chọn boot partition; xác nhận firmware/rollback; metadata, build marker, phiên bản và các cấu hình/NVS có thể ảnh hưởng cập nhật.
+- Không xóa, đổi tên, di chuyển, thay thế, tái cấu trúc hoặc tối ưu bất kỳ thành phần OTA nào nếu chưa được người dùng phê duyệt rõ ràng, đúng file và đúng phạm vi.
+- Trước mọi thay đổi khác, phải đánh giá tác động gián tiếp đến OTA. Nếu chưa chứng minh được thay đổi độc lập với OTA, **DỪNG và hỏi người dùng**; không tự suy đoán là an toàn.
+- Khi được duyệt sửa OTA, trước tiên phải nêu file/luồng bị tác động, lý do, rủi ro, cách kiểm chứng và phương án khôi phục. Chỉ thực hiện đúng phạm vi đã duyệt.
+- Sau thay đổi, bắt buộc rà soát diff và xác nhận không có thay đổi OTA ngoài phạm vi được duyệt. Kiểm tra source-level không đồng nghĩa OTA đã hoạt động; chỉ được xác nhận cài firmware thành công khi có kết quả thử nghiệm thực tế trên thiết bị.
+- Không chạy build, GitHub Actions, flash hoặc OTA nếu chưa có sự cho phép riêng.
+
+## Quy tắc không tự ý loại bỏ thành phần
+
+Không tự ý xóa file, thư mục, hàm, API, endpoint, cấu hình, giao diện, nút bấm, mục điều hướng, tính năng hoặc đoạn mã hiện hữu chỉ vì cho rằng dư thừa, trùng lặp hoặc không cần thiết. Phải chỉ rõ chính xác thành phần dự kiến xóa và hậu quả; chỉ xóa sau khi người dùng chấp thuận rõ ràng. Yêu cầu sửa một phần không mặc nhiên cho phép xóa hoặc thay thế phần khác.
+
 ## 1. Bảo vệ giao diện Web Admin — QUY TẮC BẮT BUỘC
 
 - Giao diện Web Admin hiện có trên branch `main` là **baseline được người dùng chấp thuận**.
