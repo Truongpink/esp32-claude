@@ -33,6 +33,7 @@ private:
     std::atomic<bool> channel_open_notified_{false};
     bool output_turn_started_ = false;
     bool binary_frame_warning_logged_ = false;
+    bool large_message_diagnostic_logged_ = false;
     std::string api_key_, model_, system_instruction_, last_server_error_;
     bool SendText(const std::string& text) override;
     bool SendSetup();
