@@ -70,6 +70,12 @@ header small{display:block}
 <p><small>Cấu hình đã lưu được đọc ở lần kết nối Gemini tiếp theo; không cần khởi động lại thiết bị.</small></p>
 </section>
 
+<section id="geminiLogSection" class="hidden">
+<h2>Nhật ký chẩn đoán Gemini</h2>
+<p>Nhật ký gần nhất lưu trong RAM (tối đa 32 sự kiện), tự cập nhật mỗi 2 giây. Nhật ký mất khi ESP32 khởi động lại; không ghi API key hoặc nội dung âm thanh.</p>
+<div class="inline"><button id="refreshGeminiLogs" class="secondary" type="button">Làm mới</button><button id="clearGeminiLogs" class="secondary" type="button">Xóa nhật ký</button></div>
+<div id="geminiLogs" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:12px">Chưa có nhật ký.</div>
+</section>
 <section id="helpSection" class="hidden">
 <p>Muốn đổi Wi-Fi, giữ nút BOOT khoảng 2 giây để mở lại mạng cấu hình ChatAI TPIOS.</p>
 </section>
@@ -207,6 +213,22 @@ const transportLabels={
 };
 const setupLabels={not_started:'Chưa gửi',waiting:'Đang chờ xác nhận',complete:'Hoàn tất',failed:'Thất bại',timeout:'Hết thời gian chờ',disconnected:'Đã ngắt',not_active:'Không hoạt động'};
 const sessionLabels={inactive:'Không hoạt động',active:'Đang mở',listening:'Đang nghe',speaking:'Đang phát âm thanh'};
+async function loadGeminiLogs(){
+ const target=$('geminiLogs');if(!target)return;
+ try{
+  const r=await fetch('/api/gemini/logs',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
+  const data=await r.json(),entries=data.entries||[];target.replaceChildren();
+  if(!entries.length){target.textContent='Chưa có sự kiện Gemini được ghi nhận.';return;}
+  for(const entry of entries.slice().reverse()){
+   const row=document.createElement('div');row.style.cssText='padding:9px 0;border-bottom:1px solid #303b4d';
+   const heading=document.createElement('strong');heading.textContent='[+'+Math.floor(Number(entry.time_ms||0)/1000)+'s uptime] '+(entry.event||'event');
+   const detail=document.createElement('div');detail.className='muted';detail.textContent=entry.detail||'';
+   row.append(heading,detail);target.appendChild(row);
+  }
+ }catch(e){target.textContent='Không tải được nhật ký: '+e.message;}
+}
+$('refreshGeminiLogs').addEventListener('click',loadGeminiLogs);
+$('clearGeminiLogs').addEventListener('click',async()=>{try{const r=await fetch('/api/gemini/logs/clear',{method:'POST'});if(!r.ok)throw Error('HTTP '+r.status);await loadGeminiLogs();}catch(e){$('geminiLogs').textContent='Không xóa được nhật ký: '+e.message;}});
 async function loadAdmin(loadConfig=false){
  let status;
  try{
@@ -221,7 +243,7 @@ async function loadAdmin(loadConfig=false){
   $('status').textContent='MẤT LIÊN LẠC VỚI ESP32. Dữ liệu trạng thái trước đó không còn được xem là hiện tại.\nChi tiết: '+e.message+'\nThời điểm kiểm tra: '+new Date().toLocaleTimeString();
   return;
  }
- $('adminSection').classList.remove('hidden');$('geminiSection').classList.remove('hidden');$('helpSection').classList.remove('hidden');$('otaSection').classList.remove('hidden');
+ $('adminSection').classList.remove('hidden');$('geminiSection').classList.remove('hidden');$('geminiLogSection').classList.remove('hidden');$('helpSection').classList.remove('hidden');$('otaSection').classList.remove('hidden');
  const dnsTls=status.gemini_transport==='connected'?'DNS/TCP/TLS và WebSocket handshake: Thành công':
   status.gemini_transport==='authentication_rejected'?'DNS/TCP/TLS: Thành công; máy chủ từ chối xác thực HTTP 401/403':
   status.gemini_transport==='websocket_handshake_failed'?'DNS/TCP/TLS: Thành công; WebSocket handshake thất bại':
@@ -273,7 +295,8 @@ $('config').addEventListener('submit',async e=>{
  try{await scanWifi();$('wifiSection').classList.remove('hidden');}
  catch(e){}
  await loadAdmin(true);
- setInterval(()=>loadAdmin(false),2000);
+ setInterval(()=>{loadAdmin(false);loadGeminiLogs();},2000);
+ await loadGeminiLogs();
  if($('wifiSection').classList.contains('hidden')&&$('adminSection').classList.contains('hidden')){
   $('adminSection').classList.remove('hidden');$('status').textContent='Không thể tải thông tin thiết bị. Hãy kiểm tra kết nối và mở lại trang.';
  }
