@@ -84,8 +84,8 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 <input id="speakerVolume" type="range" min="0" max="100" step="1" value="70">
 <small id="speakerVolumeValue">70%</small>
 <label for="microphoneGain">Độ nhạy microphone</label>
-<input id="microphoneGain" type="range" min="1" max="8" step="1" value="1">
-<small id="microphoneGainValue">Mức 1 · mặc định</small>
+<input id="microphoneGain" type="range" min="1" max="10" step="1" value="5">
+<small id="microphoneGainValue">Mức 5 · mặc định</small>
 <button id="saveAudio" class="secondary" type="button">Lưu điều chỉnh âm thanh</button>
 <div id="audioResult" role="status" aria-live="polite"></div>
 </section>
@@ -293,16 +293,16 @@ function formatUptime(value){
  return (days?days+' ngày ':'')+hours+' giờ '+minutes+' phút '+secs+' giây';
 }
 function syncAudioControls(status){
- const volume=Number(status.speaker_volume??70),gain=Number(status.microphone_gain??1);
+ const volume=Number(status.speaker_volume??70),gain=Number(status.microphone_gain??5);
  $('speakerVolume').value=volume;$('speakerVolumeValue').textContent=volume+'%';
- $('microphoneGain').value=gain;$('microphoneGainValue').textContent='Mức '+gain+(gain===1?' · mặc định':' · khuếch đại '+gain+'×');
+ $('microphoneGain').value=gain;$('microphoneGainValue').textContent='Mức '+gain+(gain===5?' · mặc định':' · mức nhạy '+gain);
 }
 $('speakerVolume').addEventListener('input',()=>{
  $('speakerVolumeValue').textContent=$('speakerVolume').value+'%';
 });
 $('microphoneGain').addEventListener('input',()=>{
  const gain=Number($('microphoneGain').value);
- $('microphoneGainValue').textContent='Mức '+gain+(gain===1?' · mặc định':' · khuếch đại '+gain+'×');
+ $('microphoneGainValue').textContent='Mức '+gain+(gain===5?' · mặc định':' · mức nhạy '+gain);
 });
 $('saveAudio').addEventListener('click',async()=>{
  const button=$('saveAudio');button.disabled=true;$('audioResult').textContent='Đang lưu cấu hình âm thanh...';
