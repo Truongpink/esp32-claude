@@ -321,6 +321,7 @@ esp_err_t StatusHandler(httpd_req_t* req) {
     if (auto* codec = Board::GetInstance().GetAudioCodec()) {
         cJSON_AddNumberToObject(root, "speaker_volume", codec->output_volume());
         cJSON_AddNumberToObject(root, "microphone_gain", codec->input_gain());
+        cJSON_AddNumberToObject(root, "microphone_gain", codec->input_gain());
     }
     SendJson(req, root);
     return ESP_OK;
