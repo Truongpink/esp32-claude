@@ -8,6 +8,7 @@
 #define TAG "GeminiLive"
 namespace {
 constexpr char kUrl[] = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+constexpr char kApiKeyModel[] = "gemini-2.5-flash-native-audio-preview-12-2025";
 constexpr size_t kMaxMessage = WebSocket::MAX_MESSAGE_SIZE;
 const char kB64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 std::string Encode64(const uint8_t* data, size_t size) {
@@ -100,7 +101,13 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
                                                "Gemini Live is disabled in Web Admin");
         return false;
     }
-    api_key_ = cfg.GetString("api_key"); model_ = cfg.GetString("model", "gemini-3.8-live");
+    api_key_ = cfg.GetString("api_key"); model_ = cfg.GetString("model", kApiKeyModel);
+    // Gemini 3.8 Live is served through Google Cloud Agent Platform (project/location + ADC),
+    // not this Gemini Developer API-key WebSocket transport. Keep existing saved configs usable.
+    if (model_ == "gemini-3.8-live" || model_ == "models/gemini-3.8-live") {
+        ESP_LOGW(TAG, "Gemini 3.8 Live requires Agent Platform authentication; using API-key model %s", kApiKeyModel);
+        model_ = kApiKeyModel;
+    }
     system_instruction_ = cfg.GetString("system_prompt", "You are ChatAI TPIOS, a helpful Vietnamese voice assistant. Speak naturally in Vietnamese unless the user asks for another language. Keep replies concise and conversational.");
     if (api_key_.empty()) {
         WebAdminServer::AddGeminiDiagnosticLog("missing_api_key", "Chưa có API key trong NVS.");
