@@ -259,13 +259,15 @@ function renderGeminiModels(models, selected){
   option.textContent='Gemini 3.8 Live — model Live GA mặc định';
   select.appendChild(option);
  }
- if(selected&&!available.some(model=>model.id===selected)){
+ const selectedAvailable=available.some(model=>model.id===selected);
+ if(selected&&!selectedAvailable){
   const saved=document.createElement('option');
   saved.value=selected;
-  saved.textContent=selected+' — cấu hình đã lưu, chưa xác nhận Free Tier';
+  saved.textContent=selected+' — model cũ đã lưu, không có trong danh sách Free Live hiện tại';
+  saved.disabled=true;
   select.appendChild(saved);
  }
- select.value=selected||available[0]?.id||'gemini-3.8-live';
+ select.value=selectedAvailable?selected:(available[0]?.id||'gemini-3.8-live');
 }
 async function loadGeminiModels(refresh=false){
  if(modelListRequestInFlight||otaInProgress||otaRestartPending)return;
@@ -293,7 +295,10 @@ async function loadGeminiModels(refresh=false){
   }else if(data.error){
    $('modelStatus').textContent=data.error+' Model đang lưu trên thiết bị được giữ nguyên.';
   }else{
-   $('modelStatus').textContent='Đã tải '+(data.models||[]).length+' model Live có hỗ trợ BidiGenerateContent và Free Tier. Nguồn: Google Models API + bảng giá chính thức; quota tùy tài khoản.';
+   const available=Array.isArray(data.models)?data.models:[];
+   const savedAvailable=available.some(model=>model.id===selected);
+   $('modelStatus').textContent='Đã tải '+available.length+' model Live có hỗ trợ BidiGenerateContent và Free Tier. Nguồn: Google Models API + bảng giá chính thức; quota tùy tài khoản.'+
+    (selected&&!savedAvailable&&available.length?' Model đang lưu không có trong danh sách này; đã chọn model Free Live đầu tiên nhưng chưa lưu cấu hình.':'');
   }
  }catch(error){
   $('modelStatus').textContent='Không cập nhật được danh sách model: '+error.message;
