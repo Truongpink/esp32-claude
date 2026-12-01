@@ -9,7 +9,7 @@
 namespace {
 constexpr char kUrl[] = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 constexpr char kApiKeyModel[] = "gemini-3.8-live";
-constexpr size_t kMaxMessage = WebSocket::MAX_MESSAGE_SIZE;
+constexpr size_t kMaxMessage = 8192; // Match the user-confirmed standalone Gemini client's bound.
 const char kB64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 std::string Encode64(const uint8_t* data, size_t size) {
     std::string out;
