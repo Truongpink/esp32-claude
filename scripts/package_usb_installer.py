@@ -31,18 +31,24 @@ def main():
  build=a.build_dir.resolve(); out=a.output_dir.resolve(); flasher_path=build/"flasher_args.json"
  if not flasher_path.is_file(): raise SystemExit(f"Missing ESP-IDF manifest: {flasher_path}")
  parts=read_partitions(a.partition_csv.resolve()); flasher=json.loads(flasher_path.read_text(encoding="utf-8"))
- flash_files=flasher.get("flash_files"); args=flasher.get("write_flash_args",[])
+ flash_files=flasher.get("flash_files"); args=flasher.get("write_flash_args") or []
+ settings=flasher.get("flash_settings") or {}
  if not isinstance(flash_files,dict) or not flash_files: raise SystemExit("Unsupported flasher_args.json: flash_files missing")
  if not isinstance(args,list): raise SystemExit("Unsupported write_flash_args")
  write_args=[]; i=0
  while i<len(args):
-  opt=str(args[i])
-  if opt in ("--flash_mode","--flash_freq","--flash_size"):
+  opt=str(args[i]).replace("_","-")
+  if opt in ("--flash-mode","--flash-freq","--flash-size"):
    if i+1>=len(args): raise SystemExit(f"Missing value for {opt}")
-   write_args.extend([opt.replace("_","-"),str(args[i+1])]); i+=2
+   write_args.extend([opt,str(args[i+1])]); i+=2
   else: i+=1
- if "--flash_size" not in write_args or write_args[write_args.index("--flash_size")+1].upper() not in ("16MB","16M"):
-  raise SystemExit("Build is not configured for 16 MB flash: "+repr(write_args))
+ if not write_args:
+  for key,opt in (("flash_mode","--flash-mode"),("flash_freq","--flash-freq"),("flash_size","--flash-size")):
+   value=settings.get(key)
+   if value: write_args.extend([opt,str(value)])
+ flash_size=(settings.get("flash_size") or (write_args[write_args.index("--flash-size")+1] if "--flash-size" in write_args else "")).upper()
+ if flash_size not in ("16MB","16M"):
+  raise SystemExit("Build is not configured for 16 MB flash; flasher keys="+repr(sorted(flasher.keys()))+"; flash_settings="+repr(settings)+"; write_flash_args="+repr(args))
  if out.exists(): shutil.rmtree(out)
  payload=out/"payload"; payload.mkdir(parents=True); entries=[]; seen=set()
  nvs_start,nvs_size=parts["nvs"][2],parts["nvs"][3]
@@ -66,7 +72,7 @@ def main():
   entries.append({"partition":label,"offset":f"0x{off:06x}","file":f"payload/{name}","size":size,"sha256":digest(dest)})
  if not REQUIRED.issubset(seen): raise SystemExit("Missing required recovery segments: "+repr(sorted(REQUIRED-seen)))
  entries.sort(key=lambda x:int(x["offset"],0))
- manifest={"format":"ChatAI-TPIOS-USB-Installer-v1","product":"ChatAI TPIOS","target":"esp32s3","flash_size":"16MB","psram":"8MB","firmware_version":str(a.version),"source_commit":a.source_commit,"upstream_xiaozhi_commit":a.upstream_commit,"flash_write_args":write_args,"partition_table":"Exact XiaoZhi v2 16 MB CSV validated by packager","esp_idf_version":"v6.1","build_timestamp_utc":datetime.now(timezone.utc).isoformat(),"nvs_policy":"NVS at 0x9000 (0x4000 bytes) deliberately excluded and must remain untouched","ota_data_policy":"otadata is reinitialized so recovered ota_0 is selected","flash_files":entries}
+ manifest={"format":"ChatAI-TPIOS-USB-Installer-v1","product":"ChatAI TPIOS","target":"esp32s3","flash_size":"16MB","psram":"8MB","firmware_version":str(a.version),"source_commit":a.source_commit,"upstream_xiaozhi_commit":a.upstream_commit,"flash_write_args":write_args,"esptool_before":(flasher.get("extra_esptool_args") or {}).get("before","default_reset"),"esptool_after":(flasher.get("extra_esptool_args") or {}).get("after","hard_reset"),"esptool_stub":(flasher.get("extra_esptool_args") or {}).get("stub",True),"partition_table":"Exact XiaoZhi v2 16 MB CSV validated by packager","esp_idf_version":"v6.1","build_timestamp_utc":datetime.now(timezone.utc).isoformat(),"nvs_policy":"NVS at 0x9000 (0x4000 bytes) deliberately excluded and must remain untouched","ota_data_policy":"otadata is reinitialized so recovered ota_0 is selected","flash_files":entries}
  (out/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n",encoding="utf-8")
  here=Path(__file__).resolve().parent
  shutil.copy2(here/"install_usb.py",out/"install_usb.py"); shutil.copy2(here/"USB_INSTALL_README.md",out/"README_USB.md")
