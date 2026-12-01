@@ -404,6 +404,7 @@ void GeminiLiveProtocol::HandleServerContent(const cJSON* content) {
                           static_cast<unsigned long>(output_queue_rejects_));
             WebAdminServer::AddGeminiDiagnosticLog("GEMINI_AUDIO_RX", detail);
         }
+        audio_service_.CompletePcmPlaybackTurn();
         EmitTtsStop();
         output_samples_received_ = output_samples_queued_ = 0;
         output_queue_rejects_ = 0;
@@ -449,18 +450,21 @@ void GeminiLiveProtocol::HandleAudioPart(const cJSON* part) {
     }
     const size_t sample_count = decoded.size() / sizeof(int16_t);
     output_samples_received_ += sample_count;
-    for (size_t i = 0; i < sample_count; i += kOutputChunkSamples) {
-        const size_t n = std::min(kOutputChunkSamples, sample_count - i);
-        std::vector<int16_t> chunk(n);
-        std::memcpy(chunk.data(), decoded.data() + i * sizeof(int16_t), n * sizeof(int16_t));
-        if (audio_service_.PushPcmPlayback(std::move(chunk))) {
-            output_samples_queued_ += n;
-        } else {
-            ++output_queue_rejects_;
-            if (!output_queue_warning_logged_) {
-                WebAdminServer::AddGeminiDiagnosticLog("audio_playback_queue_full", "PCM chunk rejected; playback queue is full or AudioService is stopped");
-                output_queue_warning_logged_ = true;
-            }
+    if (audio_service_.PushPcmPlayback(
+            reinterpret_cast<const int16_t*>(decoded.data()), sample_count)) {
+        output_samples_queued_ += sample_count;
+    } else {
+        ++output_queue_rejects_;
+        if (!output_queue_warning_logged_) {
+            char detail[128]{};
+            std::snprintf(detail, sizeof(detail), "pcm_samples=%u pcm_bytes=%u",
+                          static_cast<unsigned>(sample_count),
+                          static_cast<unsigned>(decoded.size()));
+            WebAdminServer::AddGeminiDiagnosticLog(
+                "audio_playback_buffer_reject",
+                "PSRAM PCM ring unavailable or full; see PCM buffer diagnostics");
+            ESP_LOGE(TAG, "Gemini PCM buffer rejected audio: %s", detail);
+            output_queue_warning_logged_ = true;
         }
     }
 }
