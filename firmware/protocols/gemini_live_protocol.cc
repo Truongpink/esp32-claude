@@ -302,7 +302,13 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         CloseAudioChannel(false);
         return false;
     }
-    setup_complete_ = true; audio_service_.EnablePcmPlaybackMode(true); last_incoming_time_ = std::chrono::steady_clock::now();
+    setup_complete_ = true;
+    if (!audio_service_.EnablePcmPlaybackMode(true)) {
+        Fail("Gemini PCM playback buffer allocation failed");
+        CloseAudioChannel(false);
+        return false;
+    }
+    last_incoming_time_ = std::chrono::steady_clock::now();
     WebAdminServer::SetGeminiRuntimeStatus("ready", "connected", "complete", "active");
     channel_open_notified_ = true; if (on_connected_) on_connected_(); if (on_audio_channel_opened_) on_audio_channel_opened_();
     WebAdminServer::AddGeminiDiagnosticLog("setup_complete", "Gemini xác nhận setup; phiên sẵn sàng.");
