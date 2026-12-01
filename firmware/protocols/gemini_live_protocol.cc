@@ -3,13 +3,16 @@
 #include "settings.h"
 #include "web_admin_server.h"
 #include <esp_log.h>
+#include <esp_heap_caps.h>
 #include <algorithm>
 #include <cstring>
 #define TAG "GeminiLive"
 namespace {
 constexpr char kUrl[] = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 constexpr char kApiKeyModel[] = "gemini-3.8-live";
-constexpr size_t kMaxMessage = 8192; // Match the user-confirmed standalone Gemini client's bound.
+constexpr size_t kMaxMessage = 64 * 1024; // Bounded JSON envelope limit; WebSocket transport ceiling is 256 KiB.
+constexpr size_t kBaselineMessageSize = 8192;
+constexpr size_t kMaxAudioBase64Bytes = 6000; // Preserve the proven standalone PCM chunk bound.
 const char kB64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 std::string Encode64(const uint8_t* data, size_t size) {
     std::string out;
@@ -36,7 +39,7 @@ const char* TransportFailureStage(NetworkErrc code) {
     }
 }
 bool Decode64(const char* data, size_t size, std::vector<uint8_t>& out) {
-    if (!data || !size || size > kMaxMessage || size % 4 != 0) return false;
+    if (!data || !size || size > kMaxAudioBase64Bytes || size % 4 != 0) return false;
     auto value = [](char c) -> int {
         if (c >= 'A' && c <= 'Z') return c - 'A';
         if (c >= 'a' && c <= 'z') return c - 'a' + 26;
@@ -146,6 +149,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     // The Gemini Developer API raw WebSocket contract requires ?key= in the
     // handshake URL. patch_wifi_portal.py redacts query strings from transport logs.
     binary_frame_warning_logged_ = false;
+    large_message_diagnostic_logged_ = false;
     websocket_->OnData([this](const char* data, size_t size, bool binary) {
         if (!size) {
             if (binary) {
@@ -161,10 +165,24 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
             return;
         }
         if (size > kMaxMessage) {
-            WebAdminServer::AddGeminiDiagnosticLog("ws_message_oversized", "Message vượt giới hạn kích thước nhận.");
-            ESP_LOGE(TAG, "Gemini Live WebSocket message too large: %u bytes (limit %u)",
-                     static_cast<unsigned>(size), static_cast<unsigned>(kMaxMessage));
-            Fail("Gemini Live WebSocket message exceeds the receive limit");
+            constexpr uint32_t kInternalCaps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+            constexpr uint32_t kPsramCaps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+            const size_t internal_free = heap_caps_get_free_size(kInternalCaps);
+            const size_t internal_largest = heap_caps_get_largest_free_block(kInternalCaps);
+            const size_t psram_free = heap_caps_get_free_size(kPsramCaps);
+            const size_t psram_largest = heap_caps_get_largest_free_block(kPsramCaps);
+            char detail[180]{};
+            std::snprintf(detail, sizeof(detail),
+                          "size=%u limit=%u type=%s opcode=0x%02x int_free=%u int_largest=%u psram_free=%u psram_largest=%u",
+                          static_cast<unsigned>(size), static_cast<unsigned>(kMaxMessage),
+                          binary ? "binary" : "text", binary ? 0x02 : 0x01,
+                          static_cast<unsigned>(internal_free),
+                          static_cast<unsigned>(internal_largest),
+                          static_cast<unsigned>(psram_free),
+                          static_cast<unsigned>(psram_largest));
+            WebAdminServer::AddGeminiDiagnosticLog("ws_message_oversized", detail);
+            ESP_LOGE(TAG, "Gemini Live message too large: %s", detail);
+            Fail("Gemini Live WebSocket message exceeds the 64 KiB receive limit");
             return;
         }
 
@@ -172,6 +190,11 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         // inlineData, not a raw WebSocket binary audio frame. Accept a binary
         // frame only if its payload is still a valid JSON object; never guess
         // the meaning or sample format of arbitrary binary bytes.
+        constexpr uint32_t kInternalCaps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+        constexpr uint32_t kPsramCaps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+        const bool large_message = size > kBaselineMessageSize;
+        const size_t internal_before = large_message ? heap_caps_get_free_size(kInternalCaps) : 0;
+        const size_t psram_before = large_message ? heap_caps_get_free_size(kPsramCaps) : 0;
         cJSON* root = cJSON_ParseWithLength(data, size);
         if (!root || !cJSON_IsObject(root)) {
             if (root) cJSON_Delete(root);
@@ -193,6 +216,20 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         }
         HandleServerMessage(root);
         cJSON_Delete(root);
+        if (large_message && !large_message_diagnostic_logged_) {
+            char detail[180]{};
+            std::snprintf(detail, sizeof(detail),
+                          "size=%u legacy_limit=%u current_limit=%u type=%s int_free=%u->%u psram_free=%u->%u",
+                          static_cast<unsigned>(size), static_cast<unsigned>(kBaselineMessageSize),
+                          static_cast<unsigned>(kMaxMessage), binary ? "binary" : "text",
+                          static_cast<unsigned>(internal_before),
+                          static_cast<unsigned>(heap_caps_get_free_size(kInternalCaps)),
+                          static_cast<unsigned>(psram_before),
+                          static_cast<unsigned>(heap_caps_get_free_size(kPsramCaps)));
+            WebAdminServer::AddGeminiDiagnosticLog("ws_large_message", detail);
+            ESP_LOGI(TAG, "Accepted large Gemini message: %s", detail);
+            large_message_diagnostic_logged_ = true;
+        }
         last_incoming_time_ = std::chrono::steady_clock::now();
     });
     websocket_->OnError([this](const NetworkError& error) {
