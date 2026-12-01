@@ -89,6 +89,8 @@ jobs:
           PY
 
       - name: Prepare complete USB recovery installer (NVS preserved)
+        id: usb_package
+        continue-on-error: true
         shell: bash
         env:
           FIRMWARE_VERSION: ${{ steps.firmware_version.outputs.value }}
@@ -105,6 +107,7 @@ jobs:
           test -s "xiaozhi-src/build/ChatAI-TPIOS-USB-Installer-v${FIRMWARE_VERSION}.zip"
 
       - name: Upload USB recovery installer artifact
+        if: steps.usb_package.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: chatai-tpios-usb-installer-${{ steps.firmware_version.outputs.value }}
@@ -122,7 +125,7 @@ jobs:
           compression-level: 0
           retention-days: 30
 
-      - name: Publish OTA ZIP and USB recovery installer as separate GitHub Release assets
+      - name: Publish OTA ZIP and optional USB recovery installer as GitHub Release assets
         env:
           GH_TOKEN: ${{ github.token }}
           FIRMWARE_VERSION: ${{ steps.firmware_version.outputs.value }}
@@ -131,14 +134,22 @@ jobs:
           OTA_ARCHIVE="xiaozhi-src/build/chatai-tpios-${FIRMWARE_VERSION}.zip"
           USB_ARCHIVE="xiaozhi-src/build/ChatAI-TPIOS-USB-Installer-v${FIRMWARE_VERSION}.zip"
           test -s "$OTA_ARCHIVE"
-          test -s "$USB_ARCHIVE"
-          gh release create "chatai-tpios-${FIRMWARE_VERSION}" "$OTA_ARCHIVE" "$USB_ARCHIVE" \
-            --target main \
-            --title "ChatAI TPIOS ${FIRMWARE_VERSION}" \
-            --notes "OTA asset: application-only ZIP containing one BIN. USB recovery asset: complete ESP32-S3 package with exact build offsets; NVS is deliberately excluded. Use only for matching ChatAI TPIOS 16 MB board. Never upload USB package through OTA."
+          if [[ -s "$USB_ARCHIVE" ]]; then
+            gh release create "chatai-tpios-${FIRMWARE_VERSION}" "$OTA_ARCHIVE" "$USB_ARCHIVE" \
+              --target main \
+              --title "ChatAI TPIOS ${FIRMWARE_VERSION}" \
+              --notes "OTA asset: application-only ZIP containing one BIN. USB recovery asset: complete ESP32-S3 package with exact build offsets; NVS is deliberately excluded. Use only for matching ChatAI TPIOS 16 MB board. Never upload USB package through OTA."
+            USB_STATUS="USB recovery installer published: ChatAI-TPIOS-USB-Installer-v${FIRMWARE_VERSION}.zip"
+          else
+            echo "USB packaging did not pass its safety checks; publishing OTA release only."
+            gh release create "chatai-tpios-${FIRMWARE_VERSION}" "$OTA_ARCHIVE" \
+              --target main \
+              --title "ChatAI TPIOS ${FIRMWARE_VERSION}" \
+              --notes "OTA firmware for ChatAI TPIOS ESP32-S3. USB installer packaging did not pass validation and was omitted from this release."
+            USB_STATUS="USB installer omitted: packaging validation did not pass. OTA release is available."
+          fi
           RELEASE_URL="$(gh release view "chatai-tpios-${FIRMWARE_VERSION}" --json url --jq .url)"
           echo "### ChatAI TPIOS ${FIRMWARE_VERSION}" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "OTA download: $RELEASE_URL" >> "$GITHUB_STEP_SUMMARY"
-          echo "USB recovery installer: ChatAI-TPIOS-USB-Installer-v${FIRMWARE_VERSION}.zip" >> "$GITHUB_STEP_SUMMARY"
-          echo "USB installer preserves NVS and reinitializes OTA selection metadata." >> "$GITHUB_STEP_SUMMARY"
+          echo "$USB_STATUS" >> "$GITHUB_STEP_SUMMARY"
