@@ -113,6 +113,8 @@ esp_err_t StatusHandler(httpd_req_t* req) {
     return ESP_OK;
 }
 
+bool IsSameOrigin(httpd_req_t* req);
+
 esp_err_t GeminiLogsGetHandler(httpd_req_t* req) {
     cJSON* root = cJSON_CreateObject();
     cJSON* entries = cJSON_AddArrayToObject(root, "entries");
@@ -418,7 +420,7 @@ void WebAdminServer::AddGeminiDiagnosticLog(const std::string& event, const std:
     entry.detail = detail.substr(0, kMaxGeminiLogDetail);
     std::lock_guard<std::mutex> lock(gemini_log_mutex);
     if (gemini_diagnostic_log.size() >= kMaxGeminiLogEntries) gemini_diagnostic_log.pop_front();
-    gemini_diagnostic_log.push_back(std::move(entry));
+    gemini_diagnostic_log.push_back(entry);
 }
 void WebAdminServer::SetGeminiRuntimeStatus(const std::string& phase,
                                             const std::string& transport,
