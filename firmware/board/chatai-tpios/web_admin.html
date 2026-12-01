@@ -23,19 +23,8 @@ header>*{position:relative;z-index:1}
 header small{display:block}
 .eyebrow{font-size:10px;font-weight:800;letter-spacing:2px;text-transform:uppercase;color:#a9c9ff;margin-bottom:10px}
 .hero-sub{font-size:13px;margin:0;color:#c2d4f8}
-.quick-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin:20px 0 24px}
-.quick-card{position:relative;min-width:0;min-height:116px;padding:15px 12px;border:1px solid rgba(158,190,255,.25);border-radius:21px;background:linear-gradient(145deg,rgba(44,48,91,.78),rgba(15,26,57,.78));color:inherit;text-decoration:none;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:12px;box-shadow:0 12px 30px rgba(0,0,0,.22),inset 0 1px rgba(255,255,255,.1);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);transition:transform .18s,border-color .18s,box-shadow .18s}
-.quick-card:after{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(135deg,rgba(255,255,255,.1),transparent 38%,rgba(72,205,255,.06));pointer-events:none}
-.quick-card:active{transform:scale(.97)}
-.quick-card:focus-visible,.dock a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-.app-icon{position:relative;z-index:1;width:47px;height:47px;border-radius:16px;display:grid;place-items:center;font-size:24px;color:white;border:1px solid rgba(255,255,255,.36);box-shadow:inset 0 1px 2px rgba(255,255,255,.48),0 0 18px rgba(91,157,255,.28),0 8px 18px rgba(0,0,0,.25)}
-.icon-wifi{background:linear-gradient(145deg,#38d8ff,#2766e9 60%,#5942c9);box-shadow:0 0 22px rgba(42,183,255,.35)}
-.icon-ai{background:linear-gradient(145deg,#e18bff,#8750ef 55%,#4439b9);box-shadow:0 0 22px rgba(173,91,255,.38)}
-.icon-ota{background:linear-gradient(145deg,#ffd16c,#ff8b42 55%,#df4b75);box-shadow:0 0 22px rgba(255,151,72,.32)}
-.icon-log{background:linear-gradient(145deg,#6bf4c4,#16a98e 55%,#286bc9);box-shadow:0 0 22px rgba(61,224,186,.3)}
+.dock a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .icon-device{background:linear-gradient(145deg,#8bbcff,#5269ed 55%,#833de0)}
-.quick-title{position:relative;z-index:1;font-size:13px;font-weight:750;line-height:1.2}
-.quick-hint{display:block;font-size:10px;font-weight:450;color:#b4c4e8;margin-top:4px}
 section{background:linear-gradient(145deg,rgba(26,32,68,.82),rgba(12,22,48,.84));border:1px solid rgba(150,181,255,.25);border-radius:23px;padding:20px;margin:14px 0;box-shadow:0 15px 38px rgba(0,0,0,.25),inset 0 1px rgba(255,255,255,.08);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);scroll-margin-bottom:110px}
 #adminSection{display:block}
 body:not(:has(section:target)) section:not(#adminSection){display:none!important}
@@ -62,8 +51,8 @@ button.secondary{background:linear-gradient(120deg,rgba(86,78,155,.8),rgba(35,89
 .dock a:active{transform:scale(.94);background:rgba(132,161,255,.2)}
 .dock .dock-icon{font-size:21px;line-height:1;text-shadow:0 0 12px rgba(103,215,255,.75)}
 body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .dock a[href="#wifiSection"],body:has(#geminiSection:target) .dock a[href="#geminiSection"],body:has(#otaSection:target) .dock a[href="#otaSection"],body:has(#geminiLogSection:target) .dock a[href="#geminiLogSection"]{color:#fff;background:linear-gradient(145deg,rgba(123,86,255,.55),rgba(40,172,228,.35));box-shadow:0 0 18px rgba(94,150,255,.34),inset 0 1px rgba(255,255,255,.2)}
-@media(min-width:760px){body{padding-top:30px}.quick-grid{gap:16px}.quick-card{min-height:132px;padding:17px}.app-icon{width:51px;height:51px;font-size:26px}section{padding:24px;margin:17px 0}.dock{bottom:16px}}
-@media(max-width:520px){body{padding:12px 12px calc(100px + env(safe-area-inset-bottom))}header{padding:20px;border-radius:23px}header:after{right:17px;top:13px;font-size:37px}.quick-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:15px 0 18px}.quick-card{min-height:92px;flex-direction:row;align-items:center;justify-content:flex-start;padding:13px;gap:12px}.app-icon{width:44px;height:44px;flex:0 0 44px;border-radius:15px}.quick-hint{font-size:10px}section{padding:16px;border-radius:19px;margin:12px 0}.dock{width:calc(100% - 20px);bottom:calc(7px + env(safe-area-inset-bottom));padding:7px 6px;border-radius:21px}.dock a{min-height:51px;font-size:9px}.dock .dock-icon{font-size:19px}}
+@media(min-width:760px){body{padding-top:30px}section{padding:24px;margin:17px 0}.dock{bottom:16px}}
+@media(max-width:520px){body{padding:12px 12px calc(100px + env(safe-area-inset-bottom))}header{padding:20px;border-radius:23px}header:after{right:17px;top:13px;font-size:37px}section{padding:16px;border-radius:19px;margin:12px 0}.dock{width:calc(100% - 20px);bottom:calc(7px + env(safe-area-inset-bottom));padding:7px 6px;border-radius:21px}.dock a{min-height:51px;font-size:9px}.dock .dock-icon{font-size:19px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition:none!important}}
 </style>
 </head>
@@ -73,12 +62,6 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 <h1>ChatAI TPIOS</h1>
 <p class="hero-sub">Điều khiển thiết bị · Kết nối thông minh · Trí tuệ nhân tạo</p>
 </header>
-<nav class="quick-grid" aria-label="Truy cập nhanh">
-<a class="quick-card" href="#wifiSection"><span class="app-icon icon-wifi" aria-hidden="true">⌁</span><span class="quick-title">Wi-Fi<span class="quick-hint">Mạng & kết nối</span></span></a>
-<a class="quick-card" href="#geminiSection"><span class="app-icon icon-ai" aria-hidden="true">✧</span><span class="quick-title">Gemini Live<span class="quick-hint">Cấu hình AI</span></span></a>
-<a class="quick-card" href="#otaSection"><span class="app-icon icon-ota" aria-hidden="true">↥</span><span class="quick-title">Cập nhật OTA<span class="quick-hint">Firmware</span></span></a>
-<a class="quick-card" href="#geminiLogSection"><span class="app-icon icon-log" aria-hidden="true">≋</span><span class="quick-title">Nhật ký<span class="quick-hint">Chẩn đoán</span></span></a>
-</nav>
 
 <section id="wifiSection" class="hidden">
 <h2>Cấu hình Wi-Fi</h2>
