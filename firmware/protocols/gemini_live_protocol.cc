@@ -440,6 +440,9 @@ void GeminiLiveProtocol::HandleAudioPart(const cJSON* part) {
         return;
     }
     if (!output_turn_started_) {
+        output_samples_received_ = output_samples_queued_ = 0;
+        output_queue_rejects_ = 0;
+        output_queue_warning_logged_ = audio_chunk_reject_logged_ = false;
         output_turn_started_ = true;
         EmitTranscript("tts", "start", "");
         WebAdminServer::SetGeminiRuntimeStatus("speaking", "connected", "complete", "speaking");
