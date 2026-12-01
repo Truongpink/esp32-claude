@@ -32,6 +32,7 @@ The current implementation is a port into XiaoZhi's `AudioService` and the `78/e
 
 - The WebSocket wrapper itself reassembles fragmented data messages before invoking `OnData(data, size, binary)`.
 - The Gemini callback parses complete JSON objects for both text and binary messages. An unrecognized non-JSON binary message is ignored with a one-time diagnostic, matching the original client's tolerant behavior.
+- The Gemini callback enforces the original 8 KiB message bound before JSON parsing. The shared WebSocket wrapper still retains its generic 256 KiB assembly ceiling for other protocols.
 - The setup gate waits for `setupComplete`; the timeout has been restored to the original 20-second window.
 - The setup payload now matches the known-good baseline fields: AUDIO response modality, speech voice configuration and system instruction. Unused empty transcription-config objects were removed to avoid introducing unsupported or unnecessary setup fields.
 - The current implementation had regressed from the reference on authentication: it had moved the API key from the documented `?key=` query parameter to an `x-goog-api-key` WebSocket header. The original working reference used the query parameter.
