@@ -18,6 +18,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include <utility>
 #include <cstring>
 #include <deque>
 #include <freertos/FreeRTOS.h>
@@ -114,6 +115,8 @@ void GeminiModelRefreshTask(void*) {
 
         esp_http_client_handle_t client = esp_http_client_init(&config);
         if (client == nullptr) {
+            std::fill(api_key.begin(), api_key.end(), '\0');
+            api_key.clear();
             error = "Không khởi tạo được HTTPS client để hỏi Google Models API.";
         } else {
             const esp_err_t header_result = esp_http_client_set_header(
