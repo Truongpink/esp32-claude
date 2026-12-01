@@ -90,7 +90,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: chatai-tpios-usb-installer-${{ inputs.firmware_version }}
-          path: xiaozhi-src/build/ChatAI-TPIOS-USB-Installer-v${{ inputs.firmware_version }}.zip
+          path: xiaozhi-src/build/usb-installer/
           if-no-files-found: error
           compression-level: 0
           retention-days: 90
