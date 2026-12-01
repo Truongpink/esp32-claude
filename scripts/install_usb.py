@@ -2,7 +2,7 @@
 """Cross-platform installer; writes only manifest-listed ranges and never erases all flash."""
 import argparse,hashlib,json,subprocess,sys
 from pathlib import Path
-NVS_START,NVS_END=0x9000,0xD000; REQUIRED={0,0x8000,0xD000,0xF000,0x20000,0x800000}
+NVS_START,NVS_END=0x9000,0xD000; REQUIRED={0,0x8000,0xD000,0x20000,0x800000}
 def digest(path):
  h=hashlib.sha256()
  with path.open("rb") as f:
