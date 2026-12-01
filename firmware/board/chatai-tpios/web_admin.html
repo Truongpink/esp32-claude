@@ -460,6 +460,7 @@ async function loadAdmin(loadConfig=false){
   '\nReset reason (mã): '+(status.reset_reason??'—')+
   '\nESP32-S3: '+(status.chip_cores??'—')+' core · revision '+(status.chip_revision??'—')+
   '\nÂm lượng loa: '+(status.speaker_volume??'—')+'%'+
+  '\nĐộ nhạy microphone: Mức '+(status.microphone_gain??5)+' / 10'+
   '\nGemini bật: '+(status.enabled?'Có':'Không')+
   '\nAPI Key: '+(status.key_configured?'Đã lưu (chưa xác thực)':'Chưa cấu hình')+
   '\nGemini: '+(geminiLabels[status.gemini_phase]||'Chưa có dữ liệu')+
