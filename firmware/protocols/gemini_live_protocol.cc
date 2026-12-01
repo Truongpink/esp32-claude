@@ -13,7 +13,7 @@ constexpr char kUrl[] = "wss://generativelanguage.googleapis.com/ws/google.ai.ge
 constexpr char kApiKeyModel[] = "gemini-3.8-live";
 constexpr size_t kMaxMessage = 64 * 1024; // Bounded JSON envelope limit; WebSocket transport ceiling is 256 KiB.
 constexpr size_t kBaselineMessageSize = 8192;
-constexpr size_t kMaxAudioBase64Bytes = 6000; // Preserve the proven standalone PCM chunk bound.
+constexpr size_t kMaxAudioBase64Bytes = 48 * 1024; // Bound one PCM part within the 64 KiB JSON envelope.
 const char kB64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 std::string Encode64(const uint8_t* data, size_t size) {
     std::string out;
@@ -126,6 +126,8 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     }
     api_key_ = cfg.GetString("api_key"); model_ = cfg.GetString("model", kApiKeyModel);
     system_instruction_ = cfg.GetString("system_prompt", "Bạn là trợ lý ChatAI TPIOS. Hãy giao tiếp tự nhiên, thân thiện và rõ ràng bằng tiếng Việt. Chỉ trả lời bằng giọng nói trong phiên hội thoại thời gian thực.");
+    constexpr char kSpeechPacing[] = "\\nKhi trả lời bằng giọng nói tiếng Việt, hãy nói chậm rãi, rõ từng từ, tốc độ vừa phải; ngắt nghỉ tự nhiên giữa các ý và không đọc dồn dập. Giữ nguyên giọng nói đã cấu hình."; 
+    if (system_instruction_.find("nói chậm rãi") == std::string::npos) system_instruction_ += kSpeechPacing;
     if (api_key_.empty()) {
         WebAdminServer::AddGeminiDiagnosticLog("missing_api_key", "Chưa có API key trong NVS.");
         Fail("Gemini API key is not configured in local device settings");
@@ -134,7 +136,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         return false;
     }
     if (model_.rfind("models/", 0) != 0) model_ = "models/" + model_;
-    error_occurred_ = false; closing_ = false; listening_ = false; output_turn_started_ = false; setup_complete_ = false; last_server_error_.clear();
+    error_occurred_ = false; closing_ = false; listening_ = false; output_turn_started_ = false;\n    output_samples_received_ = output_samples_queued_ = 0; output_queue_rejects_ = 0;\n    output_queue_warning_logged_ = audio_chunk_reject_logged_ = false;\n    setup_complete_ = false; last_server_error_.clear();
     xEventGroupClearBits(event_group_, kSetupComplete | kSetupFailed);
     auto* network = Board::GetInstance().GetNetwork();
     if (!network) {
@@ -389,25 +391,9 @@ void GeminiLiveProtocol::HandleServerContent(const cJSON* content) {
     if (cJSON_IsObject(output)) { const cJSON* t = cJSON_GetObjectItem(output, "text"); if (cJSON_IsString(t)) { if (!output_turn_started_) { output_turn_started_ = true; EmitTranscript("tts", "start", ""); WebAdminServer::SetGeminiRuntimeStatus("speaking", "connected", "complete", "speaking"); } EmitTranscript("tts", "sentence_start", t->valuestring); } }
     const cJSON* turn = cJSON_GetObjectItem(content, "modelTurn"); const cJSON* parts = cJSON_IsObject(turn) ? cJSON_GetObjectItem(turn, "parts") : nullptr;
     if (cJSON_IsArray(parts)) { const cJSON* part = nullptr; cJSON_ArrayForEach(part, parts) HandleAudioPart(part); }
-    if (cJSON_IsTrue(cJSON_GetObjectItem(content, "turnComplete"))) EmitTtsStop();
+    if (cJSON_IsTrue(cJSON_GetObjectItem(content, "turnComplete"))) {\n        if (output_samples_received_ || output_queue_rejects_) {\n            char detail[192]{};\n            std::snprintf(detail, sizeof(detail), "pcm_samples=%u pcm_ms=%u queued_samples=%u queue_rejects=%lu",\n                          static_cast<unsigned>(output_samples_received_),\n                          static_cast<unsigned>(output_samples_received_ * 1000 / 24000),\n                          static_cast<unsigned>(output_samples_queued_),\n                          static_cast<unsigned long>(output_queue_rejects_));\n            WebAdminServer::AddGeminiDiagnosticLog("GEMINI_AUDIO_RX", detail);\n        }\n        EmitTtsStop();\n        output_samples_received_ = output_samples_queued_ = 0; output_queue_rejects_ = 0;\n        output_queue_warning_logged_ = audio_chunk_reject_logged_ = false;\n    }
 }
-void GeminiLiveProtocol::HandleAudioPart(const cJSON* part) {
-    const cJSON* in = cJSON_GetObjectItem(part, "inlineData"); if (!cJSON_IsObject(in)) return;
-    const cJSON* mime = cJSON_GetObjectItem(in, "mimeType"); const cJSON* data = cJSON_GetObjectItem(in, "data");
-    if (!cJSON_IsString(data) || !cJSON_IsString(mime) || std::string(mime->valuestring).find("audio/pcm;rate=24000") == std::string::npos) { ESP_LOGW(TAG, "Ignoring Gemini audio chunk with unsupported MIME type"); return; }
-    std::vector<uint8_t> decoded;
-    if (!Decode64(data->valuestring, std::strlen(data->valuestring), decoded) || decoded.size() < 2 || decoded.size() % 2) { ESP_LOGW(TAG, "Ignoring malformed Gemini PCM chunk"); return; }
-    if (!output_turn_started_) {
-        output_turn_started_ = true;
-        EmitTranscript("tts", "start", "");
-        WebAdminServer::SetGeminiRuntimeStatus("speaking", "connected", "complete", "speaking");
-    }
-    std::vector<int16_t> samples(decoded.size() / 2); std::memcpy(samples.data(), decoded.data(), decoded.size());
-    for (size_t i = 0; i < samples.size(); i += kOutputChunkSamples) {
-        size_t n = std::min(kOutputChunkSamples, samples.size() - i);
-        audio_service_.PushPcmPlayback(std::vector<int16_t>(samples.begin() + i, samples.begin() + i + n));
-    }
-}
+void GeminiLiveProtocol::HandleAudioPart(const cJSON* part) {\n    const cJSON* in = cJSON_GetObjectItem(part, "inlineData");\n    if (!cJSON_IsObject(in)) return;\n    const cJSON* mime = cJSON_GetObjectItem(in, "mimeType");\n    const cJSON* data = cJSON_GetObjectItem(in, "data");\n    if (!cJSON_IsString(data) || !cJSON_IsString(mime) ||\n        std::string(mime->valuestring).find("audio/pcm;rate=24000") == std::string::npos) {\n        ESP_LOGW(TAG, "Ignoring Gemini audio chunk with unsupported MIME type");\n        return;\n    }\n    const size_t encoded_size = std::strlen(data->valuestring);\n    if (encoded_size > kMaxAudioBase64Bytes) {\n        if (!audio_chunk_reject_logged_) {\n            char detail[112]{};\n            std::snprintf(detail, sizeof(detail), "base64_bytes=%u limit=%u",\n                          static_cast<unsigned>(encoded_size), static_cast<unsigned>(kMaxAudioBase64Bytes));\n            WebAdminServer::AddGeminiDiagnosticLog("audio_chunk_oversized", detail);\n            audio_chunk_reject_logged_ = true;\n        }\n        return;\n    }\n    std::vector<uint8_t> decoded;\n    if (!Decode64(data->valuestring, encoded_size, decoded) || decoded.size() < 2 || decoded.size() % 2) {\n        if (!audio_chunk_reject_logged_) {\n            WebAdminServer::AddGeminiDiagnosticLog("audio_chunk_decode_failed", "Gemini PCM Base64 payload was invalid");\n            audio_chunk_reject_logged_ = true;\n        }\n        return;\n    }\n    if (!output_turn_started_) {\n        output_turn_started_ = true;\n        EmitTranscript("tts", "start", "");\n        WebAdminServer::SetGeminiRuntimeStatus("speaking", "connected", "complete", "speaking");\n    }\n    const size_t sample_count = decoded.size() / sizeof(int16_t);\n    output_samples_received_ += sample_count;\n    for (size_t i = 0; i < sample_count; i += kOutputChunkSamples) {\n        const size_t n = std::min(kOutputChunkSamples, sample_count - i);\n        std::vector<int16_t> chunk(n);\n        std::memcpy(chunk.data(), decoded.data() + i * sizeof(int16_t), n * sizeof(int16_t));\n        if (audio_service_.PushPcmPlayback(std::move(chunk))) {\n            output_samples_queued_ += n;\n        } else {\n            ++output_queue_rejects_;\n            if (!output_queue_warning_logged_) {\n                WebAdminServer::AddGeminiDiagnosticLog("audio_playback_queue_full", "PCM chunk rejected; playback queue is full or AudioService is stopped");\n                output_queue_warning_logged_ = true;\n            }\n        }\n    }\n}
 void GeminiLiveProtocol::EmitTranscript(const char* type, const char* state, const char* text) {
     if (!on_incoming_json_) {
         return;
