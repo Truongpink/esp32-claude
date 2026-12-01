@@ -326,7 +326,8 @@ esp_err_t GeminiLogsClearHandler(httpd_req_t* req) {
 esp_err_t ConfigGetHandler(httpd_req_t* req) {
     Settings settings("gemini", false);
     cJSON* root = cJSON_CreateObject();
-    const std::string model = settings.GetString("model", "gemini-3.8-live");
+    std::string model = settings.GetString("model", "gemini-3.8-live");
+    if (model.rfind("models/", 0) == 0) model.erase(0, 7);
     cJSON_AddStringToObject(root, "model", model.c_str());
     cJSON_AddStringToObject(root, "system_prompt", settings.GetString(
         "system_prompt",
