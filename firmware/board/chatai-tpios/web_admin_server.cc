@@ -617,6 +617,15 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
         return ESP_OK;
     }
 
+    // A new key may have a different model entitlement; never reuse a catalog
+    // fetched with the previous credential.
+    if (!submitted_key.empty()) {
+        std::lock_guard<std::mutex> lock(gemini_model_mutex);
+        gemini_models.clear();
+        gemini_model_error.clear();
+        gemini_model_updated_ms = 0;
+    }
+
     // A saved setting is not a live connection. Clear an old failure only when
     // there is no currently active session; an open session continues using
     // the credentials with which it was established until it is closed.
