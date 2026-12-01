@@ -121,7 +121,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         return false;
     }
     api_key_ = cfg.GetString("api_key"); model_ = cfg.GetString("model", kApiKeyModel);
-    system_instruction_ = cfg.GetString("system_prompt", "You are ChatAI TPIOS, a helpful Vietnamese voice assistant. Speak naturally in Vietnamese unless the user asks for another language. Keep replies concise and conversational.");
+    system_instruction_ = cfg.GetString("system_prompt", "Bạn là trợ lý ChatAI TPIOS. Hãy giao tiếp tự nhiên, thân thiện và rõ ràng bằng tiếng Việt. Chỉ trả lời bằng giọng nói trong phiên hội thoại thời gian thực.");
     if (api_key_.empty()) {
         WebAdminServer::AddGeminiDiagnosticLog("missing_api_key", "Chưa có API key trong NVS.");
         Fail("Gemini API key is not configured in local device settings");
