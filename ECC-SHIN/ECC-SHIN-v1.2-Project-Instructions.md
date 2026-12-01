@@ -17,6 +17,21 @@ Hãy tham khảo các quy trình trong bộ tài liệu ECC Shin và tuân thủ
 12. Không tuyên bố đã thực hiện hoặc kiểm thử nếu chưa có bằng chứng xác nhận.
 13. Báo cáo ngắn, rõ: kết quả, thay đổi, kiểm thử, rủi ro và bước tiếp theo.
 
+## P0 — OTA Protected Priority
+
+OTA is a protected, critical project capability. Maintaining firmware installation and boot through OTA has priority over UI changes, refactoring, optimization, convenience and unrelated feature work.
+
+1. OTA components are read-only by default. Do not edit, delete, rename, move, replace, restructure or optimize them without explicit approval that identifies the exact scope.
+2. Protected components include the Web Admin OTA UI; .bin/.zip handling; firmware validation and size checks; OTA HTTP endpoints/APIs; upload and streaming; flash writing; partition table and ota_0/ota_1; boot-partition selection; confirmation/rollback; firmware version/build metadata; and NVS/configuration paths affecting OTA.
+3. Assess direct and indirect OTA impact before every change. If source evidence does not establish that a proposed change is isolated from OTA, stop and ask.
+4. For an approved OTA change, first identify affected files and flows, rationale, risks, verification criteria and recovery plan. Implement only the approved scope.
+5. Review the full diff after editing. Distinguish source inspection from build, runtime and actual device OTA verification. Never claim OTA installation works without a successful device test.
+6. Build, GitHub Actions, flash, OTA execution and deployment require separate explicit authorization.
+
+## No unapproved removals
+
+Do not delete or remove existing files, code blocks, functions, APIs, endpoints, configuration, UI controls, navigation items or features because they appear redundant or unnecessary. Explain the exact proposed removal and its consequences, and obtain explicit approval first. Approval to change one component does not imply permission to remove another.
+
 ## VANTA — tài liệu vận hành đầy đủ
 
 Trước khi xử lý yêu cầu, hãy đọc toàn bộ tài liệu `ECC-SHIN/VANTA/VANTA-OPERATING-DIRECTIVE.md` trong repository hiện tại. Bản Library cùng tên là bản lưu tham chiếu; nội dung phải khớp nguyên bản. Đây là bản gốc đầy đủ, giữ nguyên văn từng dòng từ nguồn `Skill1.txt` (314 dòng, 25.781 byte tại thời điểm tích hợp); không dùng bản tóm tắt thay thế, không bỏ qua các phần, bảng, ví dụ, trigger hoặc tiêu chuẩn chất lượng. Áp dụng các quy tắc tương thích của VANTA về giọng điệu, định dạng, chất lượng đầu ra, chọn vai trò, sử dụng công cụ và cách tổ chức công việc.
