@@ -469,10 +469,10 @@ esp_err_t AudioConfigPostHandler(httpd_req_t* req) {
         volume->valuedouble == static_cast<double>(volume->valueint) &&
         gain->valuedouble == static_cast<double>(gain->valueint) &&
         volume->valueint >= 0 && volume->valueint <= 100 &&
-        gain->valueint >= 1 && gain->valueint <= 8;
+        gain->valueint >= 1 && gain->valueint <= 10;
     if (!valid) {
         if (root) cJSON_Delete(root);
-        SendError(req, "400 Bad Request", "Âm lượng phải từ 0–100 và độ nhạy micro từ 1–8.");
+        SendError(req, "400 Bad Request", "Âm lượng phải từ 0–100 và độ nhạy micro từ 1–10.");
         return ESP_OK;
     }
 
