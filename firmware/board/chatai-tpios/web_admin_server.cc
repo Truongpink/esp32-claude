@@ -1,6 +1,8 @@
 #include "web_admin_server.h"
 
 #include "settings.h"
+#include "board.h"
+#include "audio_codec.h"
 #include <esp_http_server.h>
 #include <esp_http_client.h>
 #include <esp_crt_bundle.h>
@@ -8,6 +10,8 @@
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include <esp_system.h>
+#include <esp_heap_caps.h>
+#include <esp_chip_info.h>
 #include <esp_timer.h>
 #include <cctype>
 #include <esp_log.h>
@@ -297,6 +301,26 @@ esp_err_t StatusHandler(httpd_req_t* req) {
     cJSON_AddNumberToObject(root, "gemini_status_age_ms", static_cast<double>(gemini.age_ms));
     const std::string ip = wifi.GetIpAddress();
     cJSON_AddBoolToObject(root, "network_connected", !ip.empty());
+
+    // Bounded, read-only device diagnostics. No battery estimate or secret data.
+    const uint64_t uptime_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
+    cJSON_AddNumberToObject(root, "uptime_ms", static_cast<double>(uptime_ms));
+    cJSON_AddNumberToObject(root, "heap_free_bytes", static_cast<double>(esp_get_free_heap_size()));
+    cJSON_AddNumberToObject(root, "heap_min_free_bytes", static_cast<double>(esp_get_minimum_free_heap_size()));
+    cJSON_AddNumberToObject(root, "heap_largest_block_bytes",
+                            static_cast<double>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)));
+    cJSON_AddNumberToObject(root, "psram_free_bytes",
+                            static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+    cJSON_AddNumberToObject(root, "psram_largest_block_bytes",
+                            static_cast<double>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)));
+    cJSON_AddNumberToObject(root, "reset_reason", static_cast<int>(esp_reset_reason()));
+    esp_chip_info_t chip_info{};
+    esp_chip_info(&chip_info);
+    cJSON_AddNumberToObject(root, "chip_cores", chip_info.cores);
+    cJSON_AddNumberToObject(root, "chip_revision", chip_info.revision);
+    if (auto* codec = Board::GetInstance().GetAudioCodec()) {
+        cJSON_AddNumberToObject(root, "speaker_volume", codec->output_volume());
+    }
     SendJson(req, root);
     return ESP_OK;
 }
