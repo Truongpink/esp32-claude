@@ -137,8 +137,8 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     }
     if (model_.rfind("models/", 0) != 0) model_ = "models/" + model_;
     error_occurred_ = false; closing_ = false; listening_ = false; output_turn_started_ = false;
-    output_samples_received_ = output_samples_queued_ = 0; output_queue_rejects_ = 0;
-    output_queue_warning_logged_ = audio_chunk_reject_logged_ = false;
+    output_samples_received_ = output_samples_queued_ = 0; output_buffer_rejects_ = 0;
+    output_buffer_warning_logged_ = audio_chunk_reject_logged_ = false;
     setup_complete_ = false; last_server_error_.clear();
     xEventGroupClearBits(event_group_, kSetupComplete | kSetupFailed);
     auto* network = Board::GetInstance().GetNetwork();
@@ -395,20 +395,20 @@ void GeminiLiveProtocol::HandleServerContent(const cJSON* content) {
     const cJSON* turn = cJSON_GetObjectItem(content, "modelTurn"); const cJSON* parts = cJSON_IsObject(turn) ? cJSON_GetObjectItem(turn, "parts") : nullptr;
     if (cJSON_IsArray(parts)) { const cJSON* part = nullptr; cJSON_ArrayForEach(part, parts) HandleAudioPart(part); }
     if (cJSON_IsTrue(cJSON_GetObjectItem(content, "turnComplete"))) {
-        if (output_samples_received_ || output_queue_rejects_) {
+        if (output_samples_received_ || output_buffer_rejects_) {
             char detail[192]{};
-            std::snprintf(detail, sizeof(detail), "pcm_samples=%u pcm_ms=%u queued_samples=%u queue_rejects=%lu",
+            std::snprintf(detail, sizeof(detail), "pcm_samples=%u pcm_ms=%u queued_samples=%u buffer_rejects=%lu",
                           static_cast<unsigned>(output_samples_received_),
                           static_cast<unsigned>(output_samples_received_ * 1000 / 24000),
                           static_cast<unsigned>(output_samples_queued_),
-                          static_cast<unsigned long>(output_queue_rejects_));
+                          static_cast<unsigned long>(output_buffer_rejects_));
             WebAdminServer::AddGeminiDiagnosticLog("GEMINI_AUDIO_RX", detail);
         }
         audio_service_.CompletePcmPlaybackTurn();
         EmitTtsStop();
         output_samples_received_ = output_samples_queued_ = 0;
-        output_queue_rejects_ = 0;
-        output_queue_warning_logged_ = audio_chunk_reject_logged_ = false;
+        output_buffer_rejects_ = 0;
+        output_buffer_warning_logged_ = audio_chunk_reject_logged_ = false;
     }
 }
 void GeminiLiveProtocol::HandleAudioPart(const cJSON* part) {
@@ -442,8 +442,8 @@ void GeminiLiveProtocol::HandleAudioPart(const cJSON* part) {
     }
     if (!output_turn_started_) {
         output_samples_received_ = output_samples_queued_ = 0;
-        output_queue_rejects_ = 0;
-        output_queue_warning_logged_ = audio_chunk_reject_logged_ = false;
+        output_buffer_rejects_ = 0;
+        output_buffer_warning_logged_ = audio_chunk_reject_logged_ = false;
         output_turn_started_ = true;
         EmitTranscript("tts", "start", "");
         WebAdminServer::SetGeminiRuntimeStatus("speaking", "connected", "complete", "speaking");
@@ -454,17 +454,17 @@ void GeminiLiveProtocol::HandleAudioPart(const cJSON* part) {
             reinterpret_cast<const int16_t*>(decoded.data()), sample_count)) {
         output_samples_queued_ += sample_count;
     } else {
-        ++output_queue_rejects_;
-        if (!output_queue_warning_logged_) {
+        ++output_buffer_rejects_;
+        if (!output_buffer_warning_logged_) {
             char detail[128]{};
             std::snprintf(detail, sizeof(detail), "pcm_samples=%u pcm_bytes=%u",
                           static_cast<unsigned>(sample_count),
                           static_cast<unsigned>(decoded.size()));
             WebAdminServer::AddGeminiDiagnosticLog(
                 "audio_playback_buffer_reject",
-                "PSRAM PCM ring unavailable or full; see PCM buffer diagnostics");
+                detail);
             ESP_LOGE(TAG, "Gemini PCM buffer rejected audio: %s", detail);
-            output_queue_warning_logged_ = true;
+            output_buffer_warning_logged_ = true;
         }
     }
 }
@@ -492,8 +492,8 @@ void GeminiLiveProtocol::EmitTtsStop() {
         WebAdminServer::SetGeminiRuntimeStatus("ready", "connected", "complete", "active");
     }
     output_samples_received_ = output_samples_queued_ = 0;
-    output_queue_rejects_ = 0;
-    output_queue_warning_logged_ = audio_chunk_reject_logged_ = false;
+    output_buffer_rejects_ = 0;
+    output_buffer_warning_logged_ = audio_chunk_reject_logged_ = false;
 }
 void GeminiLiveProtocol::Fail(const std::string& message) {
     if (error_occurred_) return;
