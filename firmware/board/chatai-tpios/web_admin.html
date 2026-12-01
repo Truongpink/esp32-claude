@@ -286,7 +286,7 @@ async function loadGeminiModels(refresh=false){
    if(!start.ok){const data=await start.json().catch(()=>({}));throw Error(data.error||'HTTP '+start.status);}
   }
   let data={models:[],refreshing:false};
-  for(let attempt=0;attempt<14;attempt++){
+  for(let attempt=0;attempt<20;attempt++){
    const response=await fetch('/api/gemini/models',{cache:'no-store'});
    if(!response.ok)throw Error('HTTP '+response.status);
    data=await response.json();
