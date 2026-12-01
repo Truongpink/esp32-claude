@@ -24,6 +24,11 @@ def apply_pcm_playback_ring(upstream: Path) -> None:
     )
     replace_once(
         header,
+        "    void EnablePcmBridge(bool enable);\\n    void EnablePcmPlaybackMode(bool enable);\\n",
+        "    void EnablePcmBridge(bool enable);\\n    bool EnablePcmPlaybackMode(bool enable);\\n",
+    )
+    replace_once(
+        header,
         "    bool PushPcmPlayback(std::vector<int16_t>&& pcm);\n"
         "    void ClearPcmPlayback();\n",
         "    bool PushPcmPlayback(const int16_t* pcm, size_t samples);\n"
@@ -60,27 +65,6 @@ def apply_pcm_playback_ring(upstream: Path) -> None:
     )
     replace_once(
         source,
-        "void AudioService::Initialize(AudioCodec* codec) {\n"
-        "    codec_ = codec;\n"
-        "    codec_->Start();\n",
-        "void AudioService::Initialize(AudioCodec* codec) {\n"
-        "    codec_ = codec;\n"
-        "    if (pcm_playback_buffer_ == nullptr) {\n"
-        "        pcm_playback_buffer_ = static_cast<int16_t*>(\n"
-        "            heap_caps_malloc(kPcmPlaybackBufferBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));\n"
-        "        if (pcm_playback_buffer_ != nullptr) {\n"
-        "            pcm_playback_capacity_samples_ = kPcmPlaybackBufferBytes / sizeof(int16_t);\n"
-        "            ESP_LOGI(TAG, \"Gemini PCM ring allocated in PSRAM: %u bytes (%u ms)\",\n"
-        "                     static_cast<unsigned>(kPcmPlaybackBufferBytes),\n"
-        "                     static_cast<unsigned>(pcm_playback_capacity_samples_ * 1000 / 24000));\n"
-        "        } else {\n"
-        "            ESP_LOGE(TAG, \"Could not allocate Gemini PCM playback ring in PSRAM\");\n"
-        "        }\n"
-        "    }\n"
-        "    codec_->Start();\n",
-    )
-    replace_once(
-        source,
         "AudioService::~AudioService() {\n"
         "    if (event_group_ != nullptr) {\n",
         "AudioService::~AudioService() {\n"
@@ -104,10 +88,19 @@ def apply_pcm_playback_ring(upstream: Path) -> None:
 
     replace_once(
         source,
-        "void AudioService::EnablePcmPlaybackMode(bool enable) {\n"
-        "    pcm_playback_mode_.store(enable);\n"
-        "}\n",
-        "void AudioService::EnablePcmPlaybackMode(bool enable) {\n"
+        "bool AudioService::EnablePcmPlaybackMode(bool enable) {\n"
+        "    if (enable && pcm_playback_buffer_ == nullptr) {\n"
+        "        pcm_playback_buffer_ = static_cast<int16_t*>(\n"
+        "            heap_caps_malloc(kPcmPlaybackBufferBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));\n"
+        "        if (pcm_playback_buffer_ == nullptr) {\n"
+        "            ESP_LOGE(TAG, \"Could not allocate Gemini PCM playback ring in PSRAM\");\n"
+        "            return false;\n"
+        "        }\n"
+        "        pcm_playback_capacity_samples_ = kPcmPlaybackBufferBytes / sizeof(int16_t);\n"
+        "        ESP_LOGI(TAG, \"Gemini PCM ring allocated in PSRAM: %u bytes (%u ms)\",\n"
+        "                 static_cast<unsigned>(kPcmPlaybackBufferBytes),\n"
+        "                 static_cast<unsigned>(pcm_playback_capacity_samples_ * 1000 / 24000));\n"
+        "    }\n"
         "    std::lock_guard<std::mutex> lock(audio_queue_mutex_);\n"
         "    pcm_playback_mode_.store(enable);\n"
         "    if (enable) {\n"
@@ -119,6 +112,7 @@ def apply_pcm_playback_ring(upstream: Path) -> None:
         "        pcm_playback_input_complete_ = true;\n"
         "    }\n"
         "    audio_queue_cv_.notify_all();\n"
+        "    return true;\n"
         "}\n",
     )
     replace_once(
@@ -148,6 +142,9 @@ def apply_pcm_playback_ring(upstream: Path) -> None:
         "    }\n"
         "    const int64_t started_us = esp_timer_get_time();\n"
         "    std::lock_guard<std::mutex> lock(audio_queue_mutex_);\n"
+        "    if (service_stopped_.load() || !pcm_playback_mode_.load()) {\n"
+        "        return false;\n"
+        "    }\n"
         "    if (samples > pcm_playback_capacity_samples_ - pcm_playback_size_samples_) {\n"
         "        pcm_playback_dropped_samples_ += samples;\n"
         "        return false;\n"
