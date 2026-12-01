@@ -111,7 +111,12 @@ replace_once(
     'if(CONFIG_BOARD_TYPE_CHAT_AI_TPIOS)\n'
     '    list(APPEND MAIN_EMBED_TXTFILES "boards/chatai-tpios/web_admin.html")\n'
     'endif()\n'
-    'list(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_http_server mdns)\n'
+    'list(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_http_server mdns)\n',
+)
+replace_once(
+    cmake,
+    'set(INCLUDE_DIRS "." "display" "display/lvgl_display" "display/lvgl_display/jpg" "audio" "audio/demuxer" "protocols")\n',
+    'set(INCLUDE_DIRS "." "display" "display/lvgl_display" "display/lvgl_display/jpg" "audio" "audio/demuxer" "protocols")\n'
     'if(CONFIG_BOARD_TYPE_CHAT_AI_TPIOS)\n'
     '    list(APPEND INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/boards/chatai-tpios")\n'
     'endif()\n',
