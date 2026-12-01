@@ -4,7 +4,7 @@ A separate USB recovery path for cases where Web Admin OTA cannot be used. It is
 
 The workflow reads ESP-IDF's generated flasher_args.json rather than guessing offsets. Packaging stops unless the generated partition CSV exactly matches the reviewed XiaoZhi v2 16 MB layout or an unknown flash offset is emitted.
 
-The package is a multi-segment installer, not a single raw merged BIN. It requires generated bootloader, partition table, initial otadata, PHY init, application and assets images; packaging fails if any required segment is missing. NVS at 0x9000 (0x4000 bytes) is deliberately excluded; any image overlapping NVS causes packaging to fail. Every payload has size and SHA-256 verification.
+The package is a multi-segment installer, not a single raw merged BIN. It requires generated bootloader, partition table, initial otadata, application and assets images; packaging fails if any required segment is missing. PHY init is optional and is copied only if ESP-IDF includes it in `flasher_args.json`. NVS at 0x9000 (0x4000 bytes) is deliberately excluded; any image overlapping NVS causes packaging to fail. Every payload has size and SHA-256 verification.
 
 otadata is reinitialized so recovered ota_0 is selected. The existing ota_1 application image is not overwritten. No erase_flash command is used.
 
