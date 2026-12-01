@@ -24,7 +24,7 @@ def apply_pcm_playback_ring(upstream: Path) -> None:
     )
     replace_once(
         header,
-        "    void EnablePcmBridge(bool enable);\\n    void EnablePcmPlaybackMode(bool enable);\\n",
+        "    void EnablePcmBridge(bool enable);\n    void EnablePcmPlaybackMode(bool enable);\n",
         "    void EnablePcmBridge(bool enable);\n    bool EnablePcmPlaybackMode(bool enable);\n",
     )
     replace_once(
