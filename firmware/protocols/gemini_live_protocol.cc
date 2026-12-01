@@ -8,7 +8,7 @@
 #define TAG "GeminiLive"
 namespace {
 constexpr char kUrl[] = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
-constexpr size_t kMaxMessage = 64 * 1024;
+constexpr size_t kMaxMessage = WebSocket::MAX_MESSAGE_SIZE;
 const char kB64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 std::string Encode64(const uint8_t* data, size_t size) {
     std::string out;
@@ -120,7 +120,23 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     if (!socket) { Fail("Failed to create Gemini Live WebSocket"); return false; }
     websocket_ = std::shared_ptr<WebSocket>(std::move(socket));
     websocket_->OnData([this](const char* data, size_t size, bool binary) {
-        if (binary || !size || size > kMaxMessage) { Fail("Invalid Gemini Live WebSocket message"); return; }
+        if (binary) {
+            ESP_LOGE(TAG, "Gemini Live sent a binary WebSocket frame (%u bytes); expected JSON text",
+                     static_cast<unsigned>(size));
+            Fail("Gemini Live sent a binary WebSocket frame; expected JSON text");
+            return;
+        }
+        if (!size) {
+            ESP_LOGE(TAG, "Gemini Live sent an empty WebSocket message");
+            Fail("Gemini Live sent an empty WebSocket message");
+            return;
+        }
+        if (size > kMaxMessage) {
+            ESP_LOGE(TAG, "Gemini Live WebSocket message too large: %u bytes (limit %u)",
+                     static_cast<unsigned>(size), static_cast<unsigned>(kMaxMessage));
+            Fail("Gemini Live WebSocket message exceeds the receive limit");
+            return;
+        }
         cJSON* root = cJSON_ParseWithLength(data, size);
         if (!root) { Fail("Gemini Live returned invalid JSON"); return; }
         HandleServerMessage(root); cJSON_Delete(root); last_incoming_time_ = std::chrono::steady_clock::now();
