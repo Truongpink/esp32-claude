@@ -10,8 +10,8 @@ otadata is reinitialized so recovered ota_0 is selected. The existing ota_1 appl
 
 Distribution:
 - Existing OTA BIN and one-file OTA ZIP remain unchanged.
-- Actions artifact: chatai-tpios-usb-installer-<version>.
-- Release asset: ChatAI-TPIOS-USB-Installer-v<version>.zip.
+- Actions artifact: chatai-tpios-usb-installer-<version>. The downloaded GitHub Artifact ZIP extracts directly to `install_usb.py`, `manifest.json`, `README_USB.md`, and `payload/*.bin` (no second ZIP).
+- Release asset: ChatAI-TPIOS-USB-Installer-v<version>.zip. Extract this standalone USB ZIP once to get the same installer files.
 - Manifest records source commit, pinned XiaoZhi commit, firmware version, target, flash/PSRAM, flash arguments, offsets, sizes and SHA-256.
 
 A successful workflow run and physical USB flash test are required before calling a package build-verified or hardware-verified. Never upload the USB package through Web Admin OTA. Use only on the matching ESP32-S3 16 MB ChatAI TPIOS board.
