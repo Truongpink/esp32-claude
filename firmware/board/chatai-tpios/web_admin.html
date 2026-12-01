@@ -62,7 +62,7 @@ header small{display:block}
 <small>API key được lưu trong bộ nhớ thiết bị và không hiển thị lại.</small>
 <label for="model">Model Gemini Live</label>
 <select id="model">
-<option value="gemini-3.8-live">Gemini 3.8 Live — Free Tier (khuyên dùng)</option>
+<option value="gemini-3.8-live">Gemini 3.8 Live — mặc định từ bản gốc đã chạy (chưa xác minh với API key)</option>
 </select>
 <div class="actions"><button type="button" id="refreshModels" class="secondary">↻ Cập nhật danh sách model</button></div>
 <small id="modelStatus" aria-live="polite">Danh sách được đối chiếu với Google Models API và bảng giá Free Tier chính thức. Quota tùy tài khoản.</small>
@@ -242,10 +242,10 @@ async function loadGeminiLogs(){
 $('refreshGeminiLogs').addEventListener('click',loadGeminiLogs);
 $('clearGeminiLogs').addEventListener('click',async()=>{try{const r=await fetch('/api/gemini/logs/clear',{method:'POST'});if(!r.ok)throw Error('HTTP '+r.status);await loadGeminiLogs();}catch(e){$('geminiLogs').textContent='Không xóa được nhật ký: '+e.message;}});
 let modelListRequestInFlight=false;
-function renderGeminiModels(models, selected){
+function renderGeminiModels(models, selected, verified){
  const select=$('model');
  select.innerHTML='';
- const available=Array.isArray(models)?models:[];
+ const available=verified&&Array.isArray(models)?models:[];
  if(available.length){
   for(const model of available){
    const option=document.createElement('option');
@@ -255,19 +255,23 @@ function renderGeminiModels(models, selected){
   }
  }else{
   const option=document.createElement('option');
-  option.value='gemini-3.8-live';
-  option.textContent='Gemini 3.8 Live — model Live GA mặc định';
+  option.value=selected||'gemini-3.8-live';
+  option.textContent=selected
+   ? selected+' — cấu hình đang lưu; danh sách chưa xác minh'
+   : 'Chưa có model được xác minh — nhập API key rồi cập nhật danh sách';
   select.appendChild(option);
  }
  const selectedAvailable=available.some(model=>model.id===selected);
- if(selected&&!selectedAvailable){
+ if(verified&&selected&&!selectedAvailable&&available.length){
   const saved=document.createElement('option');
   saved.value=selected;
   saved.textContent=selected+' — model cũ đã lưu, không có trong danh sách Free Live hiện tại';
   saved.disabled=true;
   select.appendChild(saved);
+  select.value=available[0].id;
+ }else{
+  select.value=selected||available[0]?.id||'gemini-3.8-live';
  }
- select.value=selectedAvailable?selected:(available[0]?.id||'gemini-3.8-live');
 }
 async function loadGeminiModels(refresh=false){
  if(modelListRequestInFlight||otaInProgress||otaRestartPending)return;
@@ -286,22 +290,24 @@ async function loadGeminiModels(refresh=false){
    const response=await fetch('/api/gemini/models',{cache:'no-store'});
    if(!response.ok)throw Error('HTTP '+response.status);
    data=await response.json();
-   renderGeminiModels(data.models,selected);
+   const verified=!data.refreshing&&!data.error&&Array.isArray(data.models)&&data.models.length>0;
+   renderGeminiModels(data.models,selected,verified);
    if(!data.refreshing)break;
    await new Promise(resolve=>setTimeout(resolve,500));
   }
   if(data.refreshing){
-   $('modelStatus').textContent='Google vẫn đang trả danh sách model. Có thể bấm cập nhật lại sau.';
+   $('modelStatus').textContent='Google vẫn đang trả danh sách model. Cấu hình đang lưu được giữ nguyên; có thể cập nhật lại sau.';
   }else if(data.error){
-   $('modelStatus').textContent=data.error+' Model đang lưu trên thiết bị được giữ nguyên.';
+   $('modelStatus').textContent=data.error+' Không dùng danh sách cũ để gợi ý model mới; model đang lưu được giữ nguyên.';
   }else{
    const available=Array.isArray(data.models)?data.models:[];
    const savedAvailable=available.some(model=>model.id===selected);
-   $('modelStatus').textContent='Đã tải '+available.length+' model Live có hỗ trợ BidiGenerateContent và Free Tier. Nguồn: Google Models API + bảng giá chính thức; quota tùy tài khoản.'+
+   $('modelStatus').textContent='Đã xác minh '+available.length+' model Live có hỗ trợ BidiGenerateContent và Free Tier. Nguồn: Google Models API + bảng giá chính thức; quota tùy tài khoản.'+
     (selected&&!savedAvailable&&available.length?' Model đang lưu không có trong danh sách này; đã chọn model Free Live đầu tiên nhưng chưa lưu cấu hình.':'');
   }
  }catch(error){
-  $('modelStatus').textContent='Không cập nhật được danh sách model: '+error.message;
+  renderGeminiModels([],selected,false);
+  $('modelStatus').textContent='Không cập nhật được danh sách model: '+error.message+' Cấu hình đang lưu không bị thay đổi.';
  }finally{
   modelListRequestInFlight=false;
   if(button)button.disabled=false;
