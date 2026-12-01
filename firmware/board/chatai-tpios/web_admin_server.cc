@@ -113,6 +113,7 @@ void GeminiModelRefreshTask(void*) {
         config.user_data = &context;
         config.timeout_ms = 7000;
         config.buffer_size = 2048;
+        config.disable_auto_redirect = true;
         config.crt_bundle_attach = esp_crt_bundle_attach;
 
         esp_http_client_handle_t client = esp_http_client_init(&config);
