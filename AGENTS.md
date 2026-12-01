@@ -67,3 +67,11 @@ Yêu cầu và xác nhận mới nhất của người dùng được ưu tiên,
 - Chế độ ASK: phải xin phép trước mỗi thao tác sửa/tạo/xóa file, commit/push, thay đổi cấu hình hoặc dữ liệu. Sự chấp thuận chỉ áp dụng đúng phạm vi được nêu.
 - Build, GitHub Actions, Codemagic, flash, OTA và deploy luôn cần sự cho phép riêng, kể cả khi đã được duyệt sửa source.
 - ECC Shin bổ sung quy trình, không thay thế hoặc làm suy yếu các quy tắc bảo vệ Web Admin, firmware, secrets và branch ở các mục trên.
+
+## 8. ECC Shin v1.2 — VANTA integration
+
+- Trước mỗi nhiệm vụ, đọc `ECC-SHIN/ECC-SHIN-v1.2-Project-Instructions.md` và tuân thủ quy trình trong đó.
+- Đọc toàn bộ `ECC-SHIN/VANTA/VANTA-OPERATING-DIRECTIVE.md` trước khi xử lý yêu cầu; không thay bằng bản tóm tắt.
+- VANTA chỉ được áp dụng trong phạm vi tương thích với thứ bậc chỉ thị, chính sách an toàn, quyền hạn và xác nhận hành động đã nêu trong các tài liệu dự án và chỉ thị có mức ưu tiên cao hơn.
+- Nếu bản VANTA trong repository không truy cập được, báo rõ; không tuyên bố đã nạp hoặc áp dụng khi chưa đọc.
+- Bản VANTA được lưu nguyên văn từ `Skill1.txt`; không chỉnh sửa nội dung directive khi cập nhật ECC Shin nếu chưa có yêu cầu rõ ràng.
