@@ -100,6 +100,7 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 <label for="key">Gemini API key</label>
 <input id="key" type="password" autocomplete="off" placeholder="Để trống nếu muốn giữ key đã lưu">
 <small>API key được lưu trong bộ nhớ thiết bị và không hiển thị lại.</small>
+<label class="inline"><input id="clearKey" type="checkbox"> Xóa API Key đã lưu</label>
 <label for="model">Model Gemini Live</label>
 <select id="model">
 <option value="gemini-3.8-live">Gemini 3.8 Live — mặc định từ bản gốc đã chạy (chưa xác minh với API key)</option>
@@ -451,11 +452,17 @@ async function loadAdmin(loadConfig=false){
 $('config').addEventListener('submit',async e=>{
  e.preventDefault();$('result').textContent='Đang lưu...';
  const body={model:$('model').value,system_prompt:$('prompt').value,enabled:$('enabled').checked};
- if($('key').value)body.api_key=$('key').value;
+ const promptBytes=new TextEncoder().encode(body.system_prompt).length;
+ if(promptBytes>1024){$('result').textContent='System prompt vượt giới hạn 1024 byte UTF-8. Hãy rút gọn nội dung.';return;}
+ if($('clearKey').checked){
+  if($('key').value){$('result').textContent='Hãy xóa nội dung ô API Key mới trước khi yêu cầu xóa key đã lưu.';return;}
+  if(!confirm('Xóa API Key Gemini đang lưu trên ESP32? Gemini sẽ không thể kết nối cho đến khi nhập key mới.'))return;
+  body.clear_api_key=true;
+ }else if($('key').value)body.api_key=$('key').value;
  try{
   const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const data=await r.json();if(!r.ok)throw Error(data.error||'Không lưu được cấu hình');
-  $('key').value='';$('result').textContent=data.message;
+  $('key').value='';$('clearKey').checked=false;$('result').textContent=data.message;
   await loadGeminiModels(true);
   await loadAdmin(false);
  }catch(e){$('result').textContent=e.message;}
