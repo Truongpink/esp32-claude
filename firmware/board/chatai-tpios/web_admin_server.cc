@@ -148,7 +148,11 @@ esp_err_t GeminiLogsClearHandler(httpd_req_t* req) {
 esp_err_t ConfigGetHandler(httpd_req_t* req) {
     Settings settings("gemini", false);
     cJSON* root = cJSON_CreateObject();
-    cJSON_AddStringToObject(root, "model", ([&settings]() { const std::string model = settings.GetString("model", "gemini-2.5-flash-native-audio-preview-12-2025"); return (model == "gemini-3.8-live" || model == "models/gemini-3.8-live") ? std::string("gemini-2.5-flash-native-audio-preview-12-2025") : model; })().c_str());
+    std::string model = settings.GetString("model", "gemini-2.5-flash-native-audio-preview-12-2025");
+    if (model == "gemini-3.8-live" || model == "models/gemini-3.8-live") {
+        model = "gemini-2.5-flash-native-audio-preview-12-2025";
+    }
+    cJSON_AddStringToObject(root, "model", model.c_str());
     cJSON_AddStringToObject(root, "system_prompt", settings.GetString(
         "system_prompt",
         "You are ChatAI TPIOS, a helpful Vietnamese voice assistant. Speak naturally in Vietnamese unless the user asks for another language. Keep replies concise and conversational."
