@@ -24,6 +24,21 @@ INTAKE → LOAD PROJECT MEMORY → SELECT SPECIALIST ROLE → INSPECT EVIDENCE �
 
 If permission, source evidence, or repository state is unclear, stop and ask. Never infer permission from a broad goal.
 
+## P0 — OTA Protected Priority (non-negotiable project guardrail)
+
+OTA is a critical recovery and firmware-delivery path. Preserving the ability to install and boot firmware through OTA takes priority over UI polish, refactoring, optimization, convenience, and unrelated feature work.
+
+- Treat every OTA-related component as protected and read-only by default. Do not edit, delete, rename, move, replace, restructure, or optimize it without explicit user approval naming the affected scope.
+- Protected scope includes the Web Admin OTA interface; .bin/.zip selection, parsing and extraction; firmware validation and size checks; HTTP routes/endpoints and APIs; upload/streaming; flash writes; OTA partition table and ota_0/ota_1; boot-partition selection; firmware confirmation/rollback; version metadata/build markers; and NVS/configuration paths that can affect OTA.
+- Assess indirect OTA impact before every unrelated change. If independence from OTA cannot be established from current source and dependency flow, stop and ask; do not assume the change is safe.
+- For an approved OTA change, state the exact files/flows, rationale, risk, verification plan and recovery plan before editing. Stay within the approved scope.
+- Review the complete diff after editing. Source-level checks do not prove OTA works on hardware. Claim successful OTA installation only with a corresponding device test.
+- GitHub Actions, CI, builds, flashing, OTA execution and deployment still require separate explicit authorization.
+
+## No unapproved removals
+
+Never remove an existing file, directory, function, API, endpoint, configuration, UI element, navigation item, feature or code block merely because it appears duplicated, unused or unnecessary. Identify the exact removal and its consequences, then obtain explicit user approval. A request to modify one area does not authorize removal or replacement elsewhere.
+
 ## Project-specific guardrails
 - Work on `main` only; never create or switch branches.
 - Treat the current Web Admin UI as an approved baseline. Do not alter its HTML, CSS, JS, layout, labels, navigation, endpoints or interactions without specific approval.
