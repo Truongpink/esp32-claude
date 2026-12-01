@@ -13,7 +13,9 @@ def main():
  p.add_argument("--port",required=True,help="COM5 or /dev/ttyUSB0"); p.add_argument("--baud",type=int,default=460800); p.add_argument("--dry-run",action="store_true")
  a=p.parse_args(); root=Path(__file__).resolve().parent; m=json.loads((root/"manifest.json").read_text(encoding="utf-8"))
  if m.get("target")!="esp32s3" or m.get("flash_size")!="16MB": raise SystemExit("Wrong target or flash size")
- cmd=[sys.executable,"-m","esptool","--chip","esp32s3","--port",a.port,"--baud",str(a.baud),"--before","default-reset","--after","hard-reset","write-flash"]
+ cmd=[sys.executable,"-m","esptool","--chip","esp32s3","--port",a.port,"--baud",str(a.baud),"--before",m.get("esptool_before","default_reset"),"--after",m.get("esptool_after","hard_reset")]
+ if not m.get("esptool_stub",True): cmd.append("--no-stub")
+ cmd.append("write-flash")
  cmd.extend(m.get("flash_write_args",[])); seen=set()
  for e in m.get("flash_files",[]):
   off=int(e["offset"],0); f=(root/e["file"]).resolve()
