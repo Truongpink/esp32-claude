@@ -456,8 +456,7 @@ void GeminiLiveProtocol::HandleAudioPart(const cJSON* part) {
     }
     const size_t sample_count = decoded.size() / sizeof(int16_t);
     output_samples_received_ += sample_count;
-    if (audio_service_.PushPcmPlayback(
-            reinterpret_cast<const int16_t*>(decoded.data()), sample_count)) {
+    if (audio_service_.PushPcmPlayback(decoded.data(), decoded.size())) {
         output_samples_queued_ += sample_count;
     } else {
         ++output_buffer_rejects_;
