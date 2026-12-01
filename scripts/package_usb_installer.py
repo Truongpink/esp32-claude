@@ -4,7 +4,7 @@ import argparse, csv, hashlib, json, shutil, zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 EXPECTED={"nvs":("data","nvs",0x9000,0x4000),"otadata":("data","ota",0xD000,0x2000),"phy_init":("data","phy",0xF000,0x1000),"ota_0":("app","ota_0",0x20000,0x3F0000),"ota_1":("app","ota_1",0x410000,0x3F0000),"assets":("data","spiffs",0x800000,0x800000)}
-ALLOWED={0,0x8000,0xD000,0xF000,0x20000,0x800000}; REQUIRED={0,0x8000,0xD000,0x20000}
+ALLOWED={0,0x8000,0xD000,0xF000,0x20000,0x800000}; REQUIRED={0,0x8000,0xD000,0xF000,0x20000,0x800000}
 def digest(path):
  h=hashlib.sha256()
  with path.open("rb") as f:
@@ -91,11 +91,11 @@ def main():
    raise SystemExit("Nested ZIP detected in USB installer; refusing to publish")
   archived_manifest=json.loads(z.read("manifest.json"))
   archived_parts={item["partition"] for item in archived_manifest.get("flash_files",[])}
-  required_parts={"bootloader","partition_table","otadata","ota_0"}
+  required_parts={"bootloader","partition_table","otadata","phy_init","ota_0","assets"}
   if not required_parts.issubset(archived_parts):
    raise SystemExit("USB ZIP is missing required BIN payloads: "+repr(sorted(required_parts-archived_parts)))
   for item in archived_manifest["flash_files"]:
    if item["file"] not in names:
     raise SystemExit("Manifest payload missing from ZIP: "+item["file"])
- print(f"USB installer: {archive}"); print(f"Flash segments: {len(entries)}; NVS excluded"); print(f"Archive SHA-256: {digest(archive)}")
+ print(f"USB installer: {archive}"); print(f"Flash segments: {len(entries)}; bootloader, partition table, otadata, PHY init, ota_0 and assets required; NVS excluded"); print(f"Archive SHA-256: {digest(archive)}")
 if __name__=="__main__": main()
