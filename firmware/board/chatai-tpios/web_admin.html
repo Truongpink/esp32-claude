@@ -259,7 +259,7 @@ async function loadAdmin(loadConfig=false){
   if(otaInProgress||otaRestartPending)return;
   $('adminSection').classList.remove('hidden');
   const detail=e.name==='AbortError'?'Yêu cầu kiểm tra trạng thái quá 3 giây và đã bị hủy; điều này chưa chứng minh ESP32 mất kết nối.':'Không nhận được phản hồi trạng thái mới: '+e.message;
-  $('status').textContent=(lastStatusText?lastStatusText+'\\n\\n':'')+'CẢNH BÁO CẬP NHẬT TRẠNG THÁI\\n'+detail+'\\nThời điểm kiểm tra: '+new Date().toLocaleTimeString();
+  $('status').textContent=(lastStatusText?lastStatusText+'\n\n':'')+'CẢNH BÁO CẬP NHẬT TRẠNG THÁI\n'+detail+'\nThời điểm kiểm tra: '+new Date().toLocaleTimeString();
   return;
  }
  $('adminSection').classList.remove('hidden');$('geminiSection').classList.remove('hidden');$('geminiLogSection').classList.remove('hidden');$('helpSection').classList.remove('hidden');$('otaSection').classList.remove('hidden');
