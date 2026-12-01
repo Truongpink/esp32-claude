@@ -88,35 +88,7 @@ jobs:
           print(f"OTA ZIP: {archive.name} ({archive.stat().st_size} bytes)")
           PY
 
-      - name: Prepare complete USB recovery installer (NVS preserved)
-        id: usb_package
-        continue-on-error: true
-        shell: bash
-        env:
-          FIRMWARE_VERSION: ${{ steps.firmware_version.outputs.value }}
-          SOURCE_COMMIT: ${{ steps.firmware_version.outputs.source_commit }}
-        run: |
-          set -euo pipefail
-          python3 scripts/package_usb_installer.py \
-            --build-dir xiaozhi-src/build \
-            --partition-csv xiaozhi-src/partitions/v2/16m.csv \
-            --version "$FIRMWARE_VERSION" \
-            --source-commit "$SOURCE_COMMIT" \
-            --upstream-commit 4de00aed740595a8713b01f8332b9b2cf30685bc \
-            --output-dir xiaozhi-src/build/usb-installer
-          test -s "xiaozhi-src/build/ChatAI-TPIOS-USB-Installer-v${FIRMWARE_VERSION}.zip"
-
-      - name: Upload USB recovery installer artifact
-        if: steps.usb_package.outcome == 'success'
-        uses: actions/upload-artifact@v4
-        with:
-          name: chatai-tpios-usb-installer-${{ steps.firmware_version.outputs.value }}
-          path: xiaozhi-src/build/usb-installer/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 90
-
-      - name: Upload firmware BIN to GitHub Actions Artifacts (download ZIP contains BIN directly)
+      - name: Upload application-only OTA BIN to GitHub Actions Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: chatai-tpios-${{ steps.firmware_version.outputs.value }}
@@ -125,31 +97,20 @@ jobs:
           compression-level: 0
           retention-days: 30
 
-      - name: Publish OTA ZIP and optional USB recovery installer as GitHub Release assets
+      - name: Publish OTA ZIP as GitHub Release asset
         env:
           GH_TOKEN: ${{ github.token }}
           FIRMWARE_VERSION: ${{ steps.firmware_version.outputs.value }}
         run: |
           set -euo pipefail
           OTA_ARCHIVE="xiaozhi-src/build/chatai-tpios-${FIRMWARE_VERSION}.zip"
-          USB_ARCHIVE="xiaozhi-src/build/ChatAI-TPIOS-USB-Installer-v${FIRMWARE_VERSION}.zip"
           test -s "$OTA_ARCHIVE"
-          if [[ -s "$USB_ARCHIVE" ]]; then
-            gh release create "chatai-tpios-${FIRMWARE_VERSION}" "$OTA_ARCHIVE" "$USB_ARCHIVE" \
-              --target main \
-              --title "ChatAI TPIOS ${FIRMWARE_VERSION}" \
-              --notes "OTA asset: application-only ZIP containing one BIN. USB recovery asset: complete ESP32-S3 package with exact build offsets; NVS is deliberately excluded. Use only for matching ChatAI TPIOS 16 MB board. Never upload USB package through OTA."
-            USB_STATUS="USB recovery installer published: ChatAI-TPIOS-USB-Installer-v${FIRMWARE_VERSION}.zip"
-          else
-            echo "USB packaging did not pass its safety checks; publishing OTA release only."
-            gh release create "chatai-tpios-${FIRMWARE_VERSION}" "$OTA_ARCHIVE" \
-              --target main \
-              --title "ChatAI TPIOS ${FIRMWARE_VERSION}" \
-              --notes "OTA firmware for ChatAI TPIOS ESP32-S3. USB installer packaging did not pass validation and was omitted from this release."
-            USB_STATUS="USB installer omitted: packaging validation did not pass. OTA release is available."
-          fi
+          gh release create "chatai-tpios-${FIRMWARE_VERSION}" "$OTA_ARCHIVE" \
+            --target main \
+            --title "ChatAI TPIOS ${FIRMWARE_VERSION}" \
+            --notes "OTA firmware for ChatAI TPIOS ESP32-S3. The release ZIP contains exactly one application-only BIN for Web Admin OTA. No USB-flash image or recovery installer is generated."
           RELEASE_URL="$(gh release view "chatai-tpios-${FIRMWARE_VERSION}" --json url --jq .url)"
           echo "### ChatAI TPIOS ${FIRMWARE_VERSION}" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "OTA download: $RELEASE_URL" >> "$GITHUB_STEP_SUMMARY"
-          echo "$USB_STATUS" >> "$GITHUB_STEP_SUMMARY"
+          echo "Only the application-only OTA BIN and matching OTA ZIP are published." >> "$GITHUB_STEP_SUMMARY"
