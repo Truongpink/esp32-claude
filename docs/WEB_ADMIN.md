@@ -22,6 +22,6 @@ The server accepts same-origin requests using the device IP or a matching `.loca
 
 ## Diagnostics limitations
 
-The diagnostics values are read-only snapshots. `reset_reason` is the ESP-IDF numeric reset reason; it is not a crash backtrace. PSRAM fields report allocator availability and may be zero when PSRAM is unavailable. Battery percentage is intentionally not reported because the current two-wire power arrangement has no verified battery telemetry path. Microphone gain is not exposed as a working control until the selected I2S capture path applies it.
+The diagnostics values are read-only snapshots. `reset_reason` is the ESP-IDF numeric reset reason; it is not a crash backtrace. PSRAM fields report allocator availability and may be zero when PSRAM is unavailable. Battery percentage is intentionally not reported because the current two-wire power arrangement has no verified battery telemetry path. The microphone control adjusts digital PCM gain only; it cannot correct uncertain microphone wiring or analog front-end limitations.
 
 The audio controls use the existing I2S codec and add no hardware. Microphone sensitivity is a bounded level from 1–10, with level 5 mapped to unity gain; lower levels attenuate and higher levels amplify. PCM16 saturation is applied, so higher levels can amplify noise or clip loud input. Device behavior still requires validation on the physical board.
