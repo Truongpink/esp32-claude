@@ -32,12 +32,20 @@ The current implementation is a port into XiaoZhi's `AudioService` and the `78/e
 
 - The WebSocket wrapper itself reassembles fragmented data messages before invoking `OnData(data, size, binary)`.
 - The Gemini callback parses complete JSON objects for both text and binary messages. An unrecognized non-JSON binary message is ignored with a one-time diagnostic, matching the original client's tolerant behavior.
-- The Gemini callback enforces the original 8 KiB message bound before JSON parsing. The shared WebSocket wrapper still retains its generic 256 KiB assembly ceiling for other protocols.
+- The standalone reference used an 8 KiB complete-message bound and a separate 6,000-byte Base64 audio-chunk bound. The overlay initially used a 64 KiB message bound, was temporarily widened to the shared WebSocket ceiling, then was reduced to 8 KiB. Device diagnostics now show that the 8 KiB application guard is the exact rejection point after `setupComplete`. The overlay therefore restores the previously used bounded 64 KiB JSON-envelope limit while retaining the proven 6,000-byte per-audio-chunk cap. The shared WebSocket wrapper reassembles fragmented data messages and has a generic 256 KiB ceiling; the Gemini callback receives the complete message and its text/binary type, not individual frame FIN/offset metadata.
 - The setup gate waits for `setupComplete`; the timeout has been restored to the original 20-second window.
 - The original standalone WebSocket client also sent client Ping frames every 20 seconds. The current shared wrapper handles server Ping/Pong control frames and exposes an explicit `Ping()`, but does not schedule periodic client Ping frames. This is a possible long-idle session difference, not the cause established for the immediate setup failure; it is left for a separate, hardware-verified change.
 - The setup payload now matches the known-good baseline fields: AUDIO response modality, speech voice configuration and system instruction. Unused empty transcription-config objects were removed to avoid introducing unsupported or unnecessary setup fields.
 - The current implementation had regressed from the reference on authentication: it had moved the API key from the documented `?key=` query parameter to an `x-goog-api-key` WebSocket header. The original working reference used the query parameter.
 - The upstream WebSocket library logs the request path at debug level. The existing build patch in `scripts/patch_wifi_portal.py` redacts query strings, so restoring the documented query parameter does not expose the API key in that debug log.
+
+## Oversized incoming-message correction
+
+The Web Admin event `ws_message_oversized` is emitted by the Gemini callback when the complete, reassembled JSON message exceeds the application-level limit. The corresponding `protocol_failure` is the deliberate teardown after that guard; it is not evidence of a failed handshake, setup, or fragmented-frame parser.
+
+The correction sets the Gemini JSON envelope ceiling to 64 KiB (a previously used project value, still below the shared WebSocket transport's 256 KiB hard ceiling), while preserving the standalone baseline's 6,000-byte maximum Base64 audio chunk. Messages between 8 and 64 KiB are parsed normally. A one-time `ws_large_message` diagnostic records complete message size, text/binary type, and internal-heap/PSRAM free space before parsing and after message handling. A message above 64 KiB is rejected with its size, limit, message type, and free/largest heap-block metrics. No raw JSON, audio, or credentials are logged.
+
+The shared WebSocket callback does not expose each physical frame's FIN bit, offset, or individual frame length: those are consumed by the wrapper while it reassembles the complete message. This change deliberately leaves that shared transport and its fragmentation logic untouched. Runtime message size and memory behavior still require confirmation on the user's hardware; no build or OTA was run.
 
 ## Model catalog policy
 
