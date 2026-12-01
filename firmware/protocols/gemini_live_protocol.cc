@@ -5,6 +5,7 @@
 #include <esp_log.h>
 #include <esp_heap_caps.h>
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #define TAG "GeminiLive"
 namespace {
