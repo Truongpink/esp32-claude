@@ -35,6 +35,16 @@ def main() -> None:
     flasher = json.loads(manifest_path.read_text(encoding="utf-8"))
     settings = flasher.get("flash_settings") or {}
     flash_size = str(settings.get("flash_size", "")).upper()
+    if not flash_size:
+        write_args = flasher.get("write_flash_args") or []
+        for index, item in enumerate(write_args):
+            item = str(item).replace("_", "-")
+            if item == "--flash-size" and index + 1 < len(write_args):
+                flash_size = str(write_args[index + 1]).upper()
+                break
+            if item.startswith("--flash-size="):
+                flash_size = item.split("=", 1)[1].upper()
+                break
     if flash_size not in {"16MB", "16M"}:
         raise SystemExit(f"Expected 16 MB flash build, got {flash_size!r}")
 
