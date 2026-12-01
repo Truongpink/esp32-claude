@@ -88,7 +88,7 @@ def apply_pcm_playback_ring(upstream: Path) -> None:
 
     replace_once(
         source,
-        "bool AudioService::EnablePcmPlaybackMode(bool enable) {\n"
+        "void AudioService::EnablePcmPlaybackMode(bool enable) {\n"
         "    if (enable && pcm_playback_buffer_ == nullptr) {\n"
         "        pcm_playback_buffer_ = static_cast<int16_t*>(\n"
         "            heap_caps_malloc(kPcmPlaybackBufferBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));\n"
