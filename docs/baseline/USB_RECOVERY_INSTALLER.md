@@ -15,3 +15,7 @@ Distribution:
 - Manifest records source commit, pinned XiaoZhi commit, firmware version, target, flash/PSRAM, flash arguments, offsets, sizes and SHA-256.
 
 A successful workflow run and physical USB flash test are required before calling a package build-verified or hardware-verified. Never upload the USB package through Web Admin OTA. Use only on the matching ESP32-S3 16 MB ChatAI TPIOS board.
+
+## Rebuild USB for an existing OTA release without incrementing the firmware version
+
+If an OTA release exists but its USB packaging failed, use the separate manual workflow **Build ChatAI TPIOS USB recovery package**. Enter the existing firmware version and its recorded firmware source commit. It rebuilds the matching application and USB flash payload, uploads a dedicated Actions artifact, and attaches the USB ZIP to the existing GitHub Release. It does not reserve a new firmware version, modify the OTA ZIP, or run OTA. The workflow stops if the requested version does not match firmware-version.txt, the source commit is not an ancestor, firmware source files changed after that baseline, or the corresponding release tag is missing.

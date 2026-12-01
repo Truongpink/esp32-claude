@@ -1,0 +1,107 @@
+name: Build ChatAI TPIOS USB recovery package
+
+on:
+  workflow_dispatch:
+    inputs:
+      firmware_version:
+        description: Existing OTA firmware version to match (for example 16)
+        required: true
+        default: "16"
+        type: string
+      firmware_source_commit:
+        description: Firmware source commit used by the matching OTA build
+        required: true
+        default: "d7082706cdfe288249c978a6da5a23a5ee525d65"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  usb-recovery:
+    name: Rebuild matching firmware and package USB recovery
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout current packaging tools and firmware source
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Validate requested existing firmware release
+        shell: bash
+        env:
+          FIRMWARE_VERSION: ${{ inputs.firmware_version }}
+          FIRMWARE_SOURCE_COMMIT: ${{ inputs.firmware_source_commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$FIRMWARE_VERSION" =~ ^[0-9]+$ ]] || { echo "Firmware version must be numeric" >&2; exit 1; }
+          [[ "$FIRMWARE_SOURCE_COMMIT" =~ ^[0-9a-fA-F]{40}$ ]] || { echo "Source commit must be a full 40-character SHA" >&2; exit 1; }
+          CURRENT="$(tr -d '[:space:]' < firmware-version.txt)"
+          [[ "$CURRENT" == "$FIRMWARE_VERSION" ]] || {
+            echo "Requested version $FIRMWARE_VERSION does not match current firmware-version.txt ($CURRENT)." >&2
+            echo "This USB-only workflow will not reserve a new version or change the OTA release." >&2
+            exit 1
+          }
+          git cat-file -e "$FIRMWARE_SOURCE_COMMIT^{commit}"
+          git merge-base --is-ancestor "$FIRMWARE_SOURCE_COMMIT" HEAD || { echo "Source commit is not an ancestor of this checkout" >&2; exit 1; }
+          while IFS= read -r changed; do
+            case "$changed" in
+              README.md|firmware-version.txt|docs/baseline/USB_RECOVERY_INSTALLER.md|scripts/package_usb_installer.py|scripts/install_usb.py|scripts/USB_INSTALL_README.md|.github/workflows/build-firmware.yml|.github/workflows/build-usb-recovery.yml) ;;
+              *) echo "Firmware source changed after requested baseline: $changed" >&2; exit 1 ;;
+            esac
+          done < <(git diff --name-only "$FIRMWARE_SOURCE_COMMIT"..HEAD)
+          gh release view "chatai-tpios-${FIRMWARE_VERSION}" >/dev/null
+          echo "USB package will target existing release chatai-tpios-${FIRMWARE_VERSION}"
+
+      - name: Prepare pinned XiaoZhi source and ChatAI overlay
+        run: python3 scripts/prepare_upstream.py
+
+      - name: Rebuild the matching application with ESP-IDF 6.1
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v6.1
+          target: esp32s3
+          path: xiaozhi-src
+          command: idf.py -DCHATAI_FIRMWARE_VERSION=${{ inputs.firmware_version }} reconfigure && python3 ../scripts/patch_wifi_portal.py && idf.py -DCHATAI_FIRMWARE_VERSION=${{ inputs.firmware_version }} reconfigure && idf.py -DCHATAI_FIRMWARE_VERSION=${{ inputs.firmware_version }} build
+
+      - name: Restore build output ownership
+        run: sudo chown -R "$(id -u):$(id -g)" xiaozhi-src/build
+
+      - name: Build USB recovery installer for the existing OTA version
+        shell: bash
+        env:
+          FIRMWARE_VERSION: ${{ inputs.firmware_version }}
+          FIRMWARE_SOURCE_COMMIT: ${{ inputs.firmware_source_commit }}
+        run: |
+          set -euo pipefail
+          python3 scripts/package_usb_installer.py \
+            --build-dir xiaozhi-src/build \
+            --partition-csv xiaozhi-src/partitions/v2/16m.csv \
+            --version "$FIRMWARE_VERSION" \
+            --source-commit "$FIRMWARE_SOURCE_COMMIT" \
+            --upstream-commit 4de00aed740595a8713b01f8332b9b2cf30685bc \
+            --output-dir xiaozhi-src/build/usb-installer
+          test -s "xiaozhi-src/build/ChatAI-TPIOS-USB-Installer-v${FIRMWARE_VERSION}.zip"
+
+      - name: Upload USB recovery artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chatai-tpios-usb-installer-${{ inputs.firmware_version }}
+          path: xiaozhi-src/build/ChatAI-TPIOS-USB-Installer-v${{ inputs.firmware_version }}.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
+
+      - name: Attach USB recovery package to the existing OTA release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FIRMWARE_VERSION: ${{ inputs.firmware_version }}
+        run: |
+          set -euo pipefail
+          ARCHIVE="xiaozhi-src/build/ChatAI-TPIOS-USB-Installer-v${FIRMWARE_VERSION}.zip"
+          test -s "$ARCHIVE"
+          gh release upload "chatai-tpios-${FIRMWARE_VERSION}" "$ARCHIVE" --clobber
+          echo "USB recovery package attached to existing ChatAI TPIOS ${FIRMWARE_VERSION} release." >> "$GITHUB_STEP_SUMMARY"
+          echo "The OTA ZIP was not modified and no new firmware version was reserved." >> "$GITHUB_STEP_SUMMARY"
