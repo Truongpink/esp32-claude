@@ -204,8 +204,8 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         }
         if (!closing_ && channel_open_notified_.exchange(false) && on_audio_channel_closed_) on_audio_channel_closed_();
     });
-    // The Gemini Live WebSocket endpoint authenticates with the API key in the query string.
-    // Keep the key out of logs; do not log this URL.
+    // Authentication is supplied by the x-goog-api-key header above.
+    // Keep credentials out of the URL and all diagnostic logs.
     const std::string url = kUrl;
     WebAdminServer::SetGeminiRuntimeStatus("connecting", "connecting", "not_started", "inactive");
     if (auto connected = websocket_->Connect(url.c_str()); !connected) {
