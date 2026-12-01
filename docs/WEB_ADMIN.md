@@ -9,7 +9,7 @@ The AP-mode Wi-Fi provisioning server and station-mode Web Admin are separate HT
 
 ## Station-mode endpoints
 
-- `GET /api/status` reports IP, SSID, Gemini enabled state and whether an API key is configured. It never returns the key.
+- `GET /api/status` reports IP, SSID, Gemini enabled state and whether an API key is configured. It never returns the key. It also reports uptime, free/minimum heap, largest heap block, free/largest PSRAM block, reset-reason code, chip core/revision and speaker volume. These are live read-only diagnostics, not proof of microphone or BLE health.
 - `GET /api/config` returns model and system prompt, but not the API key.
 - `POST /api/config` stores Gemini settings in NVS. A blank API-key field preserves the previously saved key.
 - `POST /api/ota` accepts a raw application-only ESP-IDF BIN and streams it to the inactive OTA partition.
@@ -17,3 +17,7 @@ The AP-mode Wi-Fi provisioning server and station-mode Web Admin are separate HT
 The OTA UI accepts both `.bin` and `.zip`. ZIP extraction happens in the browser; only the extracted application BIN is sent to the ESP32. Do not upload the merged USB-FLASH BIN. See [OTA_WEB_UPLOAD.md](OTA_WEB_UPLOAD.md) for artifact naming, validation and partition details.
 
 The server accepts same-origin requests using the device IP or a matching `.local` hostname. There is intentionally no PIN or login. Origin checking reduces cross-origin browser abuse but is not authentication. The server uses plain HTTP, so use only a trusted private Wi-Fi network and never expose port 80 to the public Internet.
+
+## Diagnostics limitations
+
+The diagnostics values are read-only snapshots. `reset_reason` is the ESP-IDF numeric reset reason; it is not a crash backtrace. PSRAM fields report allocator availability and may be zero when PSRAM is unavailable. Battery percentage is intentionally not reported because the current two-wire power arrangement has no verified battery telemetry path. Microphone gain is not exposed as a working control until the selected I2S capture path applies it.
