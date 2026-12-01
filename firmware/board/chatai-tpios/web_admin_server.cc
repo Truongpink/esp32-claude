@@ -338,12 +338,14 @@ esp_err_t ConfigGetHandler(httpd_req_t* req) {
 }
 
 esp_err_t GeminiModelsGetHandler(httpd_req_t* req) {
-    bool empty = false;
+    bool should_refresh = false;
     {
         std::lock_guard<std::mutex> lock(gemini_model_mutex);
-        empty = gemini_models.empty();
+        const uint64_t now_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
+        should_refresh = gemini_model_updated_ms == 0 ||
+                         now_ms - gemini_model_updated_ms > 30ULL * 60ULL * 1000ULL;
     }
-    if (empty && !gemini_model_refreshing.load()) StartGeminiModelRefresh();
+    if (should_refresh && !gemini_model_refreshing.load()) StartGeminiModelRefresh();
 
     cJSON* root = cJSON_CreateObject();
     cJSON* models = cJSON_AddArrayToObject(root, "models");
