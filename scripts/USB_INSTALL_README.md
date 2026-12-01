@@ -1,11 +1,13 @@
 # ChatAI TPIOS USB Recovery Installer
 
+This is an NVS-preserving multi-segment recovery package, not a single raw merged BIN. Extract the package and run `install_usb.py`; do not flash any payload BIN individually.
+
 Generated from the same ESP-IDF build and firmware version as the matching OTA package. For the ChatAI TPIOS ESP32-S3 N16R8 board (16 MB Flash / 8 MB PSRAM) and reviewed XiaoZhi v2 16 MB partition layout only.
 
 ## Data preservation
 
 - NVS at 0x9000 (0x4000 bytes) is deliberately excluded and never written. Wi-Fi credentials, Gemini API key and NVS-backed settings should remain stored.
-- Bootloader, partition table, initial OTA metadata, application and any generated assets image are written at ESP-IDF-generated offsets.
+- Bootloader, partition table, initial OTA metadata, PHY init, application and generated assets image are written at ESP-IDF-generated offsets. Packaging fails if any of these required segments is missing.
 - OTA metadata is reinitialized so the recovered application in ota_0 is selected. The ota_1 application image is not overwritten.
 - No erase_flash command is used. This is not an OTA image. Never upload this ZIP to Web Admin OTA.
 - Do not use on another board or a different partition layout.
