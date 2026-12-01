@@ -426,7 +426,7 @@ def patch_audio_input_gain() -> None:
     replace_once(
         audio_header,
         "    float input_gain_ = 0.0;\n",
-        "    float input_gain_ = 1.0;\n",
+        "    float input_gain_ = 5.0;\n",
     )
     replace_once(
         audio_codec,
@@ -439,9 +439,9 @@ def patch_audio_input_gain() -> None:
         '        ESP_LOGW(TAG, "Output volume value (%d) is too small, setting to default (10)", output_volume_);\n'
         '        output_volume_ = 10;\n'
         '    }\n'
-        '    input_gain_ = static_cast<float>(settings.GetInt("input_gain", 1));\n'
+        '    input_gain_ = static_cast<float>(settings.GetInt("input_gain", 5));\n'
         '    if (input_gain_ < 1.0f) input_gain_ = 1.0f;\n'
-        '    if (input_gain_ > 8.0f) input_gain_ = 8.0f;\n\n'
+        '    if (input_gain_ > 10.0f) input_gain_ = 10.0f;\n\n'
         '    ESP_LOGI(TAG, "Audio codec started");\n',
     )
     replace_once(
@@ -452,7 +452,7 @@ def patch_audio_input_gain() -> None:
         '}',
         'void AudioCodec::SetInputGain(float gain) {\n'
         '    if (gain < 1.0f) gain = 1.0f;\n'
-        '    if (gain > 8.0f) gain = 8.0f;\n'
+        '    if (gain > 10.0f) gain = 10.0f;\n'
         '    input_gain_ = static_cast<float>(static_cast<int>(gain + 0.5f));\n'
         '    Settings settings("audio", true);\n'
         '    settings.SetInt("input_gain", static_cast<int>(input_gain_));\n'
@@ -461,9 +461,14 @@ def patch_audio_input_gain() -> None:
     )
     replace_once(
         no_audio_codec,
+        "    if (input_gain_ > 0) {\n        int gain_factor = (int)input_gain_;\n        for (int i = 0; i < samples; i++) {\n            int32_t amplified = dest[i] * gain_factor;\n            dest[i] = (amplified > INT16_MAX) ? INT16_MAX : (amplified < -INT16_MAX) ? -INT16_MAX : (int16_t)amplified;\n        }\n    }\n",
+        "    const float gain_factor = input_gain_ / 5.0f;\n    if (gain_factor != 1.0f) {\n        for (int i = 0; i < samples; i++) {\n            const int32_t amplified = static_cast<int32_t>(static_cast<float>(dest[i]) * gain_factor);\n            dest[i] = (amplified > INT16_MAX) ? INT16_MAX :\n                      (amplified < -INT16_MAX) ? -INT16_MAX : static_cast<int16_t>(amplified);\n        }\n    }\n",
+    )
+    replace_once(
+        no_audio_codec,
         '        dest[i] = (value > INT16_MAX) ? INT16_MAX : (value < -INT16_MAX) ? -INT16_MAX : (int16_t)value;\n',
         '        dest[i] = (value > INT16_MAX) ? INT16_MAX : (value < -INT16_MAX) ? -INT16_MAX : (int16_t)value;\n'
-        '        const int32_t amplified = static_cast<int32_t>(static_cast<float>(dest[i]) * input_gain_);\n'
+        '        const int32_t amplified = static_cast<int32_t>(static_cast<float>(dest[i]) * (input_gain_ / 5.0f));\n'
         '        dest[i] = (amplified > INT16_MAX) ? INT16_MAX :\n'
         '                   (amplified < -INT16_MAX) ? -INT16_MAX : static_cast<int16_t>(amplified);\n',
     )
