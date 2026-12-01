@@ -63,6 +63,24 @@ replace_once(
     "config.show_ota_config = false;",
 )
 
+# Keep station mode alive when saved credentials are temporarily unavailable.
+# WifiStation already retries and scans saved networks with exponential backoff.
+# A boot-time timeout must not stop that retry loop or replace it with config AP.
+replace_once(
+    wifi_board,
+    'void WifiBoard::OnWifiConnectTimeout(void* arg) {\n'
+    '    auto* board = static_cast<WifiBoard*>(arg);\n'
+    '    ESP_LOGW(TAG, "WiFi connection timeout, entering config mode");\n'
+    '\n'
+    '    WifiManager::GetInstance().StopStation();\n'
+    '    board->StartWifiConfigMode();\n'
+    '}',
+    'void WifiBoard::OnWifiConnectTimeout(void* arg) {\n'
+    '    (void)arg;\n'
+    '    ESP_LOGW(TAG, "Initial WiFi connection is taking longer than %d seconds; keeping station active for automatic retries", CONNECT_TIMEOUT_SEC);\n'
+    '}',
+)
+
 kconfig = UPSTREAM / "main" / "Kconfig.projbuild"
 replace_once(
     kconfig,
