@@ -23,4 +23,5 @@ public:
                                        const std::string& session,
                                        const std::string& last_error = "");
     static GeminiRuntimeStatus GetGeminiRuntimeStatus();
+    static void AddGeminiDiagnosticLog(const std::string& event, const std::string& detail = "");
 };
