@@ -435,7 +435,7 @@ def patch_audio_input_gain() -> None:
         '        output_volume_ = 10;\n'
         '    }\n\n'
         '    ESP_LOGI(TAG, "Audio codec started");\n',
-        '    if (output_volume_ <= 0) {\n'
+        '    if (output_volume_ < 0) {\n'
         '        ESP_LOGW(TAG, "Output volume value (%d) is too small, setting to default (10)", output_volume_);\n'
         '        output_volume_ = 10;\n'
         '    }\n'
