@@ -487,6 +487,9 @@ void GeminiLiveProtocol::EmitTtsStop() {
         audio_service_.EnablePcmBridge(false);
         WebAdminServer::SetGeminiRuntimeStatus("ready", "connected", "complete", "active");
     }
+    output_samples_received_ = output_samples_queued_ = 0;
+    output_queue_rejects_ = 0;
+    output_queue_warning_logged_ = audio_chunk_reject_logged_ = false;
 }
 void GeminiLiveProtocol::Fail(const std::string& message) {
     if (error_occurred_) return;
