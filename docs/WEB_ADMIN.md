@@ -13,7 +13,7 @@ The AP-mode Wi-Fi provisioning server and station-mode Web Admin are separate HT
 - `GET /api/config` returns model and system prompt, but not the API key.
 - `POST /api/config` stores Gemini settings in NVS. A blank API-key field preserves the previously saved key.
 - `POST /api/config` also accepts `clear_api_key: true` to explicitly erase the saved key; the browser asks for confirmation. The key is never returned.
-- `POST /api/audio` validates and stores speaker volume (0–100) and microphone gain (1–8) in the audio codec's NVS namespace.
+- `POST /api/audio` validates and stores speaker volume (0–100) and microphone sensitivity level (1–10, default 5) in the audio codec's NVS namespace.
 - `POST /api/ota` accepts a raw application-only ESP-IDF BIN and streams it to the inactive OTA partition.
 
 The OTA UI accepts both `.bin` and `.zip`. ZIP extraction happens in the browser; only the extracted application BIN is sent to the ESP32. Do not upload the merged USB-FLASH BIN. See [OTA_WEB_UPLOAD.md](OTA_WEB_UPLOAD.md) for artifact naming, validation and partition details.
@@ -24,4 +24,4 @@ The server accepts same-origin requests using the device IP or a matching `.loca
 
 The diagnostics values are read-only snapshots. `reset_reason` is the ESP-IDF numeric reset reason; it is not a crash backtrace. PSRAM fields report allocator availability and may be zero when PSRAM is unavailable. Battery percentage is intentionally not reported because the current two-wire power arrangement has no verified battery telemetry path. Microphone gain is not exposed as a working control until the selected I2S capture path applies it.
 
-The audio controls use the existing I2S codec and add no hardware. Microphone gain is a bounded digital multiplier with PCM16 saturation; it can amplify noise as well as speech. The default is unity gain (1). Device behavior still requires validation on the physical board.
+The audio controls use the existing I2S codec and add no hardware. Microphone sensitivity is a bounded level from 1–10, with level 5 mapped to unity gain; lower levels attenuate and higher levels amplify. PCM16 saturation is applied, so higher levels can amplify noise or clip loud input. Device behavior still requires validation on the physical board.
