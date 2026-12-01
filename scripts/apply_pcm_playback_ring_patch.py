@@ -31,7 +31,7 @@ def apply_pcm_playback_ring(upstream: Path) -> None:
         header,
         "    bool PushPcmPlayback(std::vector<int16_t>&& pcm);\n"
         "    void ClearPcmPlayback();\n",
-        "    bool PushPcmPlayback(const int16_t* pcm, size_t samples);\n"
+        "    bool PushPcmPlayback(const uint8_t* pcm_bytes, size_t bytes);\n"
         "    void CompletePcmPlaybackTurn();\n"
         "    void ClearPcmPlayback();\n",
     )
@@ -141,11 +141,12 @@ def apply_pcm_playback_ring(upstream: Path) -> None:
         "    audio_queue_cv_.notify_all();\n"
         "    return true;\n"
         "}\n",
-        "bool AudioService::PushPcmPlayback(const int16_t* pcm, size_t samples) {\n"
-        "    if (pcm == nullptr || samples == 0 || service_stopped_.load() ||\n"
+        "bool AudioService::PushPcmPlayback(const uint8_t* pcm_bytes, size_t bytes) {\n"
+        "    if (pcm_bytes == nullptr || bytes == 0 || bytes % sizeof(int16_t) != 0 || service_stopped_.load() ||\n"
         "        pcm_playback_buffer_ == nullptr || !pcm_playback_mode_.load()) {\n"
         "        return false;\n"
         "    }\n"
+        "    const size_t samples = bytes / sizeof(int16_t);\n"
         "    const int64_t started_us = esp_timer_get_time();\n"
         "    std::lock_guard<std::mutex> lock(audio_queue_mutex_);\n"
         "    if (service_stopped_.load() || !pcm_playback_mode_.load()) {\n"
@@ -168,9 +169,9 @@ def apply_pcm_playback_ring(upstream: Path) -> None:
         "        pcm_playback_started_us_ = started_us;\n"
         "    }\n"
         "    const size_t first = std::min(samples, pcm_playback_capacity_samples_ - pcm_playback_write_);\n"
-        "    std::memcpy(pcm_playback_buffer_ + pcm_playback_write_, pcm, first * sizeof(int16_t));\n"
+        "    std::memcpy(pcm_playback_buffer_ + pcm_playback_write_, pcm_bytes, first * sizeof(int16_t));\n"
         "    if (samples > first) {\n"
-        "        std::memcpy(pcm_playback_buffer_, pcm + first, (samples - first) * sizeof(int16_t));\n"
+        "        std::memcpy(pcm_playback_buffer_, pcm_bytes + first * sizeof(int16_t), (samples - first) * sizeof(int16_t));\n"
         "    }\n"
         "    pcm_playback_write_ = (pcm_playback_write_ + samples) % pcm_playback_capacity_samples_;\n"
         "    pcm_playback_size_samples_ += samples;\n"
