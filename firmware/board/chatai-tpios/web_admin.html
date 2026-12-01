@@ -270,6 +270,19 @@ const transportLabels={
 };
 const setupLabels={not_started:'Chưa gửi',waiting:'Đang chờ xác nhận',complete:'Hoàn tất',failed:'Thất bại',timeout:'Hết thời gian chờ',disconnected:'Đã ngắt',not_active:'Không hoạt động'};
 const sessionLabels={inactive:'Không hoạt động',active:'Đang mở',listening:'Đang nghe',speaking:'Đang phát âm thanh'};
+function formatBytes(value){
+ const n=Number(value||0);
+ if(!Number.isFinite(n)||n<0)return '—';
+ if(n<1024)return n+' B';
+ if(n<1048576)return (n/1024).toFixed(1)+' KB';
+ return (n/1048576).toFixed(2)+' MB';
+}
+function formatUptime(value){
+ const seconds=Math.max(0,Math.floor(Number(value||0)/1000));
+ const days=Math.floor(seconds/86400),hours=Math.floor(seconds%86400/3600);
+ const minutes=Math.floor(seconds%3600/60),secs=seconds%60;
+ return (days?days+' ngày ':'')+hours+' giờ '+minutes+' phút '+secs+' giây';
+}
 async function loadGeminiLogs(){
  if(otaInProgress||otaRestartPending||geminiLogsRequestInFlight)return;
  const target=$('geminiLogs');if(!target)return;
@@ -405,6 +418,15 @@ async function loadAdmin(loadConfig=false){
   '\nWi-Fi: '+(status.network_connected?'Đã kết nối':'Chưa kết nối')+
   '\nSSID: '+(status.ssid||'—')+
   '\nIP: '+(status.ip||'—')+
+  '\nUptime: '+formatUptime(status.uptime_ms)+
+  '\nHeap còn trống: '+formatBytes(status.heap_free_bytes)+
+  '\nHeap thấp nhất từ lúc boot: '+formatBytes(status.heap_min_free_bytes)+
+  '\nHeap block lớn nhất: '+formatBytes(status.heap_largest_block_bytes)+
+  '\nPSRAM còn trống: '+formatBytes(status.psram_free_bytes)+
+  '\nPSRAM block lớn nhất: '+formatBytes(status.psram_largest_block_bytes)+
+  '\nReset reason (mã): '+(status.reset_reason??'—')+
+  '\nESP32-S3: '+(status.chip_cores??'—')+' core · revision '+(status.chip_revision??'—')+
+  '\nÂm lượng loa: '+(status.speaker_volume??'—')+'%'+
   '\nGemini bật: '+(status.enabled?'Có':'Không')+
   '\nAPI Key: '+(status.key_configured?'Đã lưu (chưa xác thực)':'Chưa cấu hình')+
   '\nGemini: '+(geminiLabels[status.gemini_phase]||'Chưa có dữ liệu')+
