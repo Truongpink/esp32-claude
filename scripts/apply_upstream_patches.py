@@ -425,47 +425,47 @@ def patch_audio_input_gain() -> None:
 
     replace_once(
         audio_header,
-        "    float input_gain_ = 0.0;\\n",
-        "    float input_gain_ = 1.0;\\n",
+        "    float input_gain_ = 0.0;\n",
+        "    float input_gain_ = 1.0;\n",
     )
     replace_once(
         audio_codec,
-        '    if (output_volume_ <= 0) {\\n'
-        '        ESP_LOGW(TAG, "Output volume value (%d) is too small, setting to default (10)", output_volume_);\\n'
-        '        output_volume_ = 10;\\n'
-        '    }\\n\\n'
-        '    ESP_LOGI(TAG, "Audio codec started");\\n',
-        '    if (output_volume_ <= 0) {\\n'
-        '        ESP_LOGW(TAG, "Output volume value (%d) is too small, setting to default (10)", output_volume_);\\n'
-        '        output_volume_ = 10;\\n'
-        '    }\\n'
-        '    input_gain_ = static_cast<float>(settings.GetInt("input_gain", 1));\\n'
-        '    if (input_gain_ < 1.0f) input_gain_ = 1.0f;\\n'
-        '    if (input_gain_ > 8.0f) input_gain_ = 8.0f;\\n\\n'
-        '    ESP_LOGI(TAG, "Audio codec started");\\n',
+        '    if (output_volume_ <= 0) {\n'
+        '        ESP_LOGW(TAG, "Output volume value (%d) is too small, setting to default (10)", output_volume_);\n'
+        '        output_volume_ = 10;\n'
+        '    }\n\n'
+        '    ESP_LOGI(TAG, "Audio codec started");\n',
+        '    if (output_volume_ <= 0) {\n'
+        '        ESP_LOGW(TAG, "Output volume value (%d) is too small, setting to default (10)", output_volume_);\n'
+        '        output_volume_ = 10;\n'
+        '    }\n'
+        '    input_gain_ = static_cast<float>(settings.GetInt("input_gain", 1));\n'
+        '    if (input_gain_ < 1.0f) input_gain_ = 1.0f;\n'
+        '    if (input_gain_ > 8.0f) input_gain_ = 8.0f;\n\n'
+        '    ESP_LOGI(TAG, "Audio codec started");\n',
     )
     replace_once(
         audio_codec,
-        'void AudioCodec::SetInputGain(float gain) {\\n'
-        '    input_gain_ = gain;\\n'
-        '    ESP_LOGI(TAG, "Set input gain to %.1f", input_gain_);\\n'
+        'void AudioCodec::SetInputGain(float gain) {\n'
+        '    input_gain_ = gain;\n'
+        '    ESP_LOGI(TAG, "Set input gain to %.1f", input_gain_);\n'
         '}',
-        'void AudioCodec::SetInputGain(float gain) {\\n'
-        '    if (gain < 1.0f) gain = 1.0f;\\n'
-        '    if (gain > 8.0f) gain = 8.0f;\\n'
-        '    input_gain_ = static_cast<float>(static_cast<int>(gain + 0.5f));\\n'
-        '    Settings settings("audio", true);\\n'
-        '    settings.SetInt("input_gain", static_cast<int>(input_gain_));\\n'
-        '    ESP_LOGI(TAG, "Set input gain to %.1f", input_gain_);\\n'
+        'void AudioCodec::SetInputGain(float gain) {\n'
+        '    if (gain < 1.0f) gain = 1.0f;\n'
+        '    if (gain > 8.0f) gain = 8.0f;\n'
+        '    input_gain_ = static_cast<float>(static_cast<int>(gain + 0.5f));\n'
+        '    Settings settings("audio", true);\n'
+        '    settings.SetInt("input_gain", static_cast<int>(input_gain_));\n'
+        '    ESP_LOGI(TAG, "Set input gain to %.1f", input_gain_);\n'
         '}',
     )
     replace_once(
         no_audio_codec,
-        '        dest[i] = (value > INT16_MAX) ? INT16_MAX : (value < -INT16_MAX) ? -INT16_MAX : (int16_t)value;\\n',
-        '        dest[i] = (value > INT16_MAX) ? INT16_MAX : (value < -INT16_MAX) ? -INT16_MAX : (int16_t)value;\\n'
-        '        const int32_t amplified = static_cast<int32_t>(static_cast<float>(dest[i]) * input_gain_);\\n'
-        '        dest[i] = (amplified > INT16_MAX) ? INT16_MAX :\\n'
-        '                   (amplified < -INT16_MAX) ? -INT16_MAX : static_cast<int16_t>(amplified);\\n',
+        '        dest[i] = (value > INT16_MAX) ? INT16_MAX : (value < -INT16_MAX) ? -INT16_MAX : (int16_t)value;\n',
+        '        dest[i] = (value > INT16_MAX) ? INT16_MAX : (value < -INT16_MAX) ? -INT16_MAX : (int16_t)value;\n'
+        '        const int32_t amplified = static_cast<int32_t>(static_cast<float>(dest[i]) * input_gain_);\n'
+        '        dest[i] = (amplified > INT16_MAX) ? INT16_MAX :\n'
+        '                   (amplified < -INT16_MAX) ? -INT16_MAX : static_cast<int16_t>(amplified);\n',
     )
 
 
