@@ -54,6 +54,7 @@ std::mutex gemini_model_mutex;
 std::vector<GeminiModelOption> gemini_models;
 std::string gemini_model_error;
 std::atomic<bool> gemini_model_refreshing{false};
+std::atomic<uint32_t> gemini_model_generation{0};
 uint64_t gemini_model_updated_ms = 0;
 
 bool IsOtaBusy() {
@@ -94,6 +95,7 @@ esp_err_t GeminiModelHttpEventHandler(esp_http_client_event_t* event) {
 }
 
 void GeminiModelRefreshTask(void*) {
+    const uint32_t generation = gemini_model_generation.load();
     std::string error;
     std::vector<GeminiModelOption> discovered;
     Settings settings("gemini", false);
@@ -195,9 +197,16 @@ void GeminiModelRefreshTask(void*) {
     });
     {
         std::lock_guard<std::mutex> lock(gemini_model_mutex);
-        if (!discovered.empty()) gemini_models = std::move(discovered);
-        gemini_model_error = error;
-        gemini_model_updated_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
+        if (generation == gemini_model_generation.load()) {
+            if (!discovered.empty()) gemini_models = std::move(discovered);
+            gemini_model_error = error;
+            gemini_model_updated_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
+        } else {
+            // A new API key was saved while this request was in flight.
+            // Leave the cache invalid so the next GET starts a fresh lookup.
+            gemini_model_error = "API key changed during model lookup; refreshing with the new key.";
+            gemini_model_updated_ms = 0;
+        }
     }
     gemini_model_refreshing.store(false);
     vTaskDelete(nullptr);
@@ -621,6 +630,7 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
     // fetched with the previous credential.
     if (!submitted_key.empty()) {
         std::lock_guard<std::mutex> lock(gemini_model_mutex);
+        gemini_model_generation.fetch_add(1);
         gemini_models.clear();
         gemini_model_error.clear();
         gemini_model_updated_ms = 0;
