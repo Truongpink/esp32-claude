@@ -121,7 +121,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         return false;
     }
     auto socket = network->CreateWebSocket(1);
-    if (!socket) { Fail("Failed to create Gemini Live WebSocket"); return false; }
+    if (!socket) { WebAdminServer::AddGeminiDiagnosticLog("websocket_create_failed", "Không tạo được WebSocket."); Fail("Failed to create Gemini Live WebSocket"); return false; }
     websocket_ = std::shared_ptr<WebSocket>(std::move(socket));
     websocket_->OnData([this](const char* data, size_t size, bool binary) {
         if (binary) {
