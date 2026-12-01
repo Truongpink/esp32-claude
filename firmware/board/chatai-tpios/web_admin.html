@@ -50,6 +50,7 @@ header small{display:block}
 <div id="otaFileInfo" class="muted"></div>
 <button id="otaUpload" type="button">Nạp firmware</button>
 <progress id="otaProgress" max="100" value="0"></progress>
+<small class="muted">Phần trăm hiển thị là dữ liệu đã truyền từ trình duyệt, không phải xác nhận tiến độ ghi flash. Web Admin sẽ tạm dừng kiểm tra trạng thái trong lúc OTA để tránh nghẽn HTTP server.</small>
 <div id="otaResult" role="status" aria-live="polite"></div>
 </section>
 
@@ -82,6 +83,7 @@ header small{display:block}
 
 <script>
 const $=id=>document.getElementById(id);
+let otaInProgress=false,otaRestartPending=false,statusController=null,statusRequestInFlight=false,geminiLogsRequestInFlight=false,lastStatusText='';
 async function scanWifi(){
  const r=await fetch('/scan',{cache:'no-store'});
  if(!r.ok)throw Error('Wi-Fi scan unavailable');
@@ -174,6 +176,7 @@ $('otaFile').addEventListener('change',()=>{
  $('otaFileInfo').textContent=file?file.name+' · '+(file.size/1024/1024).toFixed(2)+' MB':'';
 });
 $('otaUpload').addEventListener('click',async()=>{
+ if(otaInProgress||otaRestartPending)return;
  const file=$('otaFile').files[0];if(!file){$('otaResult').textContent='Vui lòng chọn file BIN hoặc ZIP.';return;}
  const button=$('otaUpload');button.disabled=true;$('otaResult').textContent='Đang kiểm tra firmware...';
  try{
@@ -185,15 +188,17 @@ $('otaUpload').addEventListener('click',async()=>{
   $('otaResult').textContent='Đang truyền firmware đến ESP32...';
   await new Promise((resolve,reject)=>{
    const xhr=new XMLHttpRequest();xhr.open('POST','/api/ota');xhr.setRequestHeader('Content-Type','application/octet-stream');const uploadName=image.name.replace(/[^a-zA-Z0-9._-]/g,'_').replace(/\.bin$/i,'.bin');xhr.setRequestHeader('X-Firmware-Filename',uploadName);xhr.timeout=300000;
-   xhr.upload.onprogress=e=>{if(e.lengthComputable){const pct=Math.round(e.loaded/e.total*100);$('otaProgress').value=pct;$('otaResult').textContent='Đang ghi firmware: '+pct+'%';}};
-   xhr.onload=()=>{let data={};try{data=JSON.parse(xhr.responseText||'{}');}catch(_){}if(xhr.status>=200&&xhr.status<300){$('otaResult').textContent=data.message||'Đã gửi firmware. Thiết bị đang khởi động lại.';resolve();}else reject(Error(data.error||'OTA thất bại (HTTP '+xhr.status+').'));};
+   xhr.upload.onprogress=e=>{if(e.lengthComputable){const pct=Math.round(e.loaded/e.total*100);$('otaProgress').value=pct;$('otaResult').textContent='Đang tải BIN lên ESP32: '+pct+'%';}};
+   xhr.onload=()=>{let data={};try{data=JSON.parse(xhr.responseText||'{}');}catch(_){}if(xhr.status>=200&&xhr.status<300){$('otaProgress').value=100;otaRestartPending=true;$('otaResult').textContent=(data.message||'Firmware đã được máy chủ xác thực và chọn phân vùng khởi động.')+' Web Admin sẽ kiểm tra lại sau khi thiết bị khởi động.';setTimeout(()=>{otaRestartPending=false;loadAdmin(false);loadGeminiLogs();},12000);resolve();}else reject(Error(data.error||'OTA thất bại (HTTP '+xhr.status+').'));};
    xhr.onerror=()=>reject(Error('Mất kết nối trong khi tải firmware.'));
    xhr.ontimeout=()=>reject(Error('Quá thời gian chờ OTA.'));
    xhr.onabort=()=>reject(Error('Đã hủy OTA.'));
+   otaInProgress=true;
+   if(statusController)statusController.abort();
    xhr.send(image.blob);
   });
  }catch(e){$('otaResult').textContent=e.message;}
- finally{button.disabled=false;}
+ finally{otaInProgress=false;button.disabled=false;}
 });
 const geminiLabels={
  not_started:'Chưa thử kết nối',configured:'Đã lưu cấu hình, chờ kết nối',starting:'Đang khởi tạo',disabled:'Gemini đang tắt',
@@ -214,7 +219,9 @@ const transportLabels={
 const setupLabels={not_started:'Chưa gửi',waiting:'Đang chờ xác nhận',complete:'Hoàn tất',failed:'Thất bại',timeout:'Hết thời gian chờ',disconnected:'Đã ngắt',not_active:'Không hoạt động'};
 const sessionLabels={inactive:'Không hoạt động',active:'Đang mở',listening:'Đang nghe',speaking:'Đang phát âm thanh'};
 async function loadGeminiLogs(){
+ if(otaInProgress||otaRestartPending||geminiLogsRequestInFlight)return;
  const target=$('geminiLogs');if(!target)return;
+ geminiLogsRequestInFlight=true;
  try{
   const r=await fetch('/api/gemini/logs',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
   const data=await r.json(),entries=data.entries||[];target.replaceChildren();
@@ -226,21 +233,33 @@ async function loadGeminiLogs(){
    row.append(heading,detail);target.appendChild(row);
   }
  }catch(e){target.textContent='Không tải được nhật ký: '+e.message;}
+ finally{geminiLogsRequestInFlight=false;}
 }
 $('refreshGeminiLogs').addEventListener('click',loadGeminiLogs);
 $('clearGeminiLogs').addEventListener('click',async()=>{try{const r=await fetch('/api/gemini/logs/clear',{method:'POST'});if(!r.ok)throw Error('HTTP '+r.status);await loadGeminiLogs();}catch(e){$('geminiLogs').textContent='Không xóa được nhật ký: '+e.message;}});
 async function loadAdmin(loadConfig=false){
+ if(otaInProgress||otaRestartPending||statusRequestInFlight)return;
+ statusRequestInFlight=true;
  let status;
  try{
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),3000);
+  statusController=controller;
   let s;
-  try{s=await fetch('/api/status',{cache:'no-store',signal:controller.signal});}
-  finally{clearTimeout(timeout);}
-  if(!s.ok)throw Error('HTTP '+s.status);
-  status=await s.json();
+  try{
+   s=await fetch('/api/status',{cache:'no-store',signal:controller.signal});
+   if(!s.ok)throw Error('HTTP '+s.status);
+   status=await s.json();
+  }finally{
+   clearTimeout(timeout);
+   if(statusController===controller)statusController=null;
+   statusRequestInFlight=false;
+  }
  }catch(e){
+  statusRequestInFlight=false;
+  if(otaInProgress||otaRestartPending)return;
   $('adminSection').classList.remove('hidden');
-  $('status').textContent='MẤT LIÊN LẠC VỚI ESP32. Dữ liệu trạng thái trước đó không còn được xem là hiện tại.\nChi tiết: '+e.message+'\nThời điểm kiểm tra: '+new Date().toLocaleTimeString();
+  const detail=e.name==='AbortError'?'Yêu cầu kiểm tra trạng thái quá 3 giây và đã bị hủy; điều này chưa chứng minh ESP32 mất kết nối.':'Không nhận được phản hồi trạng thái mới: '+e.message;
+  $('status').textContent=(lastStatusText?lastStatusText+'\\n\\n':'')+'CẢNH BÁO CẬP NHẬT TRẠNG THÁI\\n'+detail+'\\nThời điểm kiểm tra: '+new Date().toLocaleTimeString();
   return;
  }
  $('adminSection').classList.remove('hidden');$('geminiSection').classList.remove('hidden');$('geminiLogSection').classList.remove('hidden');$('helpSection').classList.remove('hidden');$('otaSection').classList.remove('hidden');
@@ -271,7 +290,8 @@ async function loadAdmin(loadConfig=false){
   '\nLỗi gần nhất: '+(status.gemini_last_error||'Không có')+
   '\nLần đổi trạng thái Gemini: '+eventAge+
   '\nWeb Admin cập nhật: '+new Date().toLocaleTimeString();
- if(loadConfig){
+ lastStatusText=$('status').textContent;
+ if(loadConfig&&!otaInProgress&&!otaRestartPending){
   try{
    const r=await fetch('/api/config',{cache:'no-store'});
    if(!r.ok)throw Error('HTTP '+r.status);
