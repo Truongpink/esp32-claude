@@ -2,6 +2,8 @@
 
 #include "settings.h"
 #include <esp_http_server.h>
+#include <esp_http_client.h>
+#include <esp_crt_bundle.h>
 #include <mdns.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
@@ -12,8 +14,10 @@
 #include <wifi_manager.h>
 #include <cJSON.h>
 #include <algorithm>
+#include <atomic>
 #include <mutex>
 #include <string>
+#include <vector>
 #include <cstring>
 #include <deque>
 #include <freertos/FreeRTOS.h>
@@ -39,8 +43,179 @@ std::mutex gemini_log_mutex;
 std::deque<GeminiDiagnosticEntry> gemini_diagnostic_log;
 constexpr size_t kMaxGeminiLogEntries = 32;
 constexpr size_t kMaxGeminiLogDetail = 180;
+constexpr size_t kMaxGeminiModelResponse = 96 * 1024;
 
+struct GeminiModelOption {
+    std::string id;
+    std::string display_name;
+};
+std::mutex gemini_model_mutex;
+std::vector<GeminiModelOption> gemini_models;
+std::string gemini_model_error;
+std::atomic<bool> gemini_model_refreshing{false};
+uint64_t gemini_model_updated_ms = 0;
 
+bool IsOtaBusy() {
+    std::unique_lock<std::mutex> lock(ota_mutex, std::try_to_lock);
+    return !lock.owns_lock();
+}
+
+bool IsFreeLiveModel(const std::string& id) {
+    // Free-tier Live models verified against Google's published pricing page.
+    // The API key's Models.list response is intersected with this list at runtime.
+    return id == "gemini-3.8-live" ||
+           id == "gemini-3.8-live-extended-thinking" ||
+           id == "gemini-3.1-flash-live-preview";
+}
+
+struct GeminiModelFetchContext {
+    std::string body;
+    bool oversized = false;
+    bool ota_aborted = false;
+};
+
+esp_err_t GeminiModelHttpEventHandler(esp_http_client_event_t* event) {
+    if (event == nullptr) return ESP_FAIL;
+    auto* context = static_cast<GeminiModelFetchContext*>(event->user_data);
+    if (IsOtaBusy()) {
+        if (context) context->ota_aborted = true;
+        return ESP_FAIL;
+    }
+    if (event->event_id == HTTP_EVENT_ON_DATA && context && event->data && event->data_len > 0) {
+        const size_t length = static_cast<size_t>(event->data_len);
+        if (context->body.size() + length > kMaxGeminiModelResponse) {
+            context->oversized = true;
+            return ESP_FAIL;
+        }
+        context->body.append(static_cast<const char*>(event->data), length);
+    }
+    return ESP_OK;
+}
+
+void GeminiModelRefreshTask(void*) {
+    std::string error;
+    std::vector<GeminiModelOption> discovered;
+    Settings settings("gemini", false);
+    std::string api_key = settings.GetString("api_key");
+
+    if (api_key.empty()) {
+        error = "Hãy lưu Gemini API key trước khi tải danh sách model.";
+    } else if (IsOtaBusy()) {
+        error = "Tạm dừng tải model vì thiết bị đang thực hiện OTA.";
+    } else {
+        GeminiModelFetchContext context;
+        esp_http_client_config_t config{};
+        config.url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000";
+        config.event_handler = GeminiModelHttpEventHandler;
+        config.user_data = &context;
+        config.timeout_ms = 7000;
+        config.buffer_size = 2048;
+        config.crt_bundle_attach = esp_crt_bundle_attach;
+
+        esp_http_client_handle_t client = esp_http_client_init(&config);
+        if (client == nullptr) {
+            error = "Không khởi tạo được HTTPS client để hỏi Google Models API.";
+        } else {
+            const esp_err_t header_result = esp_http_client_set_header(
+                client, "x-goog-api-key", api_key.c_str());
+            const esp_err_t request_result = header_result == ESP_OK
+                ? esp_http_client_perform(client) : header_result;
+            const int status_code = esp_http_client_get_status_code(client);
+            esp_http_client_cleanup(client);
+
+            std::fill(api_key.begin(), api_key.end(), '\0');
+            api_key.clear();
+
+            if (context.ota_aborted || IsOtaBusy()) {
+                error = "Đã dừng tải danh sách model để ưu tiên OTA.";
+            } else if (context.oversized) {
+                error = "Danh sách model Google vượt giới hạn phản hồi an toàn.";
+            } else if (request_result != ESP_OK) {
+                error = "Không tải được danh sách model từ Google: " +
+                        std::string(esp_err_to_name(request_result));
+            } else if (status_code != 200) {
+                error = "Google Models API trả về HTTP " + std::to_string(status_code) +
+                        ". Kiểm tra API key và quyền Gemini API.";
+            } else {
+                cJSON* root = cJSON_ParseWithLength(context.body.data(), context.body.size());
+                const cJSON* models = root ? cJSON_GetObjectItemCaseSensitive(root, "models") : nullptr;
+                if (!cJSON_IsArray(models)) {
+                    error = "Google Models API không trả về danh sách models hợp lệ.";
+                } else {
+                    cJSON* item = nullptr;
+                    cJSON_ArrayForEach(item, models) {
+                        const cJSON* base_id = cJSON_GetObjectItemCaseSensitive(item, "baseModelId");
+                        const cJSON* name = cJSON_GetObjectItemCaseSensitive(item, "name");
+                        const cJSON* methods = cJSON_GetObjectItemCaseSensitive(item, "supportedGenerationMethods");
+                        std::string model_id = cJSON_IsString(base_id) ? base_id->valuestring :
+                            (cJSON_IsString(name) ? name->valuestring : "");
+                        if (model_id.rfind("models/", 0) == 0) model_id.erase(0, 7);
+                        if (!IsFreeLiveModel(model_id) || !cJSON_IsArray(methods)) continue;
+
+                        bool supports_live = false;
+                        cJSON* method = nullptr;
+                        cJSON_ArrayForEach(method, methods) {
+                            if (!cJSON_IsString(method)) continue;
+                            std::string method_name = method->valuestring;
+                            std::transform(method_name.begin(), method_name.end(), method_name.begin(),
+                                           [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+                            if (method_name == "bidigeneratecontent") {
+                                supports_live = true;
+                                break;
+                            }
+                        }
+                        if (!supports_live) continue;
+
+                        const cJSON* display = cJSON_GetObjectItemCaseSensitive(item, "displayName");
+                        GeminiModelOption option;
+                        option.id = std::move(model_id);
+                        option.display_name = cJSON_IsString(display) && display->valuestring[0]
+                            ? display->valuestring : option.id;
+                        discovered.push_back(std::move(option));
+                    }
+                }
+                if (root) cJSON_Delete(root);
+                if (discovered.empty() && error.empty()) {
+                    error = "Google không trả về model vừa hỗ trợ BidiGenerateContent vừa có Free Tier. Không tự đoán hoặc thêm model ngoài danh sách.";
+                }
+            }
+        }
+    }
+
+    std::sort(discovered.begin(), discovered.end(), [](const GeminiModelOption& a, const GeminiModelOption& b) {
+        auto rank = [](const std::string& id) {
+            if (id == "gemini-3.8-live") return 0;
+            if (id == "gemini-3.8-live-extended-thinking") return 1;
+            return 2;
+        };
+        return rank(a.id) < rank(b.id);
+    });
+    {
+        std::lock_guard<std::mutex> lock(gemini_model_mutex);
+        if (!discovered.empty()) gemini_models = std::move(discovered);
+        gemini_model_error = error;
+        gemini_model_updated_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
+    }
+    gemini_model_refreshing.store(false);
+    vTaskDelete(nullptr);
+}
+
+bool StartGeminiModelRefresh() {
+    if (gemini_model_refreshing.exchange(true)) return true;
+    if (IsOtaBusy()) {
+        gemini_model_refreshing.store(false);
+        std::lock_guard<std::mutex> lock(gemini_model_mutex);
+        gemini_model_error = "Không tải model trong lúc OTA đang chạy.";
+        return false;
+    }
+    if (xTaskCreate(GeminiModelRefreshTask, "gemini_models", 8192, nullptr, 2, nullptr) != pdPASS) {
+        gemini_model_refreshing.store(false);
+        std::lock_guard<std::mutex> lock(gemini_model_mutex);
+        gemini_model_error = "Không tạo được tác vụ tải danh sách model.";
+        return false;
+    }
+    return true;
+}
 
 void SendJson(httpd_req_t* req, cJSON* root, const char* status = "200 OK") {
     char* encoded = cJSON_PrintUnformatted(root);
@@ -148,11 +323,7 @@ esp_err_t GeminiLogsClearHandler(httpd_req_t* req) {
 esp_err_t ConfigGetHandler(httpd_req_t* req) {
     Settings settings("gemini", false);
     cJSON* root = cJSON_CreateObject();
-    std::string model = settings.GetString("model", "gemini-3.8-live");
-    if (model == "gemini-2.5-flash-native-audio-preview-12-2025" ||
-        model == "models/gemini-2.5-flash-native-audio-preview-12-2025") {
-        model = "gemini-3.8-live";
-    }
+    const std::string model = settings.GetString("model", "gemini-3.8-live");
     cJSON_AddStringToObject(root, "model", model.c_str());
     cJSON_AddStringToObject(root, "system_prompt", settings.GetString(
         "system_prompt",
@@ -160,6 +331,50 @@ esp_err_t ConfigGetHandler(httpd_req_t* req) {
     ).c_str());
     cJSON_AddBoolToObject(root, "enabled", settings.GetBool("enabled", false));
     SendJson(req, root);
+    return ESP_OK;
+}
+
+esp_err_t GeminiModelsGetHandler(httpd_req_t* req) {
+    bool empty = false;
+    {
+        std::lock_guard<std::mutex> lock(gemini_model_mutex);
+        empty = gemini_models.empty();
+    }
+    if (empty && !gemini_model_refreshing.load()) StartGeminiModelRefresh();
+
+    cJSON* root = cJSON_CreateObject();
+    cJSON* models = cJSON_AddArrayToObject(root, "models");
+    {
+        std::lock_guard<std::mutex> lock(gemini_model_mutex);
+        for (const auto& model : gemini_models) {
+            cJSON* item = cJSON_CreateObject();
+            cJSON_AddStringToObject(item, "id", model.id.c_str());
+            cJSON_AddStringToObject(item, "display_name", model.display_name.c_str());
+            cJSON_AddBoolToObject(item, "free_tier", true);
+            cJSON_AddItemToArray(models, item);
+        }
+        cJSON_AddStringToObject(root, "error", gemini_model_error.c_str());
+        cJSON_AddNumberToObject(root, "updated_ms", static_cast<double>(gemini_model_updated_ms));
+    }
+    cJSON_AddBoolToObject(root, "refreshing", gemini_model_refreshing.load());
+    cJSON_AddStringToObject(root, "source", "Google Gemini Models API + official Free Tier catalog");
+    SendJson(req, root);
+    return ESP_OK;
+}
+
+esp_err_t GeminiModelsRefreshHandler(httpd_req_t* req) {
+    if (!IsSameOrigin(req)) {
+        SendError(req, "403 Forbidden", "Cross-origin request rejected");
+        return ESP_OK;
+    }
+    if (!StartGeminiModelRefresh()) {
+        SendError(req, "409 Conflict", "Model refresh is paused while OTA is active");
+        return ESP_OK;
+    }
+    cJSON* root = cJSON_CreateObject();
+    cJSON_AddBoolToObject(root, "refreshing", true);
+    cJSON_AddStringToObject(root, "message", "Đang lấy danh sách model Live miễn phí từ Google.");
+    SendJson(req, root, "202 Accepted");
     return ESP_OK;
 }
 
@@ -456,7 +671,7 @@ void WebAdminServer::Start() {
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
-    config.max_uri_handlers = 7;
+    config.max_uri_handlers = 9;
     config.stack_size = 8192;
 
     if (httpd_start(&server, &config) != ESP_OK) {
@@ -470,6 +685,8 @@ void WebAdminServer::Start() {
         {.uri = "/api/status", .method = HTTP_GET, .handler = StatusHandler, .user_ctx = nullptr},
         {.uri = "/api/config", .method = HTTP_GET, .handler = ConfigGetHandler, .user_ctx = nullptr},
         {.uri = "/api/config", .method = HTTP_POST, .handler = ConfigPostHandler, .user_ctx = nullptr},
+        {.uri = "/api/gemini/models", .method = HTTP_GET, .handler = GeminiModelsGetHandler, .user_ctx = nullptr},
+        {.uri = "/api/gemini/models/refresh", .method = HTTP_POST, .handler = GeminiModelsRefreshHandler, .user_ctx = nullptr},
         {.uri = "/api/gemini/logs", .method = HTTP_GET, .handler = GeminiLogsGetHandler, .user_ctx = nullptr},
         {.uri = "/api/gemini/logs/clear", .method = HTTP_POST, .handler = GeminiLogsClearHandler, .user_ctx = nullptr},
         {.uri = "/api/ota", .method = HTTP_POST, .handler = OtaUploadHandler, .user_ctx = nullptr},
