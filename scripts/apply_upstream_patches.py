@@ -417,7 +417,7 @@ from apply_pcm_playback_ring_patch import apply_pcm_playback_ring
 apply_pcm_playback_ring(UPSTREAM)
 
 # Persist microphone gain and apply it to the standard I2S capture path.
-# Gain is a bounded integer multiplier: 1 = unity, 8 = maximum (clamped PCM16).
+# Sensitivity is 1-10: level 5 is unity; lower levels attenuate and higher levels amplify.
 def patch_audio_input_gain() -> None:
     audio_codec = UPSTREAM / "main" / "audio" / "audio_codec.cc"
     audio_header = UPSTREAM / "main" / "audio" / "audio_codec.h"
