@@ -19,6 +19,11 @@ def apply_pcm_playback_ring(upstream: Path) -> None:
 
     replace_once(
         header,
+        "#include <atomic>\n",
+        "#include <atomic>\n#include <cstdint>\n",
+    )
+    replace_once(
+        header,
         "    bool PushPcmPlayback(std::vector<int16_t>&& pcm);\n"
         "    void ClearPcmPlayback();\n",
         "    bool PushPcmPlayback(const int16_t* pcm, size_t samples);\n"
