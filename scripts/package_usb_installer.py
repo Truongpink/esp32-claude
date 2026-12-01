@@ -83,5 +83,19 @@ def main():
  with zipfile.ZipFile(archive) as z:
   bad=z.testzip()
   if bad: raise SystemExit(f"ZIP integrity error: {bad}")
+  names=set(z.namelist())
+  required_files={"install_usb.py","manifest.json","README_USB.md"}
+  if not required_files.issubset(names):
+   raise SystemExit("USB ZIP is incomplete; missing installer files: "+repr(sorted(required_files-names)))
+  if any(name.lower().endswith(".zip") for name in names):
+   raise SystemExit("Nested ZIP detected in USB installer; refusing to publish")
+  archived_manifest=json.loads(z.read("manifest.json"))
+  archived_parts={item["partition"] for item in archived_manifest.get("flash_files",[])}
+  required_parts={"bootloader","partition_table","otadata","ota_0"}
+  if not required_parts.issubset(archived_parts):
+   raise SystemExit("USB ZIP is missing required BIN payloads: "+repr(sorted(required_parts-archived_parts)))
+  for item in archived_manifest["flash_files"]:
+   if item["file"] not in names:
+    raise SystemExit("Manifest payload missing from ZIP: "+item["file"])
  print(f"USB installer: {archive}"); print(f"Flash segments: {len(entries)}; NVS excluded"); print(f"Archive SHA-256: {digest(archive)}")
 if __name__=="__main__": main()
