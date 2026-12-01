@@ -112,6 +112,9 @@ replace_once(
     '    list(APPEND MAIN_EMBED_TXTFILES "boards/chatai-tpios/web_admin.html")\n'
     'endif()\n'
     'list(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_http_server mdns)\n',
+    'if(CONFIG_BOARD_TYPE_CHAT_AI_TPIOS)\n'
+    '    list(APPEND INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/boards/chatai-tpios")\n'
+    'endif()\n',
 )
 replace_once(
     cmake,
