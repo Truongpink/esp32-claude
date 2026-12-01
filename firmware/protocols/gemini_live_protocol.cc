@@ -104,7 +104,8 @@ bool GeminiLiveProtocol::SendSetup() {
     cJSON* instruction = cJSON_AddObjectToObject(setup, "systemInstruction");
     cJSON* parts = cJSON_AddArrayToObject(instruction, "parts"); cJSON* part = cJSON_CreateObject();
     cJSON_AddStringToObject(part, "text", system_instruction_.c_str()); cJSON_AddItemToArray(parts, part);
-    cJSON_AddObjectToObject(setup, "inputAudioTranscription"); cJSON_AddObjectToObject(setup, "outputAudioTranscription");
+    // Keep setup fields aligned with the user-confirmed working standalone
+    // baseline; optional transcription config is not required for audio chat.
     std::string msg = PrintJson(root); cJSON_Delete(root); return !msg.empty() && websocket_->Send(msg);
 }
 bool GeminiLiveProtocol::OpenAudioChannel() {
@@ -241,7 +242,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         return false;
     }
     WebAdminServer::SetGeminiRuntimeStatus("setup_waiting", "connected", "waiting", "inactive");
-    EventBits_t bits = xEventGroupWaitBits(event_group_, kSetupComplete | kSetupFailed, pdTRUE, pdFALSE, pdMS_TO_TICKS(15000));
+    EventBits_t bits = xEventGroupWaitBits(event_group_, kSetupComplete | kSetupFailed, pdTRUE, pdFALSE, pdMS_TO_TICKS(20000));
     if (!(bits & kSetupComplete)) {
         const bool setup_failed = (bits & kSetupFailed) != 0;
         const std::string detail = !last_server_error_.empty()
