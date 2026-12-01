@@ -7,7 +7,7 @@ Generated from the same ESP-IDF build and firmware version as the matching OTA p
 ## Data preservation
 
 - NVS at 0x9000 (0x4000 bytes) is deliberately excluded and never written. Wi-Fi credentials, Gemini API key and NVS-backed settings should remain stored.
-- Bootloader, partition table, initial OTA metadata, PHY init, application and generated assets image are written at ESP-IDF-generated offsets. Packaging fails if any of these required segments is missing.
+- Bootloader, partition table, initial OTA metadata, application and generated assets image are required and written at ESP-IDF-generated offsets. PHY init is included only if ESP-IDF emits a separate flash image for it; the current build's flash manifest does not emit one.
 - OTA metadata is reinitialized so the recovered application in ota_0 is selected. The ota_1 application image is not overwritten.
 - No erase_flash command is used. This is not an OTA image. Never upload this ZIP to Web Admin OTA.
 - Do not use on another board or a different partition layout.
