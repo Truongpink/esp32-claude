@@ -325,16 +325,6 @@ def apply_pcm_playback_ring(upstream: Path) -> None:
         "        }\n\n"
         "        auto task = std::move(audio_playback_queue_.front());",
     )
-    replace_once(
-        source,
-        "        audio_playback_queue_.clear();\n"
-        "        audio_testing_queue_.clear();\n",
-        "        audio_playback_queue_.clear();\n"
-        "        pcm_playback_read_ = pcm_playback_write_ = pcm_playback_size_samples_ = 0;\n"
-        "        pcm_playback_input_complete_ = true;\n"
-        "        audio_testing_queue_.clear();\n",
-    )
-
 if __name__ == "__main__":
     from pathlib import Path
     apply_pcm_playback_ring(Path(__file__).resolve().parents[1] / "xiaozhi-src")
