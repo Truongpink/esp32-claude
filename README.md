@@ -22,7 +22,7 @@ The GitHub Actions Artifacts list publishes the firmware artifact:
 
 The GitHub Release also publishes the same firmware ZIP named `chatai-tpios-<version>.zip`, containing exactly one application-only BIN with the same version.
 
-Never upload a USB-FLASH merged image through OTA.
+Only the application-only BIN and matching ZIP are published. No USB-flash BIN or USB recovery installer is generated.
 
 ## Web Admin asset
 
@@ -43,15 +43,3 @@ The station-mode POST /api/ota handler streams the application-only image to the
 The workflow remains manual-only: GitHub Actions → Build ChatAI TPIOS firmware → Run workflow. The assistant does not run Actions, build, flash or OTA.
 
 The build fetches the pinned upstream XiaoZhi commit, applies the ChatAI overlay, embeds the Web Admin page, compiles for ESP32-S3 with ESP-IDF 6.1, and creates the application BIN and matching firmware ZIP.
-
-
-## USB recovery installer
-
-The manual firmware workflow also publishes a separate USB recovery package for the matching ESP32-S3 N16R8 board:
-
-- Actions artifact: chatai-tpios-usb-installer-<version>
-- GitHub Release asset: ChatAI-TPIOS-USB-Installer-v<version>.zip
-- Includes the ESP-IDF-generated bootloader, partition table, OTA metadata, application, PHY init and any generated assets image, with exact flash offsets and SHA-256 manifest.
-- The NVS partition at 0x9000 is deliberately excluded to preserve Wi-Fi credentials, Gemini API key and other stored settings. OTA selection metadata is reset to select ota_0.
-- The USB ZIP is a recovery installer, not an OTA file. Never upload it through Web Admin OTA.
-- See docs/baseline/USB_RECOVERY_INSTALLER.md and scripts/USB_INSTALL_README.md for safety details and installation steps.
