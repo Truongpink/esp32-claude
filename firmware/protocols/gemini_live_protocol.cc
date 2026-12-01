@@ -60,6 +60,24 @@ bool Decode64(const char* data, size_t size, std::vector<uint8_t>& out) {
     }
     return true;
 }
+std::string UrlEncode(const std::string& value) {
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    std::string encoded;
+    encoded.reserve(value.size() * 3);
+    for (unsigned char ch : value) {
+        const bool safe = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                          (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' ||
+                          ch == '.' || ch == '~';
+        if (safe) {
+            encoded.push_back(static_cast<char>(ch));
+        } else {
+            encoded.push_back('%');
+            encoded.push_back(kHex[ch >> 4]);
+            encoded.push_back(kHex[ch & 0x0f]);
+        }
+    }
+    return encoded;
+}
 std::string PrintJson(cJSON* root) {
     char* p = cJSON_PrintUnformatted(root); if (!p) return {};
     std::string s(p); cJSON_free(p); return s;
@@ -102,12 +120,6 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         return false;
     }
     api_key_ = cfg.GetString("api_key"); model_ = cfg.GetString("model", kApiKeyModel);
-    // Migrate the previous preview default to the current GA Live model.
-    if (model_ == "gemini-2.5-flash-native-audio-preview-12-2025" ||
-        model_ == "models/gemini-2.5-flash-native-audio-preview-12-2025") {
-        ESP_LOGW(TAG, "Migrating legacy Gemini Live preview model to %s", kApiKeyModel);
-        model_ = kApiKeyModel;
-    }
     system_instruction_ = cfg.GetString("system_prompt", "You are ChatAI TPIOS, a helpful Vietnamese voice assistant. Speak naturally in Vietnamese unless the user asks for another language. Keep replies concise and conversational.");
     if (api_key_.empty()) {
         WebAdminServer::AddGeminiDiagnosticLog("missing_api_key", "Chưa có API key trong NVS.");
@@ -130,9 +142,8 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     auto socket = network->CreateWebSocket(1);
     if (!socket) { WebAdminServer::AddGeminiDiagnosticLog("websocket_create_failed", "Không tạo được WebSocket."); Fail("Failed to create Gemini Live WebSocket"); return false; }
     websocket_ = std::shared_ptr<WebSocket>(std::move(socket));
-    // Gemini Live accepts the API key in this handshake header. Do not put it
-    // in the URL: the upstream WebSocket transport logs the URL path at debug level.
-    websocket_->SetHeader("x-goog-api-key", api_key_.c_str());
+    // The Gemini Developer API raw WebSocket contract requires ?key= in the
+    // handshake URL. patch_wifi_portal.py redacts query strings from transport logs.
     binary_frame_warning_logged_ = false;
     websocket_->OnData([this](const char* data, size_t size, bool binary) {
         if (!size) {
@@ -204,9 +215,9 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         }
         if (!closing_ && channel_open_notified_.exchange(false) && on_audio_channel_closed_) on_audio_channel_closed_();
     });
-    // Authentication is supplied by the x-goog-api-key header above.
-    // Keep credentials out of the URL and all diagnostic logs.
-    const std::string url = kUrl;
+    const std::string url = std::string(kUrl) + "?key=" + UrlEncode(api_key_);
+    std::fill(api_key_.begin(), api_key_.end(), '\0');
+    api_key_.clear();
     WebAdminServer::SetGeminiRuntimeStatus("connecting", "connecting", "not_started", "inactive");
     if (auto connected = websocket_->Connect(url.c_str()); !connected) {
         const NetworkError error = connected.error();
