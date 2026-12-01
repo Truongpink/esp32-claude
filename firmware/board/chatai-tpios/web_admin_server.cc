@@ -582,9 +582,11 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
     const cJSON* model = cJSON_GetObjectItemCaseSensitive(root, "model");
     const cJSON* prompt = cJSON_GetObjectItemCaseSensitive(root, "system_prompt");
     const cJSON* enabled = cJSON_GetObjectItemCaseSensitive(root, "enabled");
+    const cJSON* clear_key = cJSON_GetObjectItemCaseSensitive(root, "clear_api_key");
 
     const bool valid =
         (!key || (cJSON_IsString(key) && std::string(key->valuestring).size() <= 256)) &&
+        (!clear_key || cJSON_IsBool(clear_key)) &&
         cJSON_IsString(model) && std::strlen(model->valuestring) > 0 &&
         std::strlen(model->valuestring) <= 96 &&
         cJSON_IsString(prompt) && std::strlen(prompt->valuestring) <= 1024 &&
@@ -602,6 +604,12 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
     }
 
     std::string submitted_key = key && key->valuestring ? key->valuestring : "";
+    const bool clear_api_key = cJSON_IsTrue(clear_key);
+    if (clear_api_key && !submitted_key.empty()) {
+        cJSON_Delete(root);
+        SendError(req, "400 Bad Request", "Không thể vừa nhập API key mới vừa yêu cầu xóa key.");
+        return ESP_OK;
+    }
     while (!submitted_key.empty() &&
            std::isspace(static_cast<unsigned char>(submitted_key.front()))) {
         submitted_key.erase(submitted_key.begin());
@@ -618,7 +626,8 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
         return ESP_OK;
     }
 
-    const std::string expected_key = submitted_key.empty() ? existing_key : submitted_key;
+    const std::string expected_key = clear_api_key ? "" :
+        (submitted_key.empty() ? existing_key : submitted_key);
     if (cJSON_IsTrue(enabled) && expected_key.empty()) {
         cJSON_Delete(root);
         SendError(req, "400 Bad Request", "Enter an API key before enabling Gemini Live");
@@ -627,7 +636,9 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
 
     {
         Settings settings("gemini", true);
-        if (!submitted_key.empty()) {
+        if (clear_api_key) {
+            settings.SetString("api_key", "");
+        } else if (!submitted_key.empty()) {
             settings.SetString("api_key", submitted_key);
         }
         settings.SetString("model", model->valuestring);
@@ -653,7 +664,7 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
 
     // A new key may have a different model entitlement; never reuse a catalog
     // fetched with the previous credential.
-    if (!submitted_key.empty()) {
+    if (!submitted_key.empty() || clear_api_key) {
         std::lock_guard<std::mutex> lock(gemini_model_mutex);
         gemini_model_generation.fetch_add(1);
         gemini_models.clear();
