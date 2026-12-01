@@ -1,0 +1,54 @@
+# Gemini Live baseline comparison
+
+## User-confirmed working reference
+
+The user identified GitHub Actions runs #52 and #53 as the Gemini implementation reference, with the PSRAM configuration being the known issue addressed in the next firmware build.
+
+| Reference | Commit | Relevant source evidence |
+|---|---|---|
+| Actions #52 | `5b7045071c30ac995703f7d6d4b55b7c530f4bf8` | `firmware/standalone/main/gemini_live_client.cpp` blob `18d029bdc04d7edd4e24d0392f776541d3be21f0` |
+| Actions #53 | `551cb4313367d89e853673606bc410154a45075f` | Same Gemini client blob SHA |
+| PSRAM correction / Actions #54 | `fd603e606400972a1ee1cab3eab96d980981d244` | Same Gemini client blob SHA |
+
+The exact same `gemini_live_client.cpp` blob was present at all three reference commits. This confirms that the Gemini client logic was preserved across those builds while the PSRAM correction was made separately.
+
+## Behaviors in the working reference
+
+The original standalone client:
+
+- Used model `gemini-3.8-live`.
+- Connected to the Gemini Developer API raw WebSocket endpoint with the API key in the `?key=` query parameter.
+- Built the setup envelope with `models/gemini-3.8-live`, AUDIO response modality, speech configuration and system instruction.
+- Waited for a valid `setupComplete` message before marking the session ready.
+- Treated WebSocket control frames separately: CLOSE (0x8), PING (0x9), and PONG (0xA).
+- Reassembled fragmented data messages using opcode, payload offset, payload length and FIN state.
+- Accepted both text (0x1) and binary (0x2) data-message types as possible JSON envelopes, then parsed the complete message. It did not fail the session merely because the WebSocket binary flag was set.
+- Bounded incoming message size and reset partial assembly on invalid offsets or lengths.
+
+## Current XiaoZhi-overlay implementation compared with the reference
+
+The current implementation is a port into XiaoZhi's `AudioService` and the `78/esp-ml307` WebSocket wrapper, rather than a line-for-line reuse of the standalone client.
+
+- The WebSocket wrapper itself reassembles fragmented data messages before invoking `OnData(data, size, binary)`.
+- The Gemini callback parses complete JSON objects for both text and binary messages. An unrecognized non-JSON binary message is ignored with a one-time diagnostic, matching the original client's tolerant behavior.
+- The setup gate still waits for `setupComplete`.
+- The current implementation had regressed from the reference on authentication: it had moved the API key from the documented `?key=` query parameter to an `x-goog-api-key` WebSocket header. The original working reference used the query parameter.
+- The upstream WebSocket library logs the request path at debug level. The existing build patch in `scripts/patch_wifi_portal.py` redacts query strings, so restoring the documented query parameter does not expose the API key in that debug log.
+
+## Model catalog policy
+
+The Web Admin model selector now requests the account's available models from Google's `GET /v1beta/models` endpoint and intersects that response with the official Free Tier Live model catalog. It only displays models whose returned `supportedGenerationMethods` includes `bidiGenerateContent`.
+
+The official pricing page currently groups these Live models under Free Tier:
+
+- `gemini-3.8-live`
+- `gemini-3.8-live-extended-thinking`
+- `gemini-3.1-flash-live-preview`
+
+The API's model-list response does not report pricing or guarantee the user's remaining quota. Free Tier status is therefore based on Google's published pricing metadata; actual quota and availability remain account/project dependent. Translation-only and transcription-only models are excluded from the general voice-chat selector.
+
+## Current diagnosis and remaining verification
+
+The strongest source-level regression found for the supplied failure sequence is the change from query-string authentication in the user-confirmed working baseline to header authentication in the current overlay. The code has been restored to the documented query-string authentication, with URL query redaction retained in the build patch.
+
+This is a source-level correction, not proof of runtime recovery. No GitHub Actions workflow, firmware build, flash or OTA operation was run. Hardware confirmation still requires the user to build and install the firmware, then verify that the device receives `setupComplete` and enters the ready/listening state.
