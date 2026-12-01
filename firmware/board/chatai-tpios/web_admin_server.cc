@@ -320,6 +320,7 @@ esp_err_t StatusHandler(httpd_req_t* req) {
     cJSON_AddNumberToObject(root, "chip_revision", chip_info.revision);
     if (auto* codec = Board::GetInstance().GetAudioCodec()) {
         cJSON_AddNumberToObject(root, "speaker_volume", codec->output_volume());
+        cJSON_AddNumberToObject(root, "microphone_gain", codec->input_gain());
     }
     SendJson(req, root);
     return ESP_OK;
@@ -435,6 +436,67 @@ bool IsSameOrigin(httpd_req_t* req) {
     // Permit the device IP and same-origin .local hostnames (e.g. chatai-tpios.local).
     return origin_value == ip_origin ||
            (origin_value == host_origin && std::string(host).find(".local") != std::string::npos);
+}
+
+esp_err_t AudioConfigPostHandler(httpd_req_t* req) {
+    if (!IsSameOrigin(req)) {
+        SendError(req, "403 Forbidden", "Cross-origin request rejected");
+        return ESP_OK;
+    }
+    if (req->content_len <= 0 || req->content_len > 256) {
+        SendError(req, "400 Bad Request", "Invalid audio configuration size");
+        return ESP_OK;
+    }
+
+    std::string body(static_cast<size_t>(req->content_len), '\0');
+    size_t received = 0;
+    while (received < body.size()) {
+        const int count = httpd_req_recv(req, body.data() + received, body.size() - received);
+        if (count <= 0) {
+            SendError(req, "400 Bad Request", "Incomplete audio configuration");
+            return ESP_OK;
+        }
+        received += static_cast<size_t>(count);
+    }
+
+    cJSON* root = cJSON_ParseWithLength(body.data(), body.size());
+    const cJSON* volume = cJSON_IsObject(root)
+        ? cJSON_GetObjectItemCaseSensitive(root, "speaker_volume") : nullptr;
+    const cJSON* gain = cJSON_IsObject(root)
+        ? cJSON_GetObjectItemCaseSensitive(root, "microphone_gain") : nullptr;
+    const bool valid = cJSON_IsNumber(volume) && cJSON_IsNumber(gain) &&
+        volume->valuedouble == static_cast<double>(volume->valueint) &&
+        gain->valuedouble == static_cast<double>(gain->valueint) &&
+        volume->valueint >= 0 && volume->valueint <= 100 &&
+        gain->valueint >= 1 && gain->valueint <= 8;
+    if (!valid) {
+        if (root) cJSON_Delete(root);
+        SendError(req, "400 Bad Request", "Âm lượng phải từ 0–100 và độ nhạy micro từ 1–8.");
+        return ESP_OK;
+    }
+
+    AudioCodec* codec = Board::GetInstance().GetAudioCodec();
+    if (codec == nullptr) {
+        cJSON_Delete(root);
+        SendError(req, "503 Service Unavailable", "Audio codec is unavailable");
+        return ESP_OK;
+    }
+    codec->SetOutputVolume(volume->valueint);
+    codec->SetInputGain(static_cast<float>(gain->valueint));
+    const bool saved = codec->output_volume() == volume->valueint &&
+                       codec->input_gain() == static_cast<float>(gain->valueint);
+    cJSON_Delete(root);
+    if (!saved) {
+        SendError(req, "500 Internal Server Error", "Không xác minh được cấu hình âm thanh.");
+        return ESP_OK;
+    }
+
+    cJSON* response = cJSON_CreateObject();
+    cJSON_AddStringToObject(response, "message", "Đã lưu âm lượng loa và độ nhạy micro vào NVS.");
+    cJSON_AddNumberToObject(response, "speaker_volume", codec->output_volume());
+    cJSON_AddNumberToObject(response, "microphone_gain", codec->input_gain());
+    SendJson(req, response);
+    return ESP_OK;
 }
 
 esp_err_t OtaUploadHandler(httpd_req_t* req) {
@@ -732,7 +794,7 @@ void WebAdminServer::Start() {
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
-    config.max_uri_handlers = 9;
+    config.max_uri_handlers = 11;
     config.stack_size = 8192;
 
     if (httpd_start(&server, &config) != ESP_OK) {
@@ -744,6 +806,7 @@ void WebAdminServer::Start() {
     const httpd_uri_t routes[] = {
         {.uri = "/", .method = HTTP_GET, .handler = IndexHandler, .user_ctx = nullptr},
         {.uri = "/api/status", .method = HTTP_GET, .handler = StatusHandler, .user_ctx = nullptr},
+        {.uri = "/api/audio", .method = HTTP_POST, .handler = AudioConfigPostHandler, .user_ctx = nullptr},
         {.uri = "/api/config", .method = HTTP_GET, .handler = ConfigGetHandler, .user_ctx = nullptr},
         {.uri = "/api/config", .method = HTTP_POST, .handler = ConfigPostHandler, .user_ctx = nullptr},
         {.uri = "/api/gemini/models", .method = HTTP_GET, .handler = GeminiModelsGetHandler, .user_ctx = nullptr},
