@@ -89,10 +89,12 @@ bool GeminiLiveProtocol::SendSetup() {
     std::string msg = PrintJson(root); cJSON_Delete(root); return !msg.empty() && websocket_->Send(msg);
 }
 bool GeminiLiveProtocol::OpenAudioChannel() {
+    WebAdminServer::AddGeminiDiagnosticLog("connect_start", "Bắt đầu mở kênh Gemini Live.");
     error_occurred_ = false;
     WebAdminServer::SetGeminiRuntimeStatus("starting", "not_attempted", "not_started", "inactive");
     Settings cfg("gemini", false);
     if (!cfg.GetBool("enabled", false)) {
+        WebAdminServer::AddGeminiDiagnosticLog("config_disabled", "Gemini Live đang tắt trong cấu hình.");
         Fail("Gemini Live is disabled; enable it in the local Web Admin");
         WebAdminServer::SetGeminiRuntimeStatus("disabled", "not_attempted", "not_started", "inactive",
                                                "Gemini Live is disabled in Web Admin");
@@ -101,6 +103,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     api_key_ = cfg.GetString("api_key"); model_ = cfg.GetString("model", "gemini-3.8-live");
     system_instruction_ = cfg.GetString("system_prompt", "You are ChatAI TPIOS, a helpful Vietnamese voice assistant. Speak naturally in Vietnamese unless the user asks for another language. Keep replies concise and conversational.");
     if (api_key_.empty()) {
+        WebAdminServer::AddGeminiDiagnosticLog("missing_api_key", "Chưa có API key trong NVS.");
         Fail("Gemini API key is not configured in local device settings");
         WebAdminServer::SetGeminiRuntimeStatus("not_configured", "not_attempted", "not_started", "inactive",
                                                "Gemini API key is not configured in NVS");
@@ -111,6 +114,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     xEventGroupClearBits(event_group_, kSetupComplete | kSetupFailed);
     auto* network = Board::GetInstance().GetNetwork();
     if (!network) {
+        WebAdminServer::AddGeminiDiagnosticLog("network_unavailable", "Không lấy được network interface.");
         Fail("Gemini Live network interface is unavailable");
         WebAdminServer::SetGeminiRuntimeStatus("failed", "network_unavailable", "not_started", "inactive",
                                                "Gemini Live network interface is unavailable");
@@ -121,30 +125,34 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     websocket_ = std::shared_ptr<WebSocket>(std::move(socket));
     websocket_->OnData([this](const char* data, size_t size, bool binary) {
         if (binary) {
+            WebAdminServer::AddGeminiDiagnosticLog("ws_binary_frame", "Nhận frame nhị phân, cần JSON text.");
             ESP_LOGE(TAG, "Gemini Live sent a binary WebSocket frame (%u bytes); expected JSON text",
                      static_cast<unsigned>(size));
             Fail("Gemini Live sent a binary WebSocket frame; expected JSON text");
             return;
         }
         if (!size) {
+            WebAdminServer::AddGeminiDiagnosticLog("ws_empty_message", "WebSocket nhận message rỗng.");
             ESP_LOGE(TAG, "Gemini Live sent an empty WebSocket message");
             Fail("Gemini Live sent an empty WebSocket message");
             return;
         }
         if (size > kMaxMessage) {
+            WebAdminServer::AddGeminiDiagnosticLog("ws_message_oversized", "Message vượt giới hạn kích thước nhận.");
             ESP_LOGE(TAG, "Gemini Live WebSocket message too large: %u bytes (limit %u)",
                      static_cast<unsigned>(size), static_cast<unsigned>(kMaxMessage));
             Fail("Gemini Live WebSocket message exceeds the receive limit");
             return;
         }
         cJSON* root = cJSON_ParseWithLength(data, size);
-        if (!root) { Fail("Gemini Live returned invalid JSON"); return; }
+        if (!root) { WebAdminServer::AddGeminiDiagnosticLog("json_parse_failed", "Không phân tích được JSON từ Gemini."); Fail("Gemini Live returned invalid JSON"); return; }
         HandleServerMessage(root); cJSON_Delete(root); last_incoming_time_ = std::chrono::steady_clock::now();
     });
     websocket_->OnError([this](const NetworkError& error) {
         if (!closing_) {
             if (!setup_complete_) xEventGroupSetBits(event_group_, kSetupFailed);
             const std::string detail = error.ToString();
+            WebAdminServer::AddGeminiDiagnosticLog("transport_error", detail);
             Fail("Gemini Live transport error: " + detail);
             WebAdminServer::SetGeminiRuntimeStatus("failed", TransportFailureStage(error.code),
                                                    setup_complete_ ? "complete" : "failed",
@@ -166,6 +174,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     WebAdminServer::SetGeminiRuntimeStatus("connecting", "connecting", "not_started", "inactive");
     if (auto connected = websocket_->Connect(url.c_str()); !connected) {
         const NetworkError error = connected.error();
+        WebAdminServer::AddGeminiDiagnosticLog("connect_failed", error.ToString());
         const std::string detail = error.ToString();
         Fail("Gemini Live connection failed: " + detail);
         WebAdminServer::SetGeminiRuntimeStatus("failed", TransportFailureStage(error.code),
@@ -174,8 +183,10 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         CloseAudioChannel(false);
         return false;
     }
+    WebAdminServer::AddGeminiDiagnosticLog("websocket_connected", "WebSocket handshake thành công.");
     WebAdminServer::SetGeminiRuntimeStatus("websocket_connected", "connected", "not_started", "inactive");
     if (!SendSetup()) {
+        WebAdminServer::AddGeminiDiagnosticLog("setup_send_failed", "Không gửi được setup message.");
         Fail("Could not send Gemini Live setup");
         WebAdminServer::SetGeminiRuntimeStatus("failed", "connected", "failed", "inactive",
                                                "Could not send Gemini Live setup");
@@ -185,6 +196,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     WebAdminServer::SetGeminiRuntimeStatus("setup_waiting", "connected", "waiting", "inactive");
     EventBits_t bits = xEventGroupWaitBits(event_group_, kSetupComplete | kSetupFailed, pdTRUE, pdFALSE, pdMS_TO_TICKS(15000));
     if (!(bits & kSetupComplete)) {
+        WebAdminServer::AddGeminiDiagnosticLog("setup_timeout_or_failed", last_server_error_.empty() ? "Hết thời gian chờ setupComplete." : last_server_error_);
         const std::string detail = last_server_error_.empty() ? "Gemini Live setup timed out" : last_server_error_;
         const bool transport_connected = websocket_ && websocket_->IsConnected();
         Fail(detail);
@@ -198,6 +210,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     setup_complete_ = true; audio_service_.EnablePcmPlaybackMode(true); last_incoming_time_ = std::chrono::steady_clock::now();
     WebAdminServer::SetGeminiRuntimeStatus("ready", "connected", "complete", "active");
     channel_open_notified_ = true; if (on_connected_) on_connected_(); if (on_audio_channel_opened_) on_audio_channel_opened_();
+    WebAdminServer::AddGeminiDiagnosticLog("setup_complete", "Gemini xác nhận setup; phiên sẵn sàng.");
     ESP_LOGI(TAG, "Gemini Live session ready; model=%s", model_.c_str()); return true;
 }
 void GeminiLiveProtocol::CloseAudioChannel(bool send_goodbye) {
@@ -262,6 +275,7 @@ void GeminiLiveProtocol::HandleServerMessage(const cJSON* root) {
         if (cJSON_IsNumber(code)) last_server_error_ = "HTTP " + std::to_string(code->valueint) + " ";
         if (cJSON_IsString(status)) last_server_error_ += std::string(status->valuestring) + ": ";
         last_server_error_ += cJSON_IsString(message) ? message->valuestring : "Gemini Live server error";
+        WebAdminServer::AddGeminiDiagnosticLog("server_error", last_server_error_);
         xEventGroupSetBits(event_group_, kSetupFailed);
         Fail(last_server_error_);
         return;
@@ -330,6 +344,7 @@ void GeminiLiveProtocol::EmitTtsStop() {
 }
 void GeminiLiveProtocol::Fail(const std::string& message) {
     if (error_occurred_) return;
+    WebAdminServer::AddGeminiDiagnosticLog("protocol_failure", message.substr(0, 180));
     error_occurred_ = true;
     listening_ = false;
     audio_service_.EnablePcmBridge(false);
