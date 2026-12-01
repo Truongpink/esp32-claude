@@ -15,6 +15,7 @@
 #include <mutex>
 #include <string>
 #include <cstring>
+#include <deque>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
@@ -33,6 +34,11 @@ httpd_handle_t server = nullptr;
 std::mutex server_mutex;
 std::mutex gemini_status_mutex;
 GeminiRuntimeStatus gemini_runtime_status;
+struct GeminiDiagnosticEntry { uint64_t time_ms; std::string event; std::string detail; };
+std::mutex gemini_log_mutex;
+std::deque<GeminiDiagnosticEntry> gemini_diagnostic_log;
+constexpr size_t kMaxGeminiLogEntries = 32;
+constexpr size_t kMaxGeminiLogDetail = 180;
 
 
 
@@ -107,6 +113,36 @@ esp_err_t StatusHandler(httpd_req_t* req) {
     return ESP_OK;
 }
 
+esp_err_t GeminiLogsGetHandler(httpd_req_t* req) {
+    cJSON* root = cJSON_CreateObject();
+    cJSON* entries = cJSON_AddArrayToObject(root, "entries");
+    {
+        std::lock_guard<std::mutex> lock(gemini_log_mutex);
+        for (const auto& entry : gemini_diagnostic_log) {
+            cJSON* item = cJSON_CreateObject();
+            cJSON_AddNumberToObject(item, "time_ms", static_cast<double>(entry.time_ms));
+            cJSON_AddStringToObject(item, "event", entry.event.c_str());
+            cJSON_AddStringToObject(item, "detail", entry.detail.c_str());
+            cJSON_AddItemToArray(entries, item);
+        }
+    }
+    SendJson(req, root);
+    return ESP_OK;
+}
+esp_err_t GeminiLogsClearHandler(httpd_req_t* req) {
+    if (!IsSameOrigin(req)) {
+        SendError(req, "403 Forbidden", "Cross-origin request rejected");
+        return ESP_OK;
+    }
+    {
+        std::lock_guard<std::mutex> lock(gemini_log_mutex);
+        gemini_diagnostic_log.clear();
+    }
+    cJSON* root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "message", "Đã xóa nhật ký Gemini trong RAM.");
+    SendJson(req, root);
+    return ESP_OK;
+}
 esp_err_t ConfigGetHandler(httpd_req_t* req) {
     Settings settings("gemini", false);
     cJSON* root = cJSON_CreateObject();
@@ -374,6 +410,16 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
 
 } // namespace
 
+void WebAdminServer::AddGeminiDiagnosticLog(const std::string& event, const std::string& detail) {
+    GeminiDiagnosticEntry entry;
+    entry.time_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
+    entry.event = event.substr(0, 40);
+    // Callers must pass curated diagnostics only, never credentials, URLs or raw payloads.
+    entry.detail = detail.substr(0, kMaxGeminiLogDetail);
+    std::lock_guard<std::mutex> lock(gemini_log_mutex);
+    if (gemini_diagnostic_log.size() >= kMaxGeminiLogEntries) gemini_diagnostic_log.pop_front();
+    gemini_diagnostic_log.push_back(std::move(entry));
+}
 void WebAdminServer::SetGeminiRuntimeStatus(const std::string& phase,
                                             const std::string& transport,
                                             const std::string& setup,
@@ -403,7 +449,7 @@ void WebAdminServer::Start() {
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
-    config.max_uri_handlers = 5;
+    config.max_uri_handlers = 7;
     config.stack_size = 8192;
 
     if (httpd_start(&server, &config) != ESP_OK) {
@@ -417,6 +463,8 @@ void WebAdminServer::Start() {
         {.uri = "/api/status", .method = HTTP_GET, .handler = StatusHandler, .user_ctx = nullptr},
         {.uri = "/api/config", .method = HTTP_GET, .handler = ConfigGetHandler, .user_ctx = nullptr},
         {.uri = "/api/config", .method = HTTP_POST, .handler = ConfigPostHandler, .user_ctx = nullptr},
+        {.uri = "/api/gemini/logs", .method = HTTP_GET, .handler = GeminiLogsGetHandler, .user_ctx = nullptr},
+        {.uri = "/api/gemini/logs/clear", .method = HTTP_POST, .handler = GeminiLogsClearHandler, .user_ctx = nullptr},
         {.uri = "/api/ota", .method = HTTP_POST, .handler = OtaUploadHandler, .user_ctx = nullptr},
     };
     bool ok = true;
