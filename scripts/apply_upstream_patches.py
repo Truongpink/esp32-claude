@@ -395,4 +395,7 @@ def patch_pcm_application_event() -> None:
 
 patch_pcm_application_event()
 
+from apply_pcm_playback_ring_patch import apply_pcm_playback_ring
+apply_pcm_playback_ring(UPSTREAM)
+
 print("ChatAI TPIOS board overlay applied.")
