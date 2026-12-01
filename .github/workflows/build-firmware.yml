@@ -40,6 +40,7 @@ jobs:
           git add firmware-version.txt
           git commit -m "chore(release): reserve ChatAI TPIOS firmware $VERSION"
           git push origin HEAD:main
+          echo "source_commit=$(git rev-parse HEAD^)" >> "$GITHUB_OUTPUT"
           echo "value=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Reserved ChatAI TPIOS version: $VERSION"
 
@@ -87,6 +88,31 @@ jobs:
           print(f"OTA ZIP: {archive.name} ({archive.stat().st_size} bytes)")
           PY
 
+      - name: Prepare complete USB recovery installer (NVS preserved)
+        shell: bash
+        env:
+          FIRMWARE_VERSION: ${{ steps.firmware_version.outputs.value }}
+          SOURCE_COMMIT: ${{ steps.firmware_version.outputs.source_commit }}
+        run: |
+          set -euo pipefail
+          python3 scripts/package_usb_installer.py \
+            --build-dir xiaozhi-src/build \
+            --partition-csv xiaozhi-src/partitions/v2/16m.csv \
+            --version "$FIRMWARE_VERSION" \
+            --source-commit "$SOURCE_COMMIT" \
+            --upstream-commit 4de00aed740595a8713b01f8332b9b2cf30685bc \
+            --output-dir xiaozhi-src/build/usb-installer
+          test -s "xiaozhi-src/build/ChatAI-TPIOS-USB-Installer-v${FIRMWARE_VERSION}.zip"
+
+      - name: Upload USB recovery installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chatai-tpios-usb-installer-${{ steps.firmware_version.outputs.value }}
+          path: xiaozhi-src/build/ChatAI-TPIOS-USB-Installer-v${{ steps.firmware_version.outputs.value }}.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
+
       - name: Upload firmware BIN to GitHub Actions Artifacts (download ZIP contains BIN directly)
         uses: actions/upload-artifact@v4
         with:
@@ -96,21 +122,23 @@ jobs:
           compression-level: 0
           retention-days: 30
 
-      - name: Publish the OTA ZIP as a direct GitHub Release asset
+      - name: Publish OTA ZIP and USB recovery installer as separate GitHub Release assets
         env:
           GH_TOKEN: ${{ github.token }}
           FIRMWARE_VERSION: ${{ steps.firmware_version.outputs.value }}
         run: |
           set -euo pipefail
-          ARCHIVE="xiaozhi-src/build/chatai-tpios-${FIRMWARE_VERSION}.zip"
-          test -s "$ARCHIVE"
-          gh release create "chatai-tpios-${FIRMWARE_VERSION}" "$ARCHIVE" \
+          OTA_ARCHIVE="xiaozhi-src/build/chatai-tpios-${FIRMWARE_VERSION}.zip"
+          USB_ARCHIVE="xiaozhi-src/build/ChatAI-TPIOS-USB-Installer-v${FIRMWARE_VERSION}.zip"
+          test -s "$OTA_ARCHIVE"
+          test -s "$USB_ARCHIVE"
+          gh release create "chatai-tpios-${FIRMWARE_VERSION}" "$OTA_ARCHIVE" "$USB_ARCHIVE" \
             --target main \
             --title "ChatAI TPIOS ${FIRMWARE_VERSION}" \
-            --notes "OTA firmware for ChatAI TPIOS ESP32-S3. The ZIP contains exactly one application BIN."
+            --notes "OTA asset: application-only ZIP containing one BIN. USB recovery asset: complete ESP32-S3 package with exact build offsets; NVS is deliberately excluded. Use only for matching ChatAI TPIOS 16 MB board. Never upload USB package through OTA."
           RELEASE_URL="$(gh release view "chatai-tpios-${FIRMWARE_VERSION}" --json url --jq .url)"
           echo "### ChatAI TPIOS ${FIRMWARE_VERSION}" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Download firmware ZIP: $RELEASE_URL" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "ZIP payload: chatai-tpios-${FIRMWARE_VERSION}.bin (one file only)." >> "$GITHUB_STEP_SUMMARY"
+          echo "OTA download: $RELEASE_URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "USB recovery installer: ChatAI-TPIOS-USB-Installer-v${FIRMWARE_VERSION}.zip" >> "$GITHUB_STEP_SUMMARY"
+          echo "USB installer preserves NVS and reinitializes OTA selection metadata." >> "$GITHUB_STEP_SUMMARY"
