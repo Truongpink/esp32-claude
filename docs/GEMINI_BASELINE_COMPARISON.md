@@ -19,6 +19,7 @@ The original standalone client:
 - Used model `gemini-3.8-live`.
 - Connected to the Gemini Developer API raw WebSocket endpoint with the API key in the `?key=` query parameter.
 - Built the setup envelope with `models/gemini-3.8-live`, AUDIO response modality, speech configuration and system instruction.
+- Used `Kore` as the default voice and the Vietnamese ChatAI TPIOS system prompt.
 - Waited for a valid `setupComplete` message before marking the session ready.
 - Treated WebSocket control frames separately: CLOSE (0x8), PING (0x9), and PONG (0xA).
 - Reassembled fragmented data messages using opcode, payload offset, payload length and FIN state.
@@ -50,6 +51,8 @@ The API's model-list response does not report pricing or guarantee the user's re
 
 ## Current diagnosis and remaining verification
 
-The strongest source-level regression found for the supplied failure sequence is the change from query-string authentication in the user-confirmed working baseline to header authentication in the current overlay. The code has been restored to the documented query-string authentication, with URL query redaction retained in the build patch.
+The strongest source-level regression found for the supplied failure sequence is the change from query-string authentication in the user-confirmed working baseline to header authentication in the current overlay. The code has been restored to the documented query-string authentication, with URL query redaction retained in the build patch. The setup timeout, default voice and default Vietnamese system instruction have also been aligned with the working reference.
+
+A separate UI/storage difference was observed but deliberately not mixed into this connection fix: the original standalone version supported a much larger file-backed system prompt, while the current overlay limits the Web Admin prompt to 1,024 characters and stores it in NVS. This does not explain the WebSocket setup failure and should be handled as a separate change.
 
 This is a source-level correction, not proof of runtime recovery. No GitHub Actions workflow, firmware build, flash or OTA operation was run. Hardware confirmation still requires the user to build and install the firmware, then verify that the device receives `setupComplete` and enters the ready/listening state.
