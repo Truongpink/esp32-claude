@@ -5,8 +5,7 @@ This document records the Gemini Live wire contract and distinguishes implemente
 ## Connection and setup
 
 - Use a TLS WebSocket (WSS) connection to the Gemini Live API endpoint for the selected supported model.
-- Authentication options for raw WebSocket clients:
-  - Initial bring-up implementation: send the API key in the `x-goog-api-key` WebSocket handshake header. This avoids putting the key in the URL path, which the upstream transport logs. The key is still extractable from device NVS and is not production-grade secret storage.
+- Gemini Developer API raw WebSocket authentication: append the API key as the documented `?key=` query parameter on the WSS URL. The ChatAI build patch redacts the query string in the upstream WebSocket debug log; never log or expose the complete URL. The key remains extractable from device NVS and is not production-grade secret storage.
   - Ephemeral token (preferred for a deployed device): use the `BidiGenerateContentConstrained` endpoint and send the short-lived token in `Authorization: Token <token>` (or `access_token` query parameter). A token broker must authenticate the local device/user and mint the token using the Gemini AuthToken API. Do not put the long-lived API key in firmware or Web Admin.
 - Send exactly one `setup` message after the WebSocket is established.
 - Do not send audio until the server returns `setupComplete`.
