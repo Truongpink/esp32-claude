@@ -266,9 +266,9 @@ def patch_pcm_audio_bridge() -> None:
     replace_once(
         header,
         "    FixedQueue<AudioTask, MAX_PLAYBACK_TASKS_IN_QUEUE> audio_playback_queue_;\n",
-        "    FixedQueue<AudioTask, 8> audio_playback_queue_;\n"
-        "    // PCM playback queue holds eight 60 ms chunks; Opus remains limited to its original two tasks.\n"
-        "    // Four 60 ms mono PCM frames bound memory while tolerating short network stalls.\n"
+        "    FixedQueue<AudioTask, 24> audio_playback_queue_;\n"
+        "    // 24 PCM slots buffer up to 1.44 s of 24 kHz output without dropping older speech.\n"
+        "    // Four 60 ms mono PCM capture frames keep microphone latency bounded.\n"
         "    FixedQueue<std::vector<int16_t>, 4> pcm_input_queue_;\n"
         "    std::atomic<bool> pcm_bridge_enabled_{false};\n"
         "    std::atomic<bool> pcm_playback_mode_{false};\n",
@@ -322,12 +322,14 @@ def patch_pcm_audio_bridge() -> None:
         "    }\n"
         "    std::lock_guard<std::mutex> lock(audio_queue_mutex_);\n"
         "    if (audio_playback_queue_.full()) {\n"
-        "        audio_playback_queue_.pop_front();  // Keep latency bounded for live speech.\n"
+        "        return false;  // Never silently discard already queued speech.\n"
         "    }\n"
         "    AudioTask task;\n"
         "    task.type = kAudioTaskTypeDecodeToPlaybackQueue;\n"
         "    task.pcm = std::move(pcm);\n"
-        "    audio_playback_queue_.push_back(std::move(task));\n"
+        "    if (!audio_playback_queue_.push_back(std::move(task))) {\n"
+        "        return false;\n"
+        "    }\n"
         "    playback_drained_notified_ = false;\n"
         "    audio_queue_cv_.notify_all();\n"
         "    return true;\n"
