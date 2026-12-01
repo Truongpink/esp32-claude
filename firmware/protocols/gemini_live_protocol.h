@@ -25,7 +25,6 @@ private:
     static constexpr EventBits_t kSetupComplete = BIT0;
     static constexpr EventBits_t kSetupFailed = BIT1;
     static constexpr size_t kInputChunkSamples = 320;
-    static constexpr size_t kOutputChunkSamples = 1440;
     AudioService& audio_service_;
     std::shared_ptr<WebSocket> websocket_;
     EventGroupHandle_t event_group_ = nullptr;
