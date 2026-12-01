@@ -34,8 +34,8 @@ private:
     bool output_turn_started_ = false;
     size_t output_samples_received_ = 0;
     size_t output_samples_queued_ = 0;
-    uint32_t output_queue_rejects_ = 0;
-    bool output_queue_warning_logged_ = false;
+    uint32_t output_buffer_rejects_ = 0;
+    bool output_buffer_warning_logged_ = false;
     bool audio_chunk_reject_logged_ = false;
     bool binary_frame_warning_logged_ = false;
     bool large_message_diagnostic_logged_ = false;
