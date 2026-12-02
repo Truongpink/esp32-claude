@@ -492,8 +492,22 @@ void GeminiLiveProtocol::HandleServerMessage(const cJSON* root) {
         const cJSON* resumable = cJSON_GetObjectItemCaseSensitive(resumption_update, "resumable");
         const cJSON* handle = cJSON_GetObjectItemCaseSensitive(resumption_update, "newHandle");
         if (cJSON_IsTrue(resumable) && cJSON_IsString(handle) && handle->valuestring && handle->valuestring[0]) {
-            if (!QueueSessionHandle(handle->valuestring))
-                WebAdminServer::AddGeminiDiagnosticLog("session_resume_save_queue_full", "Không thể xếp hàng lưu session handle; sẽ tiếp tục phiên hiện tại.");
+            // Session persistence is an optional ECC feature. Gemini Live must not
+            // enqueue a backend write when the user has not provisioned ECC credentials.
+            bool ecc_configured = false;
+            {
+                std::lock_guard<std::mutex> ecc_lock(ecc_client_mutex_);
+                ecc_configured = ecc_shin_client_.IsConfigured();
+            }
+            if (!ecc_configured) {
+                WebAdminServer::AddGeminiDiagnosticLog(
+                    "session_resume_save_skipped",
+                    "ECC Shin chưa có cấu hình Backend URL/Device ID/Device Secret hợp lệ; bỏ qua lưu session, Gemini vẫn tiếp tục.");
+            } else if (!QueueSessionHandle(handle->valuestring)) {
+                WebAdminServer::AddGeminiDiagnosticLog(
+                    "session_resume_save_queue_full",
+                    "Không thể xếp hàng lưu session handle; sẽ tiếp tục phiên hiện tại.");
+            }
             std::fill(handle->valuestring, handle->valuestring + std::strlen(handle->valuestring), '\0');
         } else if (cJSON_IsFalse(resumable) && !QueueClearSessionHandle()) {
             WebAdminServer::AddGeminiDiagnosticLog("session_resume_clear_queue_full", "Không thể xếp hàng xóa session handle không còn resumable.");
