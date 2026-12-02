@@ -400,8 +400,7 @@ public:
         config.provider = settings.GetString("provider");
         if (config.provider != "internet_archive" &&
             config.provider != "jamendo" && config.provider != "custom") {
-            config.provider = config.api_url.empty() ? "internet_archive" :
-                (config.api_url.find("api.jamendo.com") != std::string::npos ? "jamendo" : "custom");
+            config.provider = "internet_archive";
         }
         config.search_url = settings.GetString("search_url");
         config.auth_header = settings.GetString("auth_header", "Authorization");
