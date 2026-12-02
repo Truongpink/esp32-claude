@@ -49,6 +49,7 @@ std::mutex ecc_memory_mutex;
 std::mutex ota_mutex;
 httpd_handle_t server = nullptr;
 std::mutex server_mutex;
+std::atomic<bool> restart_requested{false};
 std::mutex gemini_status_mutex;
 GeminiRuntimeStatus gemini_runtime_status;
 struct GeminiDiagnosticEntry { uint64_t time_ms; std::string event; std::string detail; };
@@ -750,6 +751,84 @@ bool IsSameOrigin(httpd_req_t* req) {
            (origin_value == host_origin && std::string(host).find(".local") != std::string::npos);
 }
 
+void RestartAfterResponseTask(void*) {
+    vTaskDelay(pdMS_TO_TICKS(1200));
+    if (restart_requested.load()) {
+        ESP_LOGW(TAG, "Restart requested from local Web Admin");
+        esp_restart();
+    }
+    vTaskDelete(nullptr);
+}
+
+esp_err_t RestartHandler(httpd_req_t* req) {
+    // Browser restart requests must carry a same-origin Origin and a valid Host.
+    if (httpd_req_get_hdr_value_len(req, "Origin") == 0 || !IsSameOrigin(req)) {
+        SendError(req, "403 Forbidden", "Cross-origin or origin-less restart request rejected");
+        return ESP_OK;
+    }
+    if (IsOtaBusy()) {
+        SendError(req, "409 Conflict", "Không thể khởi động lại trong khi OTA đang chạy.");
+        return ESP_OK;
+    }
+    if (req->content_len > 16) {
+        SendError(req, "400 Bad Request", "Invalid restart request");
+        return ESP_OK;
+    }
+    char body[17] = {};
+    size_t received = 0;
+    while (received < static_cast<size_t>(req->content_len)) {
+        const int count = httpd_req_recv(req, body + received,
+                                         static_cast<size_t>(req->content_len) - received);
+        if (count <= 0) {
+            SendError(req, "400 Bad Request", "Incomplete restart request");
+            return ESP_OK;
+        }
+        received += static_cast<size_t>(count);
+    }
+    if (req->content_len != 2 || body[0] != '{' || body[1] != '}') {
+        SendError(req, "400 Bad Request", "Invalid restart request body");
+        return ESP_OK;
+    }
+    bool expected = false;
+    if (!restart_requested.compare_exchange_strong(expected, true)) {
+        SendError(req, "409 Conflict", "ESP32 đang xử lý yêu cầu khởi động lại.");
+        return ESP_OK;
+    }
+
+    if (xTaskCreate(RestartAfterResponseTask, "web_restart", 3072, nullptr,
+                    tskIDLE_PRIORITY + 1, nullptr) != pdPASS) {
+        restart_requested.store(false);
+        SendError(req, "500 Internal Server Error", "Không tạo được tác vụ khởi động lại.");
+        return ESP_OK;
+    }
+
+    cJSON* response = cJSON_CreateObject();
+    if (response == nullptr) {
+        restart_requested.store(false);
+        SendError(req, "500 Internal Server Error", "Không tạo được phản hồi khởi động lại.");
+        return ESP_OK;
+    }
+    cJSON_AddStringToObject(response, "message",
+        "ESP32 đã nhận yêu cầu. Thiết bị sẽ khởi động lại sau khi gửi phản hồi.");
+    char* encoded = cJSON_PrintUnformatted(response);
+    cJSON_Delete(response);
+    if (encoded == nullptr) {
+        restart_requested.store(false);
+        SendError(req, "500 Internal Server Error", "Không tạo được phản hồi JSON.");
+        return ESP_OK;
+    }
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    const esp_err_t sent = httpd_resp_sendstr(req, encoded);
+    cJSON_free(encoded);
+    if (sent != ESP_OK) {
+        restart_requested.store(false);
+        ESP_LOGW(TAG, "Could not send restart acknowledgement: %s", esp_err_to_name(sent));
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
 esp_err_t BluetoothStatusHandler(httpd_req_t* req) {
     cJSON* root = cJSON_CreateObject();
     cJSON_AddBoolToObject(root, "initialized", chatai::bluetooth::IsInitialized());
@@ -1255,7 +1334,7 @@ void WebAdminServer::Start() {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
     config.max_uri_len = 1536;
-    config.max_uri_handlers = 17;
+    config.max_uri_handlers = 18;
     config.stack_size = 8192;
 
     if (httpd_start(&server, &config) != ESP_OK) {
@@ -1280,6 +1359,7 @@ void WebAdminServer::Start() {
         {.uri = "/api/ecc/memory", .method = HTTP_GET, .handler = EccMemoryGetHandler, .user_ctx = nullptr},
         {.uri = "/api/ecc/memory/delete", .method = HTTP_POST, .handler = EccMemoryDeleteHandler, .user_ctx = nullptr},
         {.uri = "/api/gemini/logs/clear", .method = HTTP_POST, .handler = GeminiLogsClearHandler, .user_ctx = nullptr},
+        {.uri = "/api/restart", .method = HTTP_POST, .handler = RestartHandler, .user_ctx = nullptr},
         {.uri = "/api/ota", .method = HTTP_POST, .handler = OtaUploadHandler, .user_ctx = nullptr},
         {.uri = "/api/music", .method = HTTP_POST, .handler = MusicHandler, .user_ctx = nullptr},
     };
