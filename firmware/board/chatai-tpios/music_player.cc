@@ -124,8 +124,9 @@ bool ParseAndResolveUrl(const std::string& url, ParsedUrl& parsed, std::string& 
     std::string lower_host = host;
     std::transform(lower_host.begin(), lower_host.end(), lower_host.begin(),
                    [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-    if (lower_host == "localhost" || lower_host.size() >= 6 &&
-        lower_host.compare(lower_host.size() - 6, 6, ".local") == 0) {
+    if (lower_host == "localhost" ||
+        (lower_host.size() >= 6 &&
+         lower_host.compare(lower_host.size() - 6, 6, ".local") == 0)) {
         error = "Không cho phép localhost hoặc tên miền mạng nội bộ.";
         return false;
     }
@@ -969,7 +970,9 @@ private:
 
         if (mono.empty()) return true;
         if (!WaitForAudioSlot(context.generation)) return false;
-        while (!audio_->PushPcmPlayback(std::move(mono))) {
+        const auto* pcm_bytes = reinterpret_cast<const uint8_t*>(mono.data());
+        const size_t pcm_size = mono.size() * sizeof(mono[0]);
+        while (!audio_->PushPcmPlayback(pcm_bytes, pcm_size)) {
             if (!WaitForAudioSlot(context.generation)) return false;
             vTaskDelay(pdMS_TO_TICKS(10));
         }
