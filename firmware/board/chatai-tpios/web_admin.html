@@ -615,6 +615,7 @@ async function loadGeminiModels(refresh=false){
  }
 }
 $('refreshModels').addEventListener('click',()=>loadGeminiModels(true));
+let eccOriginalBackendUrl='',eccOriginalDeviceId='';
 async function loadAdmin(loadConfig=false){
  if(otaInProgress||otaRestartPending||statusRequestInFlight)return;
  statusRequestInFlight=true;
@@ -692,6 +693,8 @@ async function loadAdmin(loadConfig=false){
    $('model').value=cfg.model;$('prompt').value=cfg.system_prompt;$('enabled').checked=cfg.enabled;
    $('eccBackendUrl').value=cfg.ecc_backend_url||'';
    $('eccDeviceId').value=cfg.ecc_device_id||'';
+   eccOriginalBackendUrl=$('eccBackendUrl').value.trim();
+   eccOriginalDeviceId=$('eccDeviceId').value.trim();
    $('eccDeviceSecret').value='';
    $('eccCredentialStatus').textContent=cfg.ecc_secret_configured?'Secret ECC đã lưu (không hiển thị lại). Nhập secret mới chỉ khi cần thay đổi.':'Chưa lưu secret ECC.';
    await loadGeminiModels(false);
@@ -718,13 +721,16 @@ $('config').addEventListener('submit',async e=>{
   body.ecc_backend_url=$('eccBackendUrl').value.trim();
   body.ecc_device_id=$('eccDeviceId').value.trim();
   body.ecc_device_secret=$('eccDeviceSecret').value;
- }else if($('eccBackendUrl').value.trim()||$('eccDeviceId').value.trim()){
-  $('result').textContent='Để thay đổi thông tin ECC, hãy nhập lại Device Secret. Nếu muốn giữ cấu hình hiện tại, không thay đổi hai trường này.';return;
+ }else if($('eccBackendUrl').value.trim()!==eccOriginalBackendUrl||$('eccDeviceId').value.trim()!==eccOriginalDeviceId){
+  $('result').textContent='Để thay đổi Backend URL hoặc Device ID, hãy nhập lại Device Secret. Nếu chỉ lưu cấu hình Gemini, giữ nguyên hai trường này.';return;
  }
  try{
   const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const data=await r.json();if(!r.ok)throw Error(data.error||'Không lưu được cấu hình');
   $('key').value='';$('clearKey').checked=false;$('eccDeviceSecret').value='';$('clearEcc').checked=false;
+  if(body.clear_ecc_credentials){$('eccBackendUrl').value='';$('eccDeviceId').value='';}
+  eccOriginalBackendUrl=$('eccBackendUrl').value.trim();
+  eccOriginalDeviceId=$('eccDeviceId').value.trim();
   $('eccCredentialStatus').textContent=data.ecc_configured?'Secret ECC đã được lưu (không hiển thị lại).':'Chưa lưu secret ECC.';
   $('result').textContent=data.message;
   await loadGeminiModels(true);
