@@ -587,13 +587,13 @@ void GeminiLiveProtocol::EccWorkerTask(void* context) {
             (!self->closing_ && item->generation == self->ecc_work_generation_.load())) {
             if (item->save_session_handle) {
                 bool saved = false;
+                std::string failure_reason;
                 {
                     std::lock_guard<std::mutex> ecc_lock(self->ecc_client_mutex_);
-                    std::string failure_reason;
                     saved = self->ecc_shin_client_.SaveSessionHandle(item->payload, failure_reason);
-                    if (!saved)
-                        WebAdminServer::AddGeminiDiagnosticLog("session_resume_save_failed", failure_reason.empty() ? "unknown_failure" : failure_reason); 
                 }
+                if (!saved)
+                    WebAdminServer::AddGeminiDiagnosticLog("session_resume_save_failed", failure_reason.empty() ? "unknown_failure" : failure_reason);
             } else if (item->clear_session_handle) {
                 bool cleared = false;
                 {
