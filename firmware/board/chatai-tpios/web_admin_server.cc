@@ -16,6 +16,7 @@
 #include <esp_chip_info.h>
 #include <esp_timer.h>
 #include <cctype>
+#include <cstdlib>
 #include <esp_log.h>
 #include <wifi_manager.h>
 #include <esp_wifi.h>
@@ -402,10 +403,10 @@ esp_err_t EccMemoryGetHandler(httpd_req_t* req) {
         SendError(req, "403 Forbidden", "Cross-origin request rejected");
         return ESP_OK;
     }
-    char query[512] = {};
+    char query[1400] = {};
     char offset_text[12] = {};
     char type_text[32] = {};
-    char search_text[384] = {};
+    char search_text[1100] = {};
     const size_t query_len = httpd_req_get_url_query_len(req);
     if (query_len >= sizeof(query)) {
         SendError(req, "400 Bad Request", "Memory query is too long");
@@ -1121,6 +1122,7 @@ void WebAdminServer::Start() {
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
+    config.max_uri_len = 1536;
     config.max_uri_handlers = 16;
     config.stack_size = 8192;
 
