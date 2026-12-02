@@ -40,7 +40,7 @@ private:
     TaskHandle_t ecc_worker_task_ = nullptr;
     std::atomic<uint32_t> ecc_work_generation_{0};
     std::atomic<bool> ecc_worker_busy_{false};
-    std::mutex websocket_send_mutex_;
+    mutable std::mutex websocket_send_mutex_;
     std::mutex ecc_client_mutex_;
     std::string session_resumption_handle_;
     bool skip_session_resume_once_ = false;
