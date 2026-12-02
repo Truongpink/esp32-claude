@@ -193,7 +193,6 @@ Only after the user has approved and performed the firmware build and flash/OTA:
 - Tool execution is synchronous inside the Gemini WebSocket message handler. A backend request can block for up to 25 seconds; this can increase response latency and delays handling of a cancellation event while the call is running.
 - Tool-call cancellation is currently logged but does not abort an in-progress HTTP request.
 - Device secret is stored in NVS without verified flash/NVS encryption.
-- Device secret is stored in NVS without verified flash/NVS encryption.
 - There are no route-level integration tests for auth/JWT/audit and no hardware end-to-end test yet.
 - Gold/fuel official JSON feed endpoints have not been identified or configured.
 - Session-handle APIs exist, but the firmware does not yet automatically capture and resume Gemini Live session handles.
