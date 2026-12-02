@@ -247,6 +247,60 @@ std::string GetString(const cJSON* object, std::initializer_list<const char*> ke
     return {};
 }
 
+std::string GetFirstString(const cJSON* object, const char* key) {
+    const cJSON* item = cJSON_GetObjectItemCaseSensitive(object, key);
+    if (cJSON_IsString(item) && item->valuestring && item->valuestring[0]) return item->valuestring;
+    if (cJSON_IsArray(item)) {
+        cJSON* value = nullptr;
+        cJSON_ArrayForEach(value, item) {
+            if (cJSON_IsString(value) && value->valuestring && value->valuestring[0]) return value->valuestring;
+        }
+    }
+    return {};
+}
+
+bool IsAllowedArchiveLicense(const std::string& license) {
+    std::string lower = license;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    const std::string by_path = "creativecommons.org/licenses/by/";
+    const size_t by = lower.find(by_path);
+    if (by != std::string::npos) {
+        const size_t version = by + by_path.size();
+        return version < lower.size() &&
+               std::isdigit(static_cast<unsigned char>(lower[version])) != 0;
+    }
+    return lower.find("creativecommons.org/publicdomain/zero/1.0") != std::string::npos;
+}
+
+std::string EscapeLucenePhrase(const std::string& value) {
+    std::string escaped;
+    escaped.reserve(value.size() + 8);
+    for (unsigned char ch : value) {
+        if (ch < 0x20 || ch == 0x7f) continue;
+        if (ch == '\\' || ch == '"') escaped.push_back('\\');
+        escaped.push_back(static_cast<char>(ch));
+    }
+    return escaped;
+}
+
+bool IsArchiveIdentifier(const std::string& identifier) {
+    if (identifier.empty() || identifier.size() > 128 || identifier == "." || identifier == "..") return false;
+    return std::all_of(identifier.begin(), identifier.end(), [](unsigned char ch) {
+        return std::isalnum(ch) || ch == '-' || ch == '_' || ch == '.';
+    });
+}
+
+bool IsArchiveMp3(const std::string& name, const std::string& format) {
+    std::string lower_name = name, lower_format = format;
+    std::transform(lower_name.begin(), lower_name.end(), lower_name.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    std::transform(lower_format.begin(), lower_format.end(), lower_format.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    return (lower_name.size() >= 4 && lower_name.compare(lower_name.size() - 4, 4, ".mp3") == 0) ||
+           lower_format.find("mp3") != std::string::npos;
+}
+
 const cJSON* FindTrackArray(const cJSON* root, int depth = 0) {
     if (!root || depth > 3) return nullptr;
     if (cJSON_IsArray(root)) return root;
@@ -343,12 +397,33 @@ public:
     bool GetConfig(ConfigView& config) {
         Settings settings("music", false);
         config.api_url = settings.GetString("api_url");
+        config.provider = settings.GetString("provider");
+        if (config.provider != "internet_archive" &&
+            config.provider != "jamendo" && config.provider != "custom") {
+            config.provider = config.api_url.empty() ? "internet_archive" :
+                (config.api_url.find("api.jamendo.com") != std::string::npos ? "jamendo" : "custom");
+        }
         config.search_url = settings.GetString("search_url");
         config.auth_header = settings.GetString("auth_header", "Authorization");
         config.auth_prefix = settings.GetString("auth_prefix", "Bearer ");
         std::string stored_key = settings.GetString("api_key");
         config.api_key_configured = !stored_key.empty();
         std::fill(stored_key.begin(), stored_key.end(), '\0');
+        return true;
+    }
+
+    bool SetProvider(const std::string& provider, std::string& error) {
+        if (provider != "internet_archive" && provider != "jamendo" && provider != "custom") {
+            error = "Nguồn nhạc không được hỗ trợ.";
+            return false;
+        }
+        Settings settings("music", true);
+        settings.SetString("provider", provider);
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            api_state_ = "UNVERIFIED";
+            error_.clear();
+        }
         return true;
     }
 
@@ -389,6 +464,7 @@ public:
     bool Test(std::string& api_state, std::string& error) {
         ConfigView config;
         GetConfig(config);
+        if (config.provider == "internet_archive") return TestInternetArchive(api_state, error);
         if (config.api_url.empty()) {
             error = "Chưa cấu hình API URL.";
             api_state = "NEEDS_CONFIG";
@@ -505,6 +581,25 @@ public:
         }
         ConfigView config;
         GetConfig(config);
+        if (config.provider == "internet_archive") {
+            std::vector<Track> found;
+            if (!SearchInternetArchive(query, found, error)) {
+                SetApiState("UNVERIFIED", error);
+                return false;
+            }
+            views.clear();
+            for (const auto& track : found) views.push_back({track.title, track.artist, track.license});
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                tracks_ = std::move(found);
+                current_index_ = 0;
+                api_state_ = "UNVERIFIED";
+                error_ = tracks_.empty()
+                    ? "Không tìm thấy file MP3 có giấy phép CC0 hoặc CC BY."
+                    : "Đã tìm thấy nội dung; phát thử để xác nhận bộ giải mã MP3.";
+            }
+            return true;
+        }
         if (config.api_url.empty()) {
             error = "Chưa cấu hình API URL.";
             return false;
@@ -727,6 +822,154 @@ private:
         state_ = "connecting";
         error_.clear();
         cv_.notify_all();
+        return true;
+    }
+
+
+    bool FetchArchiveItemTrack(const std::string& identifier,
+                               const std::string& search_title,
+                               const std::string& search_artist,
+                               const std::string& search_license,
+                               Track& track) {
+        if (!IsArchiveIdentifier(identifier)) return false;
+        HttpContext context;
+        context.max_body = kMaxTestResponse;
+        int status = 0;
+        const std::string metadata_url = "https://archive.org/metadata/" + PercentEncode(identifier);
+        const esp_err_t result = HttpGet(metadata_url, "", "", "", context, false, status);
+        if (result != ESP_OK || status != 200 || context.oversized) return false;
+        cJSON* root = cJSON_ParseWithLength(context.body.data(), context.body.size());
+        if (!root) return false;
+        const cJSON* metadata = cJSON_GetObjectItemCaseSensitive(root, "metadata");
+        const std::string license = GetFirstString(metadata, "licenseurl");
+        const std::string server = GetString(root, {"d1"});
+        const std::string directory = GetString(root, {"dir"});
+        if (!IsAllowedArchiveLicense(license) || server.empty() || server.size() > 253 ||
+            directory.empty() || directory[0] != '/' || directory.find("..") != std::string::npos ||
+            directory.find_first_of("\\\\?#") != std::string::npos ||
+            std::any_of(directory.begin(), directory.end(), [](unsigned char ch) { return ch <= 0x20 || ch == 0x7f; })) {
+            cJSON_Delete(root);
+            return false;
+        }
+        std::string lower_server = server;
+        std::transform(lower_server.begin(), lower_server.end(), lower_server.begin(),
+                       [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+        if (lower_server.size() <= 13 ||
+            lower_server.compare(lower_server.size() - 13, 13, ".archive.org") != 0 ||
+            lower_server.find_first_of("/\\\\:@") != std::string::npos) {
+            cJSON_Delete(root);
+            return false;
+        }
+        const cJSON* files = cJSON_GetObjectItemCaseSensitive(root, "files");
+        if (!cJSON_IsArray(files)) {
+            cJSON_Delete(root);
+            return false;
+        }
+        const cJSON* file = nullptr;
+        cJSON_ArrayForEach(file, files) {
+            const std::string name = GetString(file, {"name"});
+            const std::string format = GetString(file, {"format"});
+            if (name.empty() || name.size() > 240 || name.find_first_of("/\\\\?#") != std::string::npos ||
+                name.find("..") != std::string::npos || !IsArchiveMp3(name, format)) continue;
+            track.title = search_title.empty() ? GetFirstString(metadata, "title") : search_title;
+            track.artist = search_artist.empty() ? GetFirstString(metadata, "creator") : search_artist;
+            track.license = license.empty() ? search_license : license;
+            track.url = "https://" + server + directory + "/" + PercentEncode(name);
+            if (track.title.empty()) track.title = "Internet Archive audio";
+            if (track.artist.empty()) track.artist = "Internet Archive";
+            cJSON_Delete(root);
+            return true;
+        }
+        cJSON_Delete(root);
+        return false;
+    }
+
+    bool SearchInternetArchive(const std::string& query, std::vector<Track>& found, std::string& error) {
+        const std::string phrase = EscapeLucenePhrase(query);
+        const std::string lucene =
+            "mediatype:audio AND (licenseurl:http*creativecommons.org/licenses/by/* OR "
+            "licenseurl:http*creativecommons.org/publicdomain/zero/1.0*) AND "
+            "(title:\\"" + phrase + "\\" OR creator:\\"" + phrase + "\\")";
+        const std::string endpoint =
+            "https://archive.org/advancedsearch.php?q=" + PercentEncode(lucene) +
+            "&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&fl%5B%5D=licenseurl"
+            "&rows=8&page=1&output=json";
+        HttpContext context;
+        context.max_body = kMaxApiResponse;
+        int status = 0;
+        const esp_err_t result = HttpGet(endpoint, "", "", "", context, false, status);
+        if (result != ESP_OK || status != 200 || context.oversized) {
+            error = context.error.empty()
+                ? (status ? "Internet Archive trả về HTTP " + std::to_string(status) :
+                   "Không kết nối được Internet Archive qua HTTPS.")
+                : context.error;
+            return false;
+        }
+        cJSON* root = cJSON_ParseWithLength(context.body.data(), context.body.size());
+        const cJSON* response = root ? cJSON_GetObjectItemCaseSensitive(root, "response") : nullptr;
+        const cJSON* docs = response ? cJSON_GetObjectItemCaseSensitive(response, "docs") : nullptr;
+        if (!cJSON_IsArray(docs)) {
+            if (root) cJSON_Delete(root);
+            error = "Internet Archive trả về JSON không có danh sách kết quả hợp lệ.";
+            return false;
+        }
+        found.clear();
+        size_t inspected = 0;
+        const cJSON* item = nullptr;
+        cJSON_ArrayForEach(item, docs) {
+            if (found.size() >= 8 || inspected >= 5) break;
+            const std::string identifier = GetString(item, {"identifier"});
+            const std::string title = GetFirstString(item, "title");
+            const std::string artist = GetFirstString(item, "creator");
+            const std::string license = GetFirstString(item, "licenseurl");
+            if (!IsArchiveIdentifier(identifier) || !IsAllowedArchiveLicense(license)) continue;
+            ++inspected;
+            Track track;
+            if (FetchArchiveItemTrack(identifier, title, artist, license, track)) found.push_back(std::move(track));
+        }
+        cJSON_Delete(root);
+        return true;
+    }
+
+    bool TestInternetArchive(std::string& api_state, std::string& error) {
+        std::vector<Track> found;
+        if (!SearchInternetArchive("music", found, error)) {
+            api_state = "UNVERIFIED";
+            SetApiState(api_state, error);
+            return false;
+        }
+        if (found.empty()) {
+            api_state = "UNVERIFIED";
+            error = "Đã kết nối Internet Archive nhưng chưa tìm thấy file MP3 phù hợp để thử.";
+            SetApiState(api_state, error);
+            return true;
+        }
+        HttpContext stream_context;
+        stream_context.max_body = kMaxTestResponse;
+        int stream_status = 0;
+        const esp_err_t stream_result = HttpGet(found.front().url, "", "", "", stream_context, true, stream_status, true);
+        const bool audio_response = (stream_result == ESP_OK || stream_context.truncated) &&
+            (stream_status == 200 || stream_status == 206) && !stream_context.body.empty() &&
+            (stream_context.content_type.find("audio/mpeg") != std::string::npos ||
+             stream_context.content_type.find("audio/mp3") != std::string::npos ||
+             stream_context.content_type.find("application/octet-stream") != std::string::npos);
+        if (!audio_response) {
+            api_state = "UNVERIFIED";
+            error = stream_context.error.empty()
+                ? "Đã tìm thấy nội dung nhưng chưa xác nhận được luồng MP3 qua HTTPS."
+                : stream_context.error;
+            SetApiState(api_state, error);
+            return false;
+        }
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            tracks_ = std::move(found);
+            current_index_ = 0;
+            api_state_ = "UNVERIFIED";
+            error_ = "Nguồn đã phản hồi; phát thử để xác nhận bộ giải mã MP3.";
+        }
+        api_state = "UNVERIFIED";
+        error = "Kết nối Internet Archive và tìm thấy luồng MP3 mẫu.";
         return true;
     }
 
@@ -1058,6 +1301,9 @@ private:
 
 void Initialize() { MusicManager::Instance().Initialize(); }
 bool GetConfig(ConfigView& config) { return MusicManager::Instance().GetConfig(config); }
+bool SetProvider(const std::string& provider, std::string& error) {
+    return MusicManager::Instance().SetProvider(provider, error);
+}
 bool Configure(const std::string& api_url, const std::string& search_url,
                const std::string& api_key, const std::string& auth_header,
                const std::string& auth_prefix, bool clear_api_key, std::string& error) {

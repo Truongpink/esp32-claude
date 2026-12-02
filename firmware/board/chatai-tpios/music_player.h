@@ -13,6 +13,7 @@ struct TrackView {
 };
 
 struct ConfigView {
+    std::string provider;
     std::string api_url;
     std::string search_url;
     std::string auth_header;
@@ -33,6 +34,7 @@ struct StatusView {
 
 void Initialize();
 bool GetConfig(ConfigView& config);
+bool SetProvider(const std::string& provider, std::string& error);
 bool Configure(const std::string& api_url,
                const std::string& search_url,
                const std::string& api_key,

@@ -232,32 +232,40 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
   </div>
  </div>
 
- <h3 style="margin:20px 0 10px">1. Cấu hình nguồn API</h3>
- <label for="musicProvider">Nguồn nhạc</label>
- <select id="musicProvider"><option value="custom">API tùy chỉnh · REST/JSON</option><option value="jamendo">Jamendo · thư viện nhạc độc lập</option></select>
- <label for="musicApiUrl">API URL (HTTPS)</label>
- <input id="musicApiUrl" type="url" maxlength="768" placeholder="https://api.example.com/music">
- <label for="musicSearchUrl">Search URL (không bắt buộc)</label>
- <input id="musicSearchUrl" type="url" maxlength="768" placeholder="https://api.example.com/search?q={query}">
- <p class="music-lock-note">Nếu bỏ trống Search URL, hệ thống dùng API URL và tự thêm tham số q=. Hỗ trợ JSON phổ biến: tracks, items, results, songs hoặc data; mỗi bài cần title/name, artist và audio_url/stream_url/url.</p>
- <label id="musicApiKeyLabel" for="musicApiKey">API Key</label>
- <input id="musicApiKey" type="password" maxlength="512" autocomplete="off" placeholder="Nhập API Key · để trống để giữ key đã lưu">
- <div class="music-grid">
-  <div>
-   <label for="musicAuthHeader">Tên HTTP header</label>
-   <input id="musicAuthHeader" maxlength="64" value="Authorization" placeholder="Authorization hoặc x-api-key">
+ <h3 style="margin:20px 0 10px">1. Nguồn nhạc</h3>
+ <label for="musicProvider">Chọn nguồn</label>
+ <select id="musicProvider">
+  <option value="internet_archive" selected>Internet Archive · Miễn phí, không cần API Key</option>
+  <option value="jamendo">Jamendo · Nhạc độc lập</option>
+  <option value="custom">Custom API · REST/JSON</option>
+ </select>
+ <p id="musicProviderHint" class="music-lock-note">Nguồn mặc định: tìm nhạc công khai có giấy phép CC0 hoặc CC BY. Không cần đăng ký tài khoản hay nhập API Key.</p>
+ <div id="musicAdvancedConfig" class="hidden">
+  <h3 style="margin:20px 0 10px">Cấu hình nâng cao</h3>
+  <label for="musicApiUrl">API URL (HTTPS)</label>
+  <input id="musicApiUrl" type="url" maxlength="768" placeholder="https://api.example.com/music">
+  <label for="musicSearchUrl">Search URL (không bắt buộc)</label>
+  <input id="musicSearchUrl" type="url" maxlength="768" placeholder="https://api.example.com/search?q={query}">
+  <p class="music-lock-note">Dành cho Jamendo hoặc API riêng. Hỗ trợ JSON phổ biến: tracks, items, results, songs hoặc data; mỗi bài cần title/name, artist và audio_url/stream_url/url.</p>
+  <label id="musicApiKeyLabel" for="musicApiKey">API Key</label>
+  <input id="musicApiKey" type="password" maxlength="512" autocomplete="off" placeholder="Nhập API Key · để trống để giữ key đã lưu">
+  <div class="music-grid">
+   <div>
+    <label for="musicAuthHeader">Tên HTTP header</label>
+    <input id="musicAuthHeader" maxlength="64" value="Authorization" placeholder="Authorization hoặc x-api-key">
+   </div>
+   <div>
+    <label for="musicAuthPrefix">Tiền tố API Key</label>
+    <input id="musicAuthPrefix" maxlength="32" value="Bearer " placeholder="Bearer hoặc để trống">
+   </div>
   </div>
-  <div>
-   <label for="musicAuthPrefix">Tiền tố API Key</label>
-   <input id="musicAuthPrefix" maxlength="32" value="Bearer " placeholder="Bearer hoặc để trống">
+  <div class="actions">
+   <button id="musicSaveApi" type="button">Lưu cấu hình</button>
+   <button id="musicTestApi" class="secondary" type="button">Kiểm tra API</button>
+   <button id="musicClearKey" class="secondary" type="button">Xóa API Key</button>
   </div>
+  <div id="musicApiResult" class="wifi-status" style="margin-top:12px">API Key chưa được tải về trình duyệt. Khi đã lưu, trường API Key được để trống.</div>
  </div>
- <div class="actions">
-  <button id="musicSaveApi" type="button">Lưu cấu hình</button>
-  <button id="musicTestApi" class="secondary" type="button">Kiểm tra API</button>
-  <button id="musicClearKey" class="secondary" type="button">Xóa API Key</button>
- </div>
- <div id="musicApiResult" class="wifi-status" style="margin-top:12px">API Key chưa được tải về trình duyệt. Khi đã lưu, trường API Key được để trống.</div>
 
  <h3 style="margin:20px 0 10px">2. Tìm kiếm bài hát</h3>
  <label for="musicSearch">Tên bài hát hoặc nghệ sĩ</label>
@@ -538,22 +546,33 @@ function musicRenderQueue(){
   row.append(icon,copy,play);target.appendChild(row);
  });
 }
+function musicUpdateProviderUi(){
+ const provider=$('musicProvider').value||'internet_archive';
+ $('musicAdvancedConfig').classList.toggle('hidden',provider==='internet_archive');
+ const hints={
+  internet_archive:'Nguồn mặc định: tìm nhạc công khai có giấy phép CC0 hoặc CC BY. Không cần đăng ký tài khoản hay nhập API Key.',
+  jamendo:'Jamendo cần Client ID của ứng dụng đã đăng ký. Cấu hình được giữ trong NVS và không trả khóa về trình duyệt.',
+  custom:'Dành cho API riêng hỗ trợ HTTPS và REST/JSON. Có thể cần API Key và schema phù hợp.'
+ };
+ $('musicProviderHint').textContent=hints[provider]||hints.internet_archive;
+}
 async function musicLoadConfig(){
  try{
   const data=await musicRequest('config_get');
   $('musicApiUrl').value=data.api_url||'';
   $('musicSearchUrl').value=data.search_url||'';
-  $('musicProvider').value=(data.api_url||'').includes('api.jamendo.com')?'jamendo':'custom';
-  if($('musicProvider').value==='jamendo'){
-   $('musicApiKey').placeholder='Jamendo Client ID · lấy tại developer.jamendo.com';
-   $('musicApiKeyLabel').textContent='Jamendo Client ID';
-  }else{$('musicApiKeyLabel').textContent='API Key';}
+  const inferred=(data.api_url||'').includes('api.jamendo.com')?'jamendo':((data.api_url||'')?'custom':'internet_archive');
+  $('musicProvider').value=data.provider||inferred;
+  musicUpdateProviderUi();
   $('musicAuthHeader').value=data.auth_header||'Authorization';
   $('musicAuthPrefix').value=data.auth_prefix===undefined?'Bearer ':data.auth_prefix;
   $('musicApiKey').value='';
-  $('musicApiKey').placeholder=data.api_key_configured?'API Key đã lưu · để trống để giữ nguyên':'Nhập API Key (nếu API yêu cầu)';
-  $('musicApiResult').textContent=data.api_key_configured?'API Key đã lưu trong NVS; không trả về trình duyệt hoặc ghi log. Web Admin dùng HTTP, chỉ cấu hình trên mạng LAN tin cậy.':'Chưa lưu API Key.';
- }catch(error){$('musicApiResult').textContent='Không tải được cấu hình Music: '+error.message;}
+  $('musicApiKeyLabel').textContent=$('musicProvider').value==='jamendo'?'Jamendo Client ID':'API Key';
+  $('musicApiKey').placeholder=data.api_key_configured?'API Key đã lưu · để trống để giữ nguyên':($('musicProvider').value==='jamendo'?'Nhập Jamendo Client ID':'Nhập API Key (nếu API yêu cầu)');
+  $('musicApiResult').textContent=$('musicProvider').value==='internet_archive'
+   ?'Internet Archive sẵn sàng tìm kiếm. Không cần cấu hình tài khoản hoặc API Key.'
+   :(data.api_key_configured?'API Key đã lưu trong NVS; không trả về trình duyệt hoặc ghi log. Web Admin dùng HTTP, chỉ cấu hình trên mạng LAN tin cậy.':'Chưa lưu API Key.');
+ }catch(error){musicSetMessage('Không tải được cấu hình Music: '+error.message,true);}
 }
 async function musicLoadStatus(){
  if(otaInProgress||otaRestartPending||musicRequestBusy)return;
@@ -576,6 +595,8 @@ async function musicAction(action,extra){
    musicTracks=data.tracks||[];
    musicRenderQueue();
    $('musicApiResult').textContent='Tìm thấy '+musicTracks.length+' bài hát.';
+  }else if(action==='provider'){
+   $('musicApiResult').textContent=data.message||'Đã chuyển nguồn nhạc.';
   }else if(action==='configure'){
    $('musicApiKey').value='';
    $('musicApiKey').placeholder='API Key đã lưu · để trống để giữ nguyên';
@@ -590,20 +611,25 @@ async function musicAction(action,extra){
   else musicSetMessage(error.message,true);
  }finally{musicRequestBusy=false;}
 }
-$('musicProvider').addEventListener('change',()=>{
- if($('musicProvider').value==='jamendo'){
-  $('musicApiUrl').value='https://api.jamendo.com/v3.0/tracks/?format=json&limit=20&audioformat=mp31&include=licenses&client_id={api_key}';
-  $('musicSearchUrl').value='https://api.jamendo.com/v3.0/tracks/?format=json&limit=20&audioformat=mp31&search={query}&client_id={api_key}';
+$('musicProvider').addEventListener('change',async()=>{
+ const provider=$('musicProvider').value;
+ musicUpdateProviderUi();
+ if(provider==='jamendo'){
+  if(!$('musicApiUrl').value||$('musicApiUrl').value.includes('archive.org')){
+   $('musicApiUrl').value='https://api.jamendo.com/v3.0/tracks/?format=json&limit=20&audioformat=mp31&include=licenses&client_id={api_key}';
+   $('musicSearchUrl').value='https://api.jamendo.com/v3.0/tracks/?format=json&limit=20&audioformat=mp31&search={query}&client_id={api_key}';
+  }
   $('musicAuthHeader').value='';$('musicAuthPrefix').value='';
   $('musicApiKey').placeholder='Jamendo Client ID · lấy tại developer.jamendo.com';
   $('musicApiKeyLabel').textContent='Jamendo Client ID';
-  $('musicApiResult').textContent='Jamendo dùng Client ID trong tham số client_id qua HTTPS. Hãy nhập Client ID của ứng dụng đã đăng ký và xem trường License hiển thị dưới mỗi bài để tuân thủ giấy phép riêng của track.';
- }else{
-  $('musicApiUrl').value='';$('musicSearchUrl').value='';
-  $('musicAuthHeader').value='Authorization';$('musicAuthPrefix').value='Bearer ';
-  $('musicApiKey').placeholder='Nhập API Key · để trống để giữ key đã lưu';
+ }else if(provider==='custom'){
   $('musicApiKeyLabel').textContent='API Key';
+  $('musicApiKey').placeholder='Nhập API Key · để trống để giữ key đã lưu';
  }
+ try{
+  await musicRequest('provider',{provider});
+  if(provider==='internet_archive')musicSetMessage('Đã chọn Internet Archive. Nhập tên bài hát để tìm kiếm ngay.');
+ }catch(error){musicSetMessage('Không đổi được nguồn nhạc: '+error.message,true);}
 });
 $('musicSaveApi').addEventListener('click',()=>musicAction('configure',{
  api_url:$('musicApiUrl').value.trim(),search_url:$('musicSearchUrl').value.trim(),

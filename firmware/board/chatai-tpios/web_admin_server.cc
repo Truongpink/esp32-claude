@@ -557,6 +557,7 @@ esp_err_t MusicHandler(httpd_req_t* req) {
     if (action == "config_get") {
         chatai::music::ConfigView config;
         chatai::music::GetConfig(config);
+        cJSON_AddStringToObject(response, "provider", config.provider.c_str());
         cJSON_AddStringToObject(response, "api_url", config.api_url.c_str());
         cJSON_AddStringToObject(response, "search_url", config.search_url.c_str());
         cJSON_AddStringToObject(response, "auth_header", config.auth_header.c_str());
@@ -567,6 +568,9 @@ esp_err_t MusicHandler(httpd_req_t* req) {
         SendJson(req, response);
         if (root) cJSON_Delete(root);
         return ESP_OK;
+    } else if (action == "provider") {
+        ok = chatai::music::SetProvider(string_value("provider"), error);
+        if (ok) cJSON_AddStringToObject(response, "message", "Đã chuyển nguồn nhạc.");
     } else if (action == "configure") {
         std::string submitted_key = string_value("api_key");
         ok = chatai::music::Configure(string_value("api_url"), string_value("search_url"),
