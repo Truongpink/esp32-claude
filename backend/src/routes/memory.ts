@@ -10,14 +10,15 @@ memoryRouter.use(requireDevice);
 
 memoryRouter.get("/v1/memory", async (req, res) => {
   const type = req.query.type === undefined ? undefined : memoryType.safeParse(req.query.type);
-  const limit = z.coerce.number().int().min(1).max(100).catch(100).parse(req.query.limit);
+  const limit = z.coerce.number().int().min(1).max(10).catch(10).parse(req.query.limit);
+  const offset = z.coerce.number().int().min(0).max(100).catch(0).parse(req.query.offset);
   const query = z.string().trim().max(120).catch("").parse(req.query.q);
   if (type && !type.success) {
     res.status(400).json({ ok: false, error: { code: "invalid_memory_type", message: "Unsupported memory type." } });
     return;
   }
   try {
-    const result = await listMemoryEntries(req.deviceId!, type?.success ? type.data : undefined, query, limit);
+    const result = await listMemoryEntries(req.deviceId!, type?.success ? type.data : undefined, query, limit, offset);
     res.json({ ok: true, total: result.total, matched: result.matched, entries: result.entries });
   } catch {
     res.status(503).json({ ok: false, error: { code: "memory_unavailable", message: "Persistent memory is temporarily unavailable." } });
