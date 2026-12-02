@@ -112,6 +112,7 @@ int GapEventHandler(ble_gap_event* event, void*) {
 
 esp_err_t BeginScan() {
     std::lock_guard<std::mutex> scan_lock(g_scan_mutex);
+    if (!g_scan_requested.load()) return ESP_ERR_INVALID_STATE;
     if (!g_host_synced.load()) return ESP_ERR_INVALID_STATE;
     if (g_scanning.load()) return ESP_OK;
 
@@ -149,7 +150,7 @@ void OnSync() {
     ESP_LOGI(kTag, "NimBLE host synchronized");
     if (g_scan_requested.load()) {
         const esp_err_t result = BeginScan();
-        if (result != ESP_OK) {
+        if (result != ESP_OK && g_scan_requested.load()) {
             g_scan_requested.store(false);
             g_last_error.store(result);
             ESP_LOGW(kTag, "Deferred BLE scan could not start: %s",
