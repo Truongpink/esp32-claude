@@ -179,7 +179,8 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 <section id="geminiLogSection" class="hidden">
 <h2>Nhật ký chẩn đoán Gemini</h2>
 <p>Nhật ký gần nhất lưu trong RAM (tối đa 32 sự kiện), tự cập nhật mỗi 2 giây. Nhật ký mất khi ESP32 khởi động lại; không ghi API key hoặc nội dung âm thanh.</p>
-<div class="inline"><button id="refreshGeminiLogs" class="secondary" type="button">Làm mới</button><button id="clearGeminiLogs" class="secondary" type="button">Xóa nhật ký</button></div>
+<div class="inline"><button id="refreshGeminiLogs" class="secondary" type="button">Làm mới</button><button id="copyGeminiLogs" class="secondary" type="button">Sao chép tất cả</button><button id="clearGeminiLogs" class="secondary" type="button">Xóa nhật ký</button></div>
+<small id="geminiCopyStatus" aria-live="polite"></small>
 <div id="geminiLogs" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:12px">Chưa có nhật ký.</div>
 </section>
 
@@ -523,6 +524,32 @@ $('saveAudio').addEventListener('click',async()=>{
  }catch(error){$('audioResult').textContent='Không lưu được cấu hình âm thanh: '+error.message;}
  finally{button.disabled=false;}
 });
+let geminiLogCopyText='';
+function geminiLogLine(entry){
+ const seconds=Math.floor(Number(entry.time_ms||0)/1000);
+ return '[+'+seconds+'s uptime] '+(entry.event||'event')+'\n'+(entry.detail||'');
+}
+async function copyGeminiText(text){
+ if(!text){$('geminiCopyStatus').textContent='Không có nhật ký để sao chép.';return false;}
+ try{
+  if(navigator.clipboard&&window.isSecureContext){
+   await navigator.clipboard.writeText(text);
+  }else{
+   const area=document.createElement('textarea');
+   area.value=text;area.setAttribute('readonly','');
+   area.style.position='fixed';area.style.opacity='0';area.style.left='-9999px';
+   document.body.appendChild(area);area.select();area.setSelectionRange(0,area.value.length);
+   const copied=document.execCommand('copy');area.remove();
+   if(!copied)throw Error('Trình duyệt không cấp quyền sao chép.');
+  }
+  $('geminiCopyStatus').textContent='Đã sao chép vào clipboard.';
+  return true;
+ }catch(error){
+  $('geminiCopyStatus').textContent='Không sao chép được: '+error.message;
+  return false;
+ }
+}
+$('copyGeminiLogs').addEventListener('click',()=>copyGeminiText(geminiLogCopyText));
 async function loadGeminiLogs(){
  if(otaInProgress||otaRestartPending||geminiLogsRequestInFlight)return;
  const target=$('geminiLogs');if(!target)return;
@@ -530,12 +557,17 @@ async function loadGeminiLogs(){
  try{
   const r=await fetch('/api/gemini/logs',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
   const data=await r.json(),entries=data.entries||[];target.replaceChildren();
-  if(!entries.length){target.textContent='Chưa có sự kiện Gemini được ghi nhận.';return;}
-  for(const entry of entries.slice().reverse()){
+  const ordered=entries.slice().reverse();
+  geminiLogCopyText=ordered.map(geminiLogLine).join('\n\n');
+  $('geminiCopyStatus').textContent='';
+  if(!ordered.length){target.textContent='Chưa có sự kiện Gemini được ghi nhận.';return;}
+  for(const entry of ordered){
    const row=document.createElement('div');row.style.cssText='padding:9px 0;border-bottom:1px solid #303b4d';
    const heading=document.createElement('strong');heading.textContent='[+'+Math.floor(Number(entry.time_ms||0)/1000)+'s uptime] '+(entry.event||'event');
    const detail=document.createElement('div');detail.className='muted';detail.textContent=entry.detail||'';
-   row.append(heading,detail);target.appendChild(row);
+   const copy=document.createElement('button');copy.type='button';copy.className='secondary';copy.textContent='Sao chép dòng';copy.style.cssText='margin-top:6px;padding:5px 10px;font-size:12px';
+   copy.addEventListener('click',()=>copyGeminiText(geminiLogLine(entry)));
+   row.append(heading,detail,copy);target.appendChild(row);
   }
  }catch(e){target.textContent='Không tải được nhật ký: '+e.message;}
  finally{geminiLogsRequestInFlight=false;}
