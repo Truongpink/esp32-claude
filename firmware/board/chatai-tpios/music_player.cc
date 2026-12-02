@@ -891,7 +891,7 @@ private:
         const std::string lucene =
             "mediatype:audio AND (licenseurl:http*creativecommons.org/licenses/by/* OR "
             "licenseurl:http*creativecommons.org/publicdomain/zero/1.0*) AND "
-            "(title:\\"" + phrase + "\\" OR creator:\\"" + phrase + "\\")";
+            "(title:\"" + phrase + "\" OR creator:\"" + phrase + "\")";
         const std::string endpoint =
             "https://archive.org/advancedsearch.php?q=" + PercentEncode(lucene) +
             "&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&fl%5B%5D=licenseurl"
