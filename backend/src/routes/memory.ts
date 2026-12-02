@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireDevice } from "../auth/device-auth.js";
 import { db } from "../firestore/client.js";
-import { readMemory, saveMemory } from "../tools/memory.js";
+import { listMemoryEntries, readMemory, saveMemory } from "../tools/memory.js";
 
 export const memoryRouter = Router();
 const memoryType = z.enum(["session", "long_term", "user_preferences", "project_knowledge"]);
@@ -10,14 +10,15 @@ memoryRouter.use(requireDevice);
 
 memoryRouter.get("/v1/memory", async (req, res) => {
   const type = req.query.type === undefined ? undefined : memoryType.safeParse(req.query.type);
-  const limit = z.coerce.number().int().min(1).max(4).catch(4).parse(req.query.limit);
+  const limit = z.coerce.number().int().min(1).max(100).catch(100).parse(req.query.limit);
+  const query = z.string().trim().max(120).catch("").parse(req.query.q);
   if (type && !type.success) {
     res.status(400).json({ ok: false, error: { code: "invalid_memory_type", message: "Unsupported memory type." } });
     return;
   }
   try {
-    const result = await readMemory(req.deviceId!, type?.success ? type.data : undefined);
-    res.json({ ok: true, entries: result.entries.slice(0, limit) });
+    const result = await listMemoryEntries(req.deviceId!, type?.success ? type.data : undefined, query, limit);
+    res.json({ ok: true, total: result.total, matched: result.matched, entries: result.entries });
   } catch {
     res.status(503).json({ ok: false, error: { code: "memory_unavailable", message: "Persistent memory is temporarily unavailable." } });
   }
