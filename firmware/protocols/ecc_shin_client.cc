@@ -303,7 +303,7 @@ bool EccShinClient::ListMemoryEntries(const std::string& type, const std::string
                                       std::string& response, std::string& failure_reason) {
     if ((!type.empty() && type != "session" && type != "long_term" &&
          type != "user_preferences" && type != "project_knowledge") ||
-        query.size() > 120 || offset < 0 || offset > 100) {
+        query.size() > 480 || offset < 0 || offset > 100) {
         failure_reason = "invalid_memory_query";
         return false;
     }
