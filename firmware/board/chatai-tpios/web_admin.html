@@ -593,7 +593,7 @@ async function musicAction(action,extra){
 $('musicProvider').addEventListener('change',()=>{
  if($('musicProvider').value==='jamendo'){
   $('musicApiUrl').value='https://api.jamendo.com/v3.0/tracks/?format=json&limit=20&audioformat=mp31&include=licenses&client_id={api_key}';
-  $('musicSearchUrl').value='https://api.jamendo.com/v3.0/tracks/?format=json&limit=20&audioformat=mp31&namesearch={query}&client_id={api_key}';
+  $('musicSearchUrl').value='https://api.jamendo.com/v3.0/tracks/?format=json&limit=20&audioformat=mp31&search={query}&client_id={api_key}';
   $('musicAuthHeader').value='';$('musicAuthPrefix').value='';
   $('musicApiKey').placeholder='Jamendo Client ID · lấy tại developer.jamendo.com';
   $('musicApiKeyLabel').textContent='Jamendo Client ID';
@@ -923,7 +923,7 @@ async function loadAdmin(loadConfig=false){
   else{$('wifiStatusPanel').classList.remove('hidden');$('wifiLiveStatus').textContent='Không nhận được dữ liệu Wi-Fi mới từ ESP32: '+e.message;}
   return;
  }
- $('adminSection').classList.remove('hidden');$('geminiSection').classList.remove('hidden');$('geminiLogSection').classList.remove('hidden');$('eccMemorySection').classList.remove('hidden');$('helpSection').classList.remove('hidden');$('otaSection').classList.remove('hidden');
+ $('adminSection').classList.remove('hidden');$('geminiSection').classList.remove('hidden');$('geminiLogSection').classList.remove('hidden');$('eccMemorySection').classList.remove('hidden');$('helpSection').classList.remove('hidden');$('otaSection').classList.remove('hidden');$('musicSection').classList.remove('hidden');
  renderWifiStatus(status);
  $('wifiSection').classList.remove('hidden');
  const dnsTls=status.gemini_transport==='connected'?'DNS/TCP/TLS và WebSocket handshake: Thành công':

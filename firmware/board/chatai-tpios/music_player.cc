@@ -472,8 +472,8 @@ public:
                 return true;
             }
             if (IsEmptyTrackList(context.body)) {
-                api_state = "CONNECTED";
-                error = "API đã kết nối nhưng truy vấn kiểm tra chưa trả về bài hát.";
+                api_state = "UNVERIFIED";
+                error = "API đã phản hồi nhưng chưa có bài hát để xác minh luồng âm thanh.";
                 SetApiState(api_state, error);
                 return true;
             }
@@ -485,8 +485,10 @@ public:
             return false;
         }
 
-        api_state = context.error.find("API URL cần API Key") != std::string::npos
-            ? "NEEDS_CONFIG" : (status == 401 || status == 403 ? "ERROR" : "UNSUPPORTED");
+        api_state = context.error.find("API URL cần API Key") != std::string::npos ||
+                    status == 401 || status == 403 || status == 404
+            ? "NEEDS_CONFIG"
+            : (status >= 400 && status < 500 && status != 429 ? "UNSUPPORTED" : "UNVERIFIED");
         error = !context.error.empty() ? context.error :
                 status ? "API trả về HTTP " + std::to_string(status) :
                 "Không kết nối được API qua HTTPS.";
@@ -524,8 +526,10 @@ public:
                 ? (context.oversized ? "API trả về dữ liệu quá lớn." :
                    "Không tìm kiếm được bài hát (HTTP " + std::to_string(status) + ").")
                 : context.error;
-            const std::string state = context.error.find("API URL cần API Key") != std::string::npos
-                ? "NEEDS_CONFIG" : (status == 401 || status == 403 ? "ERROR" : "UNSUPPORTED");
+            const std::string state = context.error.find("API URL cần API Key") != std::string::npos ||
+                status == 401 || status == 403 || status == 404
+                ? "NEEDS_CONFIG"
+                : (status >= 400 && status < 500 && status != 429 ? "UNSUPPORTED" : "UNVERIFIED");
             SetApiState(state, error);
             return false;
         }
@@ -536,8 +540,8 @@ public:
                 std::lock_guard<std::mutex> lock(mutex_);
                 tracks_.clear();
                 current_index_ = 0;
-                api_state_ = "CONNECTED";
-                error_.clear();
+                api_state_ = "UNVERIFIED";
+                error_ = "Chưa có kết quả để xác minh URL stream.";
                 return true;
             }
             error = "API đã phản hồi nhưng JSON không có danh sách bài hát hoặc trường audio_url.";
@@ -550,8 +554,8 @@ public:
             std::lock_guard<std::mutex> lock(mutex_);
             tracks_ = std::move(found);
             current_index_ = 0;
-            api_state_ = "PLAYABLE";
-            error_.clear();
+            api_state_ = "UNVERIFIED";
+            error_ = "Đã tìm thấy bài hát; cần giải mã thành công luồng MP3 để xác nhận PLAYABLE.";
         }
         return true;
     }
@@ -1006,16 +1010,23 @@ private:
             error = context.error.empty()
                 ? "Không tải được luồng nhạc qua HTTPS (HTTP " + std::to_string(status) + ")."
                 : context.error;
+            const std::string state = (status == 401 || status == 403 || status == 404)
+                ? "NEEDS_CONFIG"
+                : (status >= 400 && status < 500 && status != 429 ? "UNSUPPORTED" : "UNVERIFIED");
+            SetApiState(state, error);
             return false;
         }
         if (!context.error.empty()) {
             error = context.error;
+            SetApiState("UNSUPPORTED", error);
             return false;
         }
         if (!context.decoder_info_ready) {
             error = "API không trả về khung MP3 có thể giải mã.";
+            SetApiState("UNSUPPORTED", error);
             return false;
         }
+        SetApiState("PLAYABLE", "");
         return true;
     }
 
