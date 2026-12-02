@@ -50,6 +50,7 @@ std::mutex ota_mutex;
 httpd_handle_t server = nullptr;
 std::mutex server_mutex;
 std::atomic<bool> restart_requested{false};
+std::atomic<bool> restart_armed{false};
 std::mutex gemini_status_mutex;
 GeminiRuntimeStatus gemini_runtime_status;
 struct GeminiDiagnosticEntry { uint64_t time_ms; std::string event; std::string detail; };
@@ -752,8 +753,12 @@ bool IsSameOrigin(httpd_req_t* req) {
 }
 
 void RestartAfterResponseTask(void*) {
-    vTaskDelay(pdMS_TO_TICKS(1200));
-    if (restart_requested.load()) {
+    // Do not restart until the HTTP acknowledgement has been sent successfully.
+    while (restart_requested.load() && !restart_armed.load()) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    if (restart_requested.load() && restart_armed.load()) {
+        vTaskDelay(pdMS_TO_TICKS(700));
         ESP_LOGW(TAG, "Restart requested from local Web Admin");
         esp_restart();
     }
@@ -789,6 +794,7 @@ esp_err_t RestartHandler(httpd_req_t* req) {
         SendError(req, "400 Bad Request", "Invalid restart request body");
         return ESP_OK;
     }
+    restart_armed.store(false);
     bool expected = false;
     if (!restart_requested.compare_exchange_strong(expected, true)) {
         SendError(req, "409 Conflict", "ESP32 đang xử lý yêu cầu khởi động lại.");
@@ -826,6 +832,7 @@ esp_err_t RestartHandler(httpd_req_t* req) {
         ESP_LOGW(TAG, "Could not send restart acknowledgement: %s", esp_err_to_name(sent));
         return ESP_FAIL;
     }
+    restart_armed.store(true);
     return ESP_OK;
 }
 
