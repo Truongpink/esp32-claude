@@ -46,12 +46,12 @@ button.secondary{background:linear-gradient(120deg,rgba(86,78,155,.8),rgba(35,89
 .hidden{display:none!important}.network{padding:10px 0;border-bottom:1px solid rgba(154,183,242,.16)}
 .actions{display:flex;flex-wrap:wrap;gap:8px}
 .bluetooth-device{padding:10px 0;border-bottom:1px solid rgba(154,183,242,.16);overflow-wrap:anywhere}.bluetooth-device strong{display:block;color:#eef5ff}.bluetooth-device small{display:block;color:var(--muted);margin-top:3px}.wifi-status{padding:14px;border:1px solid var(--line);border-radius:15px;background:rgba(5,12,30,.48);white-space:pre-wrap;line-height:1.7;overflow-wrap:anywhere}.bluetooth-meta{display:block;color:var(--muted);font-size:12px;line-height:1.55;margin-top:5px}
-.dock{position:fixed;z-index:20;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(650px,calc(100% - 28px));display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;padding:9px 9px;border:1px solid rgba(171,202,255,.4);border-radius:25px;background:linear-gradient(115deg,rgba(26,27,72,.83),rgba(17,45,77,.78),rgba(49,24,84,.82));backdrop-filter:blur(28px) saturate(155%);-webkit-backdrop-filter:blur(28px) saturate(155%);box-shadow:0 0 0 1px rgba(133,100,255,.16),0 0 26px rgba(78,118,255,.26),0 16px 48px rgba(0,0,0,.5),inset 0 1px rgba(255,255,255,.2)}
+.dock{position:fixed;z-index:20;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(650px,calc(100% - 28px));display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;padding:9px 9px;border:1px solid rgba(171,202,255,.4);border-radius:25px;background:linear-gradient(115deg,rgba(26,27,72,.83),rgba(17,45,77,.78),rgba(49,24,84,.82));backdrop-filter:blur(28px) saturate(155%);-webkit-backdrop-filter:blur(28px) saturate(155%);box-shadow:0 0 0 1px rgba(133,100,255,.16),0 0 26px rgba(78,118,255,.26),0 16px 48px rgba(0,0,0,.5),inset 0 1px rgba(255,255,255,.2)}
 .dock:before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1px;background:linear-gradient(100deg,#53dfff,#9672ff,#e58cff,#54e5ef);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;opacity:.8}
 .dock a{position:relative;min-width:0;min-height:55px;border-radius:17px;color:#c5d4f5;text-decoration:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:10px;font-weight:700;transition:background .18s,transform .18s,color .18s;text-shadow:0 1px 8px rgba(0,0,0,.3)}
 .dock a:active{transform:scale(.94);background:rgba(132,161,255,.2)}
 .dock .dock-icon{font-size:21px;line-height:1;text-shadow:0 0 12px rgba(103,215,255,.75)}
-body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .dock a[href="#wifiSection"],body:has(#geminiSection:target) .dock a[href="#geminiSection"],body:has(#otaSection:target) .dock a[href="#otaSection"],body:has(#geminiLogSection:target) .dock a[href="#geminiLogSection"],body:has(#musicSection:target) .dock a[href="#musicSection"]{color:#fff;background:linear-gradient(145deg,rgba(123,86,255,.55),rgba(40,172,228,.35));box-shadow:0 0 18px rgba(94,150,255,.34),inset 0 1px rgba(255,255,255,.2)}
+body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .dock a[href="#wifiSection"],body:has(#geminiSection:target) .dock a[href="#geminiSection"],body:has(#otaSection:target) .dock a[href="#otaSection"],body:has(#geminiLogSection:target) .dock a[href="#geminiLogSection"],body:has(#eccMemorySection:target) .dock a[href="#eccMemorySection"],body:has(#musicSection:target) .dock a[href="#musicSection"]{color:#fff;background:linear-gradient(145deg,rgba(123,86,255,.55),rgba(40,172,228,.35));box-shadow:0 0 18px rgba(94,150,255,.34),inset 0 1px rgba(255,255,255,.2)}
 @media(min-width:760px){body{padding-top:30px}section{padding:24px;margin:17px 0}.dock{bottom:16px}}
 @media(max-width:520px){body{padding:12px 12px calc(100px + env(safe-area-inset-bottom))}header{padding:20px;border-radius:23px}header:after{right:17px;top:13px;font-size:37px}section{padding:16px;border-radius:19px;margin:12px 0}.dock{width:calc(100% - 20px);bottom:calc(7px + env(safe-area-inset-bottom));padding:7px 6px;border-radius:21px}.dock a{min-height:51px;font-size:9px}.dock .dock-icon{font-size:19px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition:none!important}}
@@ -184,6 +184,33 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 <div id="geminiLogs" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:12px">Chưa có nhật ký.</div>
 </section>
 
+<section id="eccMemorySection" class="hidden">
+<h2>ECC Shin · Quản lý bộ nhớ</h2>
+<p>Bộ nhớ tập trung trên ECC Shin Backend. Thao tác tại đây áp dụng trực tiếp lên dữ liệu của thiết bị đang cấu hình; Gemini vẫn dùng cơ chế memory_read và memory_save hiện tại.</p>
+<div id="eccMemorySummary" class="wifi-status" role="status" aria-live="polite">Chưa tải bộ nhớ.</div>
+<label for="eccMemorySearch">Tìm kiếm nội dung ký ức</label>
+<input id="eccMemorySearch" type="search" maxlength="120" placeholder="Nhập từ khóa cần tìm...">
+<label for="eccMemoryType">Phân loại</label>
+<select id="eccMemoryType">
+<option value="">Tất cả loại ký ức</option>
+<option value="session">Phiên hội thoại</option>
+<option value="long_term">Dài hạn</option>
+<option value="user_preferences">Sở thích người dùng</option>
+<option value="project_knowledge">Kiến thức dự án</option>
+</select>
+<div class="actions">
+<button id="eccMemorySearchButton" type="button">Tìm kiếm</button>
+<button id="eccMemoryRefresh" class="secondary" type="button">Làm mới</button>
+</div>
+<div id="eccMemoryEntries" aria-live="polite" style="margin-top:14px">Chưa có dữ liệu.</div>
+<div class="actions" style="justify-content:space-between;align-items:center">
+<button id="eccMemoryPrevious" class="secondary" type="button" disabled>← Trang trước</button>
+<small id="eccMemoryPage" class="muted">Trang 1</small>
+<button id="eccMemoryNext" class="secondary" type="button" disabled>Trang sau →</button>
+</div>
+<small class="muted">Mỗi trang tải tối đa 10 ký ức. Xóa cần xác nhận và không thể hoàn tác. Phiên bản này không chỉnh sửa nội dung để tránh làm sai định danh và cơ chế chống trùng lặp hiện tại.</small>
+</section>
+
 <section id="musicSection" class="hidden">
  <h2>Music · Trình phát nhạc</h2>
  <p>Không gian nghe nhạc của ChatAI TPIOS. Giao diện đã được chuẩn bị; kết nối phát nhạc sẽ được bật khi Music Core và nguồn nhạc được tích hợp, kiểm thử trên firmware.</p>
@@ -255,6 +282,7 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 <a href="#"><span class="dock-icon" aria-hidden="true">⌂</span><span>Tổng quan</span></a>
 <a href="#wifiSection"><span class="dock-icon" aria-hidden="true">⌁</span><span>Wi-Fi</span></a>
 <a href="#geminiSection"><span class="dock-icon" aria-hidden="true">✧</span><span>Gemini</span></a>
+<a href="#eccMemorySection"><span class="dock-icon" aria-hidden="true">🧠</span><span>Bộ nhớ</span></a>
  <a href="#musicSection"><span class="dock-icon" aria-hidden="true">♫</span><span>Music</span></a>
 <a href="#otaSection"><span class="dock-icon" aria-hidden="true">↥</span><span>OTA</span></a>
 <a href="#geminiLogSection"><span class="dock-icon" aria-hidden="true">≋</span><span>Nhật ký</span></a>
@@ -574,6 +602,78 @@ async function loadGeminiLogs(){
 }
 $('refreshGeminiLogs').addEventListener('click',loadGeminiLogs);
 $('clearGeminiLogs').addEventListener('click',async()=>{try{const r=await fetch('/api/gemini/logs/clear',{method:'POST'});if(!r.ok)throw Error('HTTP '+r.status);await loadGeminiLogs();}catch(e){$('geminiLogs').textContent='Không xóa được nhật ký: '+e.message;}});
+let eccMemoryOffset=0,eccMemoryMatched=0,eccMemoryRequestInFlight=false;
+const eccMemoryPageSize=10;
+const eccMemoryTypeLabels={session:'Phiên hội thoại',long_term:'Dài hạn',user_preferences:'Sở thích người dùng',project_knowledge:'Kiến thức dự án'};
+async function loadEccMemory(reset=false){
+ if(eccMemoryRequestInFlight||otaInProgress||otaRestartPending)return;
+ if(reset)eccMemoryOffset=0;
+ eccMemoryRequestInFlight=true;
+ const summary=$('eccMemorySummary'),target=$('eccMemoryEntries');
+ $('eccMemoryRefresh').disabled=true;$('eccMemorySearchButton').disabled=true;
+ summary.textContent='Đang tải bộ nhớ từ ECC Shin Backend...';
+ try{
+  const params=new URLSearchParams({offset:String(eccMemoryOffset)});
+  if($('eccMemoryType').value)params.set('type',$('eccMemoryType').value);
+  if($('eccMemorySearch').value.trim())params.set('q',$('eccMemorySearch').value.trim());
+  const response=await fetch('/api/ecc/memory?'+params.toString(),{cache:'no-store'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||'HTTP '+response.status);
+  const entries=Array.isArray(data.entries)?data.entries:[];
+  eccMemoryMatched=Number(data.matched||0);
+  summary.textContent='Tổng ký ức: '+Number(data.total||0)+' · Kết quả phù hợp: '+eccMemoryMatched;
+  target.replaceChildren();
+  if(!entries.length){
+   target.textContent='Không tìm thấy ký ức phù hợp.';
+  }else{
+   for(const entry of entries){
+    const card=document.createElement('article');
+    card.style.cssText='padding:14px 0;border-bottom:1px solid rgba(154,183,242,.2);overflow-wrap:anywhere';
+    const heading=document.createElement('strong');
+    heading.textContent=(eccMemoryTypeLabels[entry.memory_type]||entry.memory_type||'Không phân loại')+
+     ' · Mức quan trọng '+Number(entry.importance??0)+'/100';
+    const meta=document.createElement('small');meta.className='muted';
+    meta.style.display='block';
+    meta.textContent='Cập nhật: '+(entry.updated_at||'Không có thời gian');
+    const content=document.createElement('p');
+    content.style.cssText='white-space:pre-wrap;margin:9px 0;color:#f1f4ff';
+    const text=entry.content&&typeof entry.content==='object'?entry.content.text:entry.content;
+    content.textContent=String(text??'');
+    const actions=document.createElement('div');actions.className='actions';
+    const remove=document.createElement('button');remove.type='button';remove.className='secondary';
+    remove.textContent='Xóa ký ức';remove.style.cssText='margin-top:4px;background:linear-gradient(120deg,#743b62,#8d4545)';
+    remove.addEventListener('click',()=>deleteEccMemory(entry.id,heading.textContent));
+    actions.appendChild(remove);card.append(heading,meta,content,actions);target.appendChild(card);
+   }
+  }
+  $('eccMemoryPage').textContent='Trang '+(Math.floor(eccMemoryOffset/eccMemoryPageSize)+1);
+  $('eccMemoryPrevious').disabled=eccMemoryOffset===0;
+  $('eccMemoryNext').disabled=eccMemoryOffset+entries.length>=Math.min(eccMemoryMatched,100)||entries.length<eccMemoryPageSize;
+ }catch(error){
+  target.textContent='Không tải được bộ nhớ: '+error.message;
+  summary.textContent='Kiểm tra kết nối backend và cấu hình ECC Shin trong mục Gemini.';
+  $('eccMemoryPrevious').disabled=true;$('eccMemoryNext').disabled=true;
+ }finally{
+  eccMemoryRequestInFlight=false;
+  $('eccMemoryRefresh').disabled=false;$('eccMemorySearchButton').disabled=false;
+ }
+}
+async function deleteEccMemory(id,label){
+ if(!id||!confirm('Xóa vĩnh viễn ký ức này?\n\n'+label+'\n\nThao tác không thể hoàn tác.'))return;
+ try{
+  const response=await fetch('/api/ecc/memory/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||'HTTP '+response.status);
+  $('eccMemorySummary').textContent='Đã xóa ký ức. Đang cập nhật danh sách...';
+  await loadEccMemory(false);
+ }catch(error){$('eccMemorySummary').textContent='Không xóa được ký ức: '+error.message;}
+}
+$('eccMemorySearchButton').addEventListener('click',()=>loadEccMemory(true));
+$('eccMemoryRefresh').addEventListener('click',()=>loadEccMemory(false));
+$('eccMemorySearch').addEventListener('keydown',event=>{if(event.key==='Enter')loadEccMemory(true);});
+$('eccMemoryType').addEventListener('change',()=>loadEccMemory(true));
+$('eccMemoryPrevious').addEventListener('click',()=>{eccMemoryOffset=Math.max(0,eccMemoryOffset-eccMemoryPageSize);loadEccMemory(false);});
+$('eccMemoryNext').addEventListener('click',()=>{eccMemoryOffset=Math.min(90,eccMemoryOffset+eccMemoryPageSize);loadEccMemory(false);});
 let modelListRequestInFlight=false;
 function renderGeminiModels(models, selected, verified){
  const select=$('model');
@@ -675,7 +775,7 @@ async function loadAdmin(loadConfig=false){
   else{$('wifiStatusPanel').classList.remove('hidden');$('wifiLiveStatus').textContent='Không nhận được dữ liệu Wi-Fi mới từ ESP32: '+e.message;}
   return;
  }
- $('adminSection').classList.remove('hidden');$('geminiSection').classList.remove('hidden');$('geminiLogSection').classList.remove('hidden');$('helpSection').classList.remove('hidden');$('otaSection').classList.remove('hidden');
+ $('adminSection').classList.remove('hidden');$('geminiSection').classList.remove('hidden');$('geminiLogSection').classList.remove('hidden');$('eccMemorySection').classList.remove('hidden');$('helpSection').classList.remove('hidden');$('otaSection').classList.remove('hidden');
  renderWifiStatus(status);
  $('wifiSection').classList.remove('hidden');
  const dnsTls=status.gemini_transport==='connected'?'DNS/TCP/TLS và WebSocket handshake: Thành công':
