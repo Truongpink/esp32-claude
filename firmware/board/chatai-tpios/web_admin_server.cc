@@ -424,7 +424,7 @@ esp_err_t EccMemoryGetHandler(httpd_req_t* req) {
         return ESP_OK;
     }
     const std::string type(type_text);
-    const std::string search = DecodeQueryValue(search_text);
+    const std::string search = DecodeQueryValue(std::string(search_text.data()));
     if (search.size() > 480) {
         SendError(req, "400 Bad Request", "Memory search query is too long");
         return ESP_OK;
