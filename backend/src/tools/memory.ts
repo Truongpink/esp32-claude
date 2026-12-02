@@ -32,7 +32,17 @@ export async function listMemoryEntries(deviceId: string, type?: string, query?:
   const parsedType = type === undefined ? undefined : typeSchema.parse(type);
   const normalizedQuery = query?.trim().toLocaleLowerCase("vi-VN") ?? "";
   const snapshot = await db().collection("memory_entries").where("device_id", "==", deviceId).get();
-  const all = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+  const all = snapshot.docs.map(doc => {
+    const data = doc.data();
+    return {
+      id: doc.id,
+      memory_type: data.memory_type,
+      content: data.content,
+      importance: data.importance,
+      created_at: data.created_at,
+      updated_at: data.updated_at
+    };
+  });
   const filtered = all
     .filter(entry => !parsedType || entry.memory_type === parsedType)
     .filter(entry => !normalizedQuery || String((entry.content as { text?: unknown } | undefined)?.text ?? "")
