@@ -65,10 +65,13 @@ bool EccShinClient::IsConfigured() const {
 
 bool EccShinClient::RequestJson(const std::string& url, esp_http_client_method_t method,
                                 const std::string& body, const std::string& bearer,
-                                int& status, std::string& response) {
+                                int& status, std::string& response, std::string* failure_reason) {
     status = 0;
     response.clear();
-    if (body.size() > kMaxRequestBytes) return false;
+    if (body.size() > kMaxRequestBytes) {
+        if (failure_reason) *failure_reason = "request_too_large";
+        return false;
+    }
     HttpResponseContext context;
     esp_http_client_config_t config{};
     config.url = url.c_str();
@@ -80,7 +83,10 @@ bool EccShinClient::RequestJson(const std::string& url, esp_http_client_method_t
     config.disable_auto_redirect = true;
     config.crt_bundle_attach = esp_crt_bundle_attach;
     esp_http_client_handle_t client = esp_http_client_init(&config);
-    if (!client) return false;
+    if (!client) {
+        if (failure_reason) *failure_reason = "http_client_init_failed";
+        return false;
+    }
     esp_err_t result = ESP_OK;
     if (!body.empty()) result = esp_http_client_set_header(client, "Content-Type", "application/json");
     if (result == ESP_OK && !bearer.empty()) {
@@ -93,7 +99,12 @@ bool EccShinClient::RequestJson(const std::string& url, esp_http_client_method_t
     if (result == ESP_OK) result = esp_http_client_perform(client);
     status = esp_http_client_get_status_code(client);
     esp_http_client_cleanup(client);
-    if (result != ESP_OK || context.oversized) return false;
+    if (result != ESP_OK || context.oversized) {
+        if (failure_reason) *failure_reason = context.oversized
+            ? "response_too_large"
+            : std::string("http_transport_") + esp_err_to_name(result);
+        return false;
+    }
     response = std::move(context.body);
     return true;
 }
@@ -161,8 +172,7 @@ bool EccShinClient::SessionRequest(esp_http_client_method_t method, const std::s
         return false;
     }
     const bool sent = RequestJson(base_url + "/v1/sessions/current?provider=gemini_live",
-                                  method, body, access_token_, status, response);
-    if (!sent && failure_reason) *failure_reason = "http_transport_failed";
+                                  method, body, access_token_, status, response, failure_reason);
     return sent;
 }
 
