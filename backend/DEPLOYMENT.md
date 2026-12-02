@@ -9,21 +9,19 @@ Already in the repository:
 - Backend routes: health, device authentication, tool execution, persistent memory and session-handle lifecycle.
 - Device authentication: SHA-256 digest comparison and 15-minute HS256 JWT.
 - Tool adapters: `web_search`, `gold_price`, `fuel_price`, `memory_read`, `memory_save`.
-- Supabase migrations: core schema plus memory-tool audit/index update.
-- Firmware bridge: ECC credentials in NVS, JWT refresh, HTTPS tool requests, Gemini Live function responses and memory function declarations.
+- Supabase migrations: core schema, memory-tool audit/index update, and uniqueness constraints for per-device sessions and deduplicated memory.
+- Firmware bridge: ECC credentials in NVS, JWT refresh, HTTPS tool requests, Gemini Live function responses and memory declarations. Function Calls are processed on a bounded FreeRTOS worker queue; session-resumption updates are queued for backend persistence.
 
 Still required before a real device call can succeed:
 
-1. A Supabase project with both migrations applied.
+1. A Supabase project with all three migrations applied.
 2. A Cloud Run service with required secrets/environment configured.
 3. A device row provisioned in `public.devices`.
 4. ECC backend URL, device ID and device secret saved to the ESP32.
-5. For Gemini memory tools, migration `202612020002_ecc_shin_memory_sessions.sql` must be applied.
-6. Session-handle APIs are available, but automatic Gemini Live session capture/resume is not yet wired into firmware.
-7. A firmware build containing the current `main` commit, then a user-performed flash/OTA.
-8. A valid official JSON feed URL for gold/fuel if those two tools are to return prices.
+5. A firmware build containing the current `main` commit, then a user-performed flash/OTA.
+6. A valid official JSON feed URL for gold/fuel if those two tools are to return prices.
 
-The first migration creates session and memory tables. The second migration enables memory-tool audit records and the associated index. Memory CRUD and session-handle APIs are implemented; automatic session-handle exchange with Gemini Live remains a firmware integration task.
+The first migration creates session and memory tables. The second enables memory-tool audit records and an index. The third deduplicates existing records and adds unique indexes required by per-device session and memory upserts.
 
 ## 1. Local checks (no cloud required)
 
@@ -37,7 +35,7 @@ npm test
 npm run build
 ```
 
-These commands have not been run as part of this repository review. The existing tests cover credential hashing, tool request validation and price-feed validation with mocked HTTP responses. They do not yet provide full route-level or hardware end-to-end coverage.
+These commands have not been run as part of this repository review. The existing tests cover credential hashing, tool request validation, price-feed validation with mocked HTTP responses, and memory-content safety. They do not yet provide full route-level or hardware end-to-end coverage.
 
 To start the backend locally, provide the required environment variables:
 
@@ -58,8 +56,10 @@ Do not apply this to production until explicitly approved.
 1. Open the intended Supabase project.
 2. Open SQL Editor.
 3. Review and run `supabase/migrations/202612020001_ecc_shin_core.sql` once.
-4. Confirm that these tables exist: `devices`, `conversation_sessions`, `memory_entries`, `tool_audit_logs`.
-5. Confirm RLS is enabled. The migration revokes table access from `anon` and `authenticated`, and grants it to `service_role`.
+4. Review and run `supabase/migrations/202612020002_ecc_shin_memory_sessions.sql` once.
+5. Review and run `supabase/migrations/202612020003_ecc_shin_unique_memory_sessions.sql` once.
+6. Confirm that these tables exist: `devices`, `conversation_sessions`, `memory_entries`, `tool_audit_logs`.
+7. Confirm RLS is enabled. The migrations revoke table access from `anon` and `authenticated`, and grant it to `service_role`.
 
 Keep the Supabase service-role key private. It belongs only in the backend secret store, never in firmware or Web Admin.
 
@@ -190,11 +190,12 @@ Only after the user has approved and performed the firmware build and flash/OTA:
 
 ## 8. Known limitations to resolve in a later approved code batch
 
-- Tool execution is synchronous inside the Gemini WebSocket message handler. A backend request can block for up to 25 seconds; this can increase response latency and delays handling of a cancellation event while the call is running.
-- Tool-call cancellation is currently logged but does not abort an in-progress HTTP request.
+- The ECC worker queue has a bounded depth of two. If it is full, the tool-call event is rejected rather than blocking the WebSocket receive callback.
+- Cancellation invalidates queued results and suppresses responses, but cannot interrupt an HTTP request already in progress; each HTTP request has an 8-second timeout.
+- Session resumption is used on the next `OpenAudioChannel` call. This patch does not add an independent reconnect supervisor after an unexpected socket drop.
 - Device secret is stored in NVS without verified flash/NVS encryption.
 - There are no route-level integration tests for auth/JWT/audit and no hardware end-to-end test yet.
 - Gold/fuel official JSON feed endpoints have not been identified or configured.
-- Session-handle APIs exist, but the firmware does not yet automatically capture and resume Gemini Live session handles.
+- Session handles are persisted in Supabase. If Gemini rejects an expired handle during setup, firmware clears it and retries once with a fresh session; this fallback has not yet been validated on physical hardware.
 
 Do not treat a healthy `/health` response or successful local unit tests as proof that the full ESP32-to-Gemini-to-ECC flow works.

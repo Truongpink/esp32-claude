@@ -1,7 +1,6 @@
 #include "ecc_shin_client.h"
 #include "settings.h"
 #include <esp_crt_bundle.h>
-#include <esp_http_client.h>
 #include <esp_timer.h>
 #include <algorithm>
 #include <cctype>
@@ -9,9 +8,9 @@
 #include <utility>
 
 namespace {
-constexpr size_t kMaxRequestBytes = 4096;
+constexpr size_t kMaxRequestBytes = 8192;
 constexpr size_t kMaxResponseBytes = 12 * 1024;
-constexpr int kHttpTimeoutMs = 25000;
+constexpr int kHttpTimeoutMs = 8000;
 struct HttpResponseContext { std::string body; bool oversized = false; };
 
 esp_err_t HttpEventHandler(esp_http_client_event_t* event) {
@@ -64,15 +63,16 @@ bool EccShinClient::IsConfigured() const {
     return valid;
 }
 
-bool EccShinClient::PostJson(const std::string& url, const std::string& body,
-                             const std::string& bearer, int& status, std::string& response) {
+bool EccShinClient::RequestJson(const std::string& url, esp_http_client_method_t method,
+                                const std::string& body, const std::string& bearer,
+                                int& status, std::string& response) {
     status = 0;
     response.clear();
-    if (body.empty() || body.size() > kMaxRequestBytes) return false;
+    if (body.size() > kMaxRequestBytes) return false;
     HttpResponseContext context;
     esp_http_client_config_t config{};
     config.url = url.c_str();
-    config.method = HTTP_METHOD_POST;
+    config.method = method;
     config.event_handler = HttpEventHandler;
     config.user_data = &context;
     config.timeout_ms = kHttpTimeoutMs;
@@ -81,19 +81,25 @@ bool EccShinClient::PostJson(const std::string& url, const std::string& body,
     config.crt_bundle_attach = esp_crt_bundle_attach;
     esp_http_client_handle_t client = esp_http_client_init(&config);
     if (!client) return false;
-    esp_err_t result = esp_http_client_set_header(client, "Content-Type", "application/json");
+    esp_err_t result = ESP_OK;
+    if (!body.empty()) result = esp_http_client_set_header(client, "Content-Type", "application/json");
     if (result == ESP_OK && !bearer.empty()) {
         std::string authorization = "Bearer " + bearer;
         result = esp_http_client_set_header(client, "Authorization", authorization.c_str());
         Wipe(authorization);
     }
-    if (result == ESP_OK) result = esp_http_client_set_post_field(client, body.data(), static_cast<int>(body.size()));
+    if (result == ESP_OK && !body.empty())
+        result = esp_http_client_set_post_field(client, body.data(), static_cast<int>(body.size()));
     if (result == ESP_OK) result = esp_http_client_perform(client);
     status = esp_http_client_get_status_code(client);
     esp_http_client_cleanup(client);
     if (result != ESP_OK || context.oversized) return false;
     response = std::move(context.body);
     return true;
+}
+bool EccShinClient::PostJson(const std::string& url, const std::string& body,
+                             const std::string& bearer, int& status, std::string& response) {
+    return RequestJson(url, HTTP_METHOD_POST, body, bearer, status, response);
 }
 
 bool EccShinClient::EnsureToken(const std::string& base_url, const std::string& device_id,
@@ -106,9 +112,8 @@ bool EccShinClient::EnsureToken(const std::string& base_url, const std::string& 
     cJSON_AddStringToObject(request, "deviceId", device_id.c_str());
     cJSON* secret_item = cJSON_AddStringToObject(request, "secret", secret.c_str());
     char* encoded = cJSON_PrintUnformatted(request);
-    if (secret_item && secret_item->valuestring) {
+    if (secret_item && secret_item->valuestring)
         std::fill(secret_item->valuestring, secret_item->valuestring + std::strlen(secret_item->valuestring), '\0');
-    }
     cJSON_Delete(request);
     if (!encoded) return false;
     std::string body(encoded);
@@ -117,15 +122,13 @@ bool EccShinClient::EnsureToken(const std::string& base_url, const std::string& 
     std::string response;
     const bool sent = PostJson(base_url + "/v1/auth/token", body, "", status, response);
     Wipe(body);
-    if (!sent || status != 200) {
-        Wipe(response);
-        return false;
-    }
+    if (!sent || status != 200) { Wipe(response); return false; }
     cJSON* root = cJSON_ParseWithLength(response.data(), response.size());
     const cJSON* token = root ? cJSON_GetObjectItemCaseSensitive(root, "accessToken") : nullptr;
     const cJSON* expires = root ? cJSON_GetObjectItemCaseSensitive(root, "expiresIn") : nullptr;
     if (!cJSON_IsString(token) || !token->valuestring || token->valuestring[0] == '\0') {
         if (root) cJSON_Delete(root);
+        Wipe(response);
         return false;
     }
     access_token_ = token->valuestring;
@@ -133,12 +136,74 @@ bool EccShinClient::EnsureToken(const std::string& base_url, const std::string& 
     token_expires_at_us_ = esp_timer_get_time() + static_cast<int64_t>(seconds) * 1000000LL;
     token_base_url_ = base_url;
     token_device_id_ = device_id;
-    if (token->valuestring) {
-        std::fill(token->valuestring, token->valuestring + std::strlen(token->valuestring), '\0');
-    }
+    std::fill(token->valuestring, token->valuestring + std::strlen(token->valuestring), '\0');
     cJSON_Delete(root);
     Wipe(response);
     return true;
+}
+
+bool EccShinClient::SessionRequest(esp_http_client_method_t method, const std::string& body,
+                                   int& status, std::string& response) {
+    Settings settings("ecc_shin", false);
+    std::string base_url = settings.GetString("backend_url");
+    std::string device_id = settings.GetString("device_id");
+    std::string secret = settings.GetString("device_secret");
+    while (!base_url.empty() && base_url.back() == '/') base_url.pop_back();
+    if (!ValidBaseUrl(base_url) || device_id.empty() || secret.size() < 32 || secret.size() > 256) {
+        Wipe(secret);
+        return false;
+    }
+    const bool authenticated = EnsureToken(base_url, device_id, secret);
+    Wipe(secret);
+    if (!authenticated) return false;
+    return RequestJson(base_url + "/v1/sessions/current?provider=gemini_live",
+                       method, body, access_token_, status, response);
+}
+
+bool EccShinClient::LoadSessionHandle(std::string& handle) {
+    handle.clear();
+    int status = 0;
+    std::string response;
+    if (!SessionRequest(HTTP_METHOD_GET, "", status, response) || status != 200) {
+        Wipe(response);
+        return false;
+    }
+    cJSON* root = cJSON_ParseWithLength(response.data(), response.size());
+    const cJSON* session = root ? cJSON_GetObjectItemCaseSensitive(root, "session") : nullptr;
+    const cJSON* value = cJSON_IsObject(session)
+        ? cJSON_GetObjectItemCaseSensitive(session, "session_handle") : nullptr;
+    if (cJSON_IsString(value) && value->valuestring && std::strlen(value->valuestring) <= 4096)
+        handle = value->valuestring;
+    if (cJSON_IsString(value) && value->valuestring)
+        std::fill(value->valuestring, value->valuestring + std::strlen(value->valuestring), '\0');
+    if (root) cJSON_Delete(root);
+    Wipe(response);
+    return true;
+}
+bool EccShinClient::SaveSessionHandle(const std::string& handle) {
+    if (handle.empty() || handle.size() > 4096) return false;
+    cJSON* root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "provider", "gemini_live");
+    cJSON_AddStringToObject(root, "sessionHandle", handle.c_str());
+    char* encoded = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!encoded) return false;
+    std::string body(encoded);
+    std::fill(encoded, encoded + std::strlen(encoded), '\0');
+    cJSON_free(encoded);
+    int status = 0;
+    std::string response;
+    const bool ok = SessionRequest(HTTP_METHOD_PUT, body, status, response) && status == 200;
+    Wipe(body);
+    Wipe(response);
+    return ok;
+}
+bool EccShinClient::ClearSessionHandle() {
+    int status = 0;
+    std::string response;
+    const bool ok = SessionRequest(HTTP_METHOD_DELETE, "", status, response) && status == 200;
+    Wipe(response);
+    return ok;
 }
 
 cJSON* EccShinClient::ExecuteTool(const std::string& tool, const cJSON* input) {
@@ -158,7 +223,6 @@ cJSON* EccShinClient::ExecuteTool(const std::string& tool, const cJSON* input) {
         return MakeError("Device authentication failed or the ECC Shin backend is unavailable. Check the device credentials and backend status.", "device_auth_failed");
     }
     Wipe(secret);
-
     cJSON* request = cJSON_CreateObject();
     cJSON_AddStringToObject(request, "tool", tool.c_str());
     cJSON_AddItemToObject(request, "input",
@@ -172,7 +236,6 @@ cJSON* EccShinClient::ExecuteTool(const std::string& tool, const cJSON* input) {
     std::string response;
     bool sent = PostJson(base_url + "/v1/tools/execute", body, access_token_, status, response);
     Wipe(body);
-
     if (sent && status == 401) {
         Reset();
         Settings retry_settings("ecc_shin", false);
@@ -194,9 +257,9 @@ cJSON* EccShinClient::ExecuteTool(const std::string& tool, const cJSON* input) {
             } else sent = false;
         } else sent = false;
     }
-    if (!sent) return MakeError("ECC Shin backend request failed or timed out. Check Wi-Fi and backend availability.", "backend_unavailable");
-
+    if (!sent) { Wipe(response); return MakeError("ECC Shin backend request failed or timed out. Check Wi-Fi and backend availability.", "backend_unavailable"); }
     cJSON* root = cJSON_ParseWithLength(response.data(), response.size());
+    Wipe(response);
     if (status == 200 && cJSON_IsObject(root) &&
         cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "ok"))) {
         cJSON* result = cJSON_CreateObject();

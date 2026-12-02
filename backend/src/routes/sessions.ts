@@ -16,7 +16,7 @@ sessionsRouter.get("/v1/sessions/current", async (req, res) => {
       .select("id,provider,session_handle,expires_at,updated_at")
       .eq("device_id", req.deviceId!).eq("provider", provider.data)
       .or(`expires_at.is.null,expires_at.gt.${now}`)
-      .order("updated_at", { ascending: false }).limit(1).maybeSingle();
+      .maybeSingle();
     if (error) throw error;
     res.json({ ok: true, session: data ?? null });
   } catch {
@@ -32,26 +32,16 @@ sessionsRouter.put("/v1/sessions/current", async (req, res) => {
   }).safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ ok: false, error: { code: "invalid_session", message: "Provide a valid provider, session handle and optional expiry." } }); return; }
   try {
-    const { data: existing, error: readError } = await getSupabase().from("conversation_sessions")
-      .select("id").eq("device_id", req.deviceId!).eq("provider", parsed.data.provider)
-      .order("updated_at", { ascending: false }).limit(1).maybeSingle();
-    if (readError) throw readError;
     const payload = {
       device_id: req.deviceId!, provider: parsed.data.provider,
-      session_handle: parsed.data.sessionHandle, expires_at: parsed.data.expiresAt ?? null,
+      session_handle: parsed.data.sessionHandle, expires_at: parsed.data.expiresAt ?? new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
       updated_at: new Date().toISOString()
     };
-    if (existing) {
-      const { data, error } = await getSupabase().from("conversation_sessions").update(payload).eq("id", existing.id)
-        .select("id,provider,session_handle,expires_at,updated_at").single();
-      if (error) throw error;
-      res.status(200).json({ ok: true, session: data });
-    } else {
-      const { data, error } = await getSupabase().from("conversation_sessions").insert(payload)
-        .select("id,provider,session_handle,expires_at,updated_at").single();
-      if (error) throw error;
-      res.status(200).json({ ok: true, session: data });
-    }
+    const { data, error } = await getSupabase().from("conversation_sessions")
+      .upsert(payload, { onConflict: "device_id,provider" })
+      .select("id,provider,session_handle,expires_at,updated_at").single();
+    if (error) throw error;
+    res.status(200).json({ ok: true, session: data });
   } catch {
     res.status(503).json({ ok: false, error: { code: "session_save_failed", message: "Session state could not be saved." } });
   }

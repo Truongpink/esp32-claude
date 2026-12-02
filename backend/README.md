@@ -10,11 +10,11 @@ ECC Shin is the server-side companion for ChatAI TPIOS. The current integration 
 ## Current implementation status
 
 - Backend API, device-secret authentication, short-lived JWTs, tool execution and audit logging: implemented.
-- Supabase schema for devices, sessions, memory entries and tool audit: migration authored, not applied automatically.
-- ESP32 ECC client and Gemini Live tool declarations/response bridge: committed.
+- Supabase schema for devices, sessions, memory entries and tool audit: migrations authored, not applied automatically.
+- ESP32 ECC client and Gemini Live tool declarations/response bridge: committed. Tool HTTP work runs on a bounded FreeRTOS worker queue, outside the WebSocket receive callback.
 - Cloud Run deployment, Supabase migration, device provisioning and firmware build/flash: operator steps; none are performed by this repository workflow.
-- Device-scoped memory read/write/delete APIs and Gemini memory tools: implemented in source; require migration `202612020002_ecc_shin_memory_sessions.sql`.
-- Session-handle read/save/clear APIs: implemented in source; the current firmware does not yet automatically capture and resume Gemini Live session handles.
+- Device-scoped memory read/write/delete APIs and Gemini memory tools: implemented in source; memory writes reject common credential patterns and upsert by a SHA-256 content fingerprint, and retain at most 100 ranked entries per device. Requires migrations `202612020002` and `202612020003`.
+- Session-handle read/save/clear APIs: implemented. Gemini Live firmware now requests resumable handles, queues updates for background persistence, and loads the latest handle on the next channel open.
 
 ## Endpoints
 
@@ -40,7 +40,7 @@ npm run build
 npm run dev
 ```
 
-The tests use mocked price-feed responses and do not require a live Supabase project. The server itself requires the environment variables above at startup.
+The tests use mocked price-feed responses and validate memory-content safety; they do not require a live Supabase project. The server itself requires the environment variables above at startup.
 
 ## Deployment and device setup
 
@@ -53,5 +53,6 @@ See [DEPLOYMENT.md](./DEPLOYMENT.md) for the ordered Supabase, Cloud Run, device
 - Store service-role credentials, JWT signing secret, Gemini API key and device secrets in Secret Manager or a secure local environment. Never commit them.
 - The backend stores only a SHA-256 digest of each device secret in `devices.credential_hash`.
 - The ESP32 stores its device secret in NVS. NVS encryption is not enabled by this integration.
-- The local Web Admin currently accepts ECC credentials through its configuration API, not through visible form fields. Its LAN HTTP connection is unencrypted; configure credentials only on a trusted private Wi-Fi network.
+- The local Web Admin exposes ECC credential fields. Its LAN HTTP connection is unencrypted; configure credentials only on a trusted private Wi-Fi network.
+- Gemini session handles are short-lived credentials (documented validity: 2 hours after session termination); they are stored in the private Supabase table and are never written to diagnostic logs.
 - The gold and fuel adapters reject unapproved hosts, redirects, oversized/non-JSON responses, mismatched products and invalid values. They fail closed when no feed URL is configured.

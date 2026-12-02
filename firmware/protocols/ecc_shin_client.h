@@ -1,12 +1,17 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <esp_http_client.h>
 #include "cJSON.h"
+
 class EccShinClient {
 public:
     ~EccShinClient();
     bool IsConfigured() const;
     cJSON* ExecuteTool(const std::string& tool, const cJSON* input);
+    bool LoadSessionHandle(std::string& handle);
+    bool SaveSessionHandle(const std::string& handle);
+    bool ClearSessionHandle();
     void Reset();
 private:
     std::string access_token_;
@@ -14,5 +19,11 @@ private:
     std::string token_base_url_;
     std::string token_device_id_;
     bool EnsureToken(const std::string& base_url, const std::string& device_id, const std::string& secret);
-    bool PostJson(const std::string& url, const std::string& body, const std::string& bearer, int& status, std::string& response);
+    bool RequestJson(const std::string& url, esp_http_client_method_t method,
+                     const std::string& body, const std::string& bearer,
+                     int& status, std::string& response);
+    bool PostJson(const std::string& url, const std::string& body,
+                  const std::string& bearer, int& status, std::string& response);
+    bool SessionRequest(esp_http_client_method_t method, const std::string& body,
+                        int& status, std::string& response);
 };

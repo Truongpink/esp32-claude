@@ -2,14 +2,12 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireDevice } from "../auth/device-auth.js";
 import { getSupabase } from "../supabase/client.js";
+import { readMemory, saveMemory } from "../tools/memory.js";
 
 export const memoryRouter = Router();
 const memoryType = z.enum(["session", "long_term", "user_preferences", "project_knowledge"]);
-const contentSchema = z.unknown().refine((value) => {
-  try { return Buffer.byteLength(JSON.stringify(value), "utf8") <= 2048; } catch { return false; }
-}, "Memory content must be JSON serializable and at most 2 KiB.");
-
 memoryRouter.use(requireDevice);
+
 memoryRouter.get("/v1/memory", async (req, res) => {
   const type = req.query.type === undefined ? undefined : memoryType.safeParse(req.query.type);
   const limit = z.coerce.number().int().min(1).max(4).catch(4).parse(req.query.limit);
@@ -18,37 +16,36 @@ memoryRouter.get("/v1/memory", async (req, res) => {
     return;
   }
   try {
-    let query = getSupabase().from("memory_entries").select("id,memory_type,content,importance,created_at,updated_at")
-      .eq("device_id", req.deviceId!).order("importance", { ascending: false }).order("updated_at", { ascending: false }).limit(limit);
-    if (type?.success) query = query.eq("memory_type", type.data);
-    const { data, error } = await query;
-    if (error) throw error;
-    res.json({ ok: true, entries: data ?? [] });
+    const result = await readMemory(req.deviceId!, type?.success ? type.data : undefined);
+    res.json({ ok: true, entries: result.entries.slice(0, limit) });
   } catch {
     res.status(503).json({ ok: false, error: { code: "memory_unavailable", message: "Persistent memory is temporarily unavailable." } });
   }
 });
+
 memoryRouter.post("/v1/memory", async (req, res) => {
   const parsed = z.object({
     type: memoryType.default("long_term"),
-    content: contentSchema,
+    content: z.string().trim().min(1).max(2000),
     importance: z.number().int().min(0).max(100).default(50)
   }).safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ ok: false, error: { code: "invalid_memory", message: "Provide a valid memory type, content and importance." } });
+    res.status(400).json({ ok: false, error: { code: "invalid_memory", message: "Provide a plain-text memory, valid type and importance." } });
     return;
   }
   try {
-    const { data, error } = await getSupabase().from("memory_entries").insert({
-      device_id: req.deviceId!, memory_type: parsed.data.type,
-      content: parsed.data.content, importance: parsed.data.importance
-    }).select("id,memory_type,content,importance,created_at,updated_at").single();
-    if (error) throw error;
-    res.status(201).json({ ok: true, entry: data });
-  } catch {
+    const result = await saveMemory(req.deviceId!, parsed.data.content, parsed.data.type, parsed.data.importance);
+    res.status(200).json({ ok: true, entry: result.entry, upserted: true });
+  } catch (error) {
+    const err = error as Error & { status?: number; code?: string };
+    if (err.status === 400 && err.code === "sensitive_memory_rejected") {
+      res.status(400).json({ ok: false, error: { code: err.code, message: err.message } });
+      return;
+    }
     res.status(503).json({ ok: false, error: { code: "memory_write_failed", message: "Persistent memory could not be saved." } });
   }
 });
+
 memoryRouter.delete("/v1/memory/:id", async (req, res) => {
   const id = z.string().uuid().safeParse(req.params.id);
   if (!id.success) {
