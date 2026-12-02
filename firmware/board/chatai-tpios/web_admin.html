@@ -882,6 +882,7 @@ $('config').addEventListener('submit',async e=>{
  const bleAvailable=await refreshBluetooth();
  if(bleAvailable)$('wifiSection').classList.remove('hidden');
  await loadAdmin(true);
+ if(location.hash==='#eccMemorySection')await loadEccMemory(true);
  $('wifiSection').classList.remove('hidden');
  setInterval(()=>{
   loadAdmin(false);loadGeminiLogs();
