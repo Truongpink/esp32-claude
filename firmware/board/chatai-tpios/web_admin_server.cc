@@ -410,8 +410,8 @@ esp_err_t EccMemoryGetHandler(httpd_req_t* req) {
         SendError(req, "400 Bad Request", "Memory query is too long");
         return ESP_OK;
     }
-    std::vector<char> query(query_len + 1, '\\0');
-    std::vector<char> search_text(481, '\\0');
+    std::vector<char> query(query_len + 1, '\0');
+    std::vector<char> search_text(481, '\0');
     if (query_len > 0 && httpd_req_get_url_query_str(req, query.data(), query.size()) == ESP_OK) {
         httpd_query_key_value(query.data(), "offset", offset_text, sizeof(offset_text));
         httpd_query_key_value(query.data(), "type", type_text, sizeof(type_text));
