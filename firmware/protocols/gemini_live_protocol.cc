@@ -451,7 +451,13 @@ void GeminiLiveProtocol::SendStopListening() {
     ProcessPending(); listening_ = false; audio_service_.EnablePcmBridge(false); SendAudioStreamEnd();
     WebAdminServer::SetGeminiRuntimeStatus("thinking", "connected", "complete", "active");
 }
-void GeminiLiveProtocol::SendAbortSpeaking(AbortReason reason) { (void)reason; audio_service_.ClearPcmPlayback(); }
+void GeminiLiveProtocol::SendAbortSpeaking(AbortReason reason) {
+    (void)reason;
+    audio_service_.ClearPcmPlayback();
+    if (IsAudioChannelOpened()) {
+        WebAdminServer::SetGeminiRuntimeStatus("ready", "connected", "complete", "active");
+    }
+}
 void GeminiLiveProtocol::SendWakeWordDetected(const std::string& word) { (void)word; }
 bool GeminiLiveProtocol::SendAudioChunk(const int16_t* samples, size_t count) {
     if (!samples || !count || !IsAudioChannelOpened()) return false;
