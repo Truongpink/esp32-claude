@@ -28,6 +28,20 @@ export async function readMemory(deviceId: string, type?: string) {
   return { entries };
 }
 
+export async function listMemoryEntries(deviceId: string, type?: string, query?: string, limit = 100) {
+  const parsedType = type === undefined ? undefined : typeSchema.parse(type);
+  const normalizedQuery = query?.trim().toLocaleLowerCase("vi-VN") ?? "";
+  const snapshot = await db().collection("memory_entries").where("device_id", "==", deviceId).get();
+  const all = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+  const filtered = all
+    .filter(entry => !parsedType || entry.memory_type === parsedType)
+    .filter(entry => !normalizedQuery || String((entry.content as { text?: unknown } | undefined)?.text ?? "")
+      .toLocaleLowerCase("vi-VN").includes(normalizedQuery))
+    .sort((a, b) => Number(b.importance ?? 0) - Number(a.importance ?? 0) ||
+      String(b.updated_at ?? "").localeCompare(String(a.updated_at ?? "")));
+  return { total: all.length, matched: filtered.length, entries: filtered.slice(0, Math.max(1, Math.min(100, limit))) };
+}
+
 export async function saveMemory(deviceId: string, content: string, type = "long_term", importance = 50) {
   const memoryType = typeSchema.parse(type);
   const text = validateMemoryText(content);
