@@ -794,12 +794,12 @@ esp_err_t RestartHandler(httpd_req_t* req) {
         SendError(req, "400 Bad Request", "Invalid restart request body");
         return ESP_OK;
     }
-    restart_armed.store(false);
     bool expected = false;
     if (!restart_requested.compare_exchange_strong(expected, true)) {
         SendError(req, "409 Conflict", "ESP32 đang xử lý yêu cầu khởi động lại.");
         return ESP_OK;
     }
+    restart_armed.store(false);
 
     if (xTaskCreate(RestartAfterResponseTask, "web_restart", 3072, nullptr,
                     tskIDLE_PRIORITY + 1, nullptr) != pdPASS) {
