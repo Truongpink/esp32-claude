@@ -1,58 +1,50 @@
-# ECC Shin backend
+# ECC Shin backend (Google Cloud)
 
-ECC Shin is the server-side companion for ChatAI TPIOS. The current integration connects Gemini Live Function Calling on the ESP32-S3 to five authenticated backend tools:
+ECC Shin is the server-side companion for ChatAI TPIOS. It uses Google Cloud Run, Firestore and Gemini API. The ESP32 API contract remains unchanged.
 
-- `web_search` — Google Search grounding through the Gemini API.
-- `gold_price` — validated official JSON feed adapter (not active until a feed is configured).
-- `fuel_price` — validated official JSON feed adapter (not active until a feed is configured).
-- `memory_read` / `memory_save` — per-device persistent memory through Supabase.
-
-## Current implementation status
-
-- Backend API, device-secret authentication, short-lived JWTs, tool execution and audit logging: implemented.
-- Supabase schema for devices, sessions, memory entries and tool audit: migrations authored, not applied automatically.
-- ESP32 ECC client and Gemini Live tool declarations/response bridge: committed. Tool HTTP work runs on a bounded FreeRTOS worker queue, outside the WebSocket receive callback.
-- Cloud Run deployment, Supabase migration, device provisioning and firmware build/flash: operator steps; none are performed by this repository workflow.
-- Device-scoped memory read/write/delete APIs and Gemini memory tools: implemented in source; memory writes reject common credential patterns and upsert by a SHA-256 content fingerprint, and retain at most 100 ranked entries per device. Requires migrations `202612020002` and `202612020003`.
-- Session-handle read/save/clear APIs: implemented. Gemini Live firmware now requests resumable handles, queues updates for background persistence, and loads the latest handle on the next channel open.
+## Architecture
+- Cloud Run: HTTPS API and backend runtime.
+- Firestore: devices, conversation sessions, persistent memory and tool audit logs.
+- Gemini API: Google Search grounding for `web_search`.
+- Cloud Run Application Default Credentials: backend-to-Firestore authentication. No service-account JSON key is stored in firmware or repository.
 
 ## Endpoints
-
-- `GET /health` — process health only; it does not verify Supabase connectivity.
-- `POST /v1/auth/token` — exchanges a provisioned device ID and secret for a 15-minute JWT.
-- `POST /v1/tools/execute` — executes search, price and memory tools with a device bearer token.
-- `GET/POST/DELETE /v1/memory` — read, save and delete device-scoped memory.
-- `GET/PUT/DELETE /v1/sessions/current` — read, save and clear a provider session handle.
+- `GET /health`
+- `POST /v1/auth/token`
+- `POST /v1/tools/execute`
+- `GET/POST/DELETE /v1/memory`
+- `GET/PUT/DELETE /v1/sessions/current`
 
 ## Local development
-
-Requirements: Node.js 22 or newer.
+Node.js 22+. Authenticate with Google Application Default Credentials (for example, `gcloud auth application-default login`) and select a project with Firestore enabled.
 
 ```sh
 cd backend
 npm install
-export SUPABASE_URL="https://YOUR_PROJECT.supabase.co"
-export SUPABASE_SERVICE_ROLE_KEY="local-only-service-role-key"
-export JWT_SECRET="replace-with-at-least-32-random-characters"
+export GOOGLE_CLOUD_PROJECT="YOUR_PROJECT_ID"
+export JWT_SECRET="$(openssl rand -hex 32)"
+export GEMINI_API_KEY="YOUR_GEMINI_API_KEY"
 npm run typecheck
 npm test
 npm run build
 npm run dev
 ```
 
-The tests use mocked price-feed responses and validate memory-content safety; they do not require a live Supabase project. The server itself requires the environment variables above at startup.
+## Provision a device
+With ADC authenticated and Firestore access granted:
+```sh
+npm run provision:device -- chatai-tpios-01
+```
+The command creates or rotates that device's secret, stores only its SHA-256 hash and prints the plaintext secret once. Keep it private and enter it in the ESP32 Web Admin.
 
-## Deployment and device setup
+## Deploy
+See [DEPLOYMENT.md](./DEPLOYMENT.md). Deployment and cloud resource creation are operator-controlled; this repository change does not deploy anything.
 
-See [DEPLOYMENT.md](./DEPLOYMENT.md) for the ordered Supabase, Cloud Run, device provisioning, Web Admin configuration and verification procedure.
-
-**Important:** do not deploy Cloud Run, enable paid cloud services, apply the migration to production, or build/flash firmware without the device owner's separate approval.
-
-## Security notes
-
-- Store service-role credentials, JWT signing secret, Gemini API key and device secrets in Secret Manager or a secure local environment. Never commit them.
-- The backend stores only a SHA-256 digest of each device secret in `devices.credential_hash`.
-- The ESP32 stores its device secret in NVS. NVS encryption is not enabled by this integration.
-- The local Web Admin exposes ECC credential fields. Its LAN HTTP connection is unencrypted; configure credentials only on a trusted private Wi-Fi network.
-- Gemini session handles are short-lived credentials (documented validity: 2 hours after session termination); they are stored in the private Supabase table and are never written to diagnostic logs.
-- The gold and fuel adapters reject unapproved hosts, redirects, oversized/non-JSON responses, mismatched products and invalid values. They fail closed when no feed URL is configured.
+## Security
+- Device secrets are stored as SHA-256 digests and compared in constant time.
+- JWT lifetime is 15 minutes.
+- Firestore access uses Cloud Run's service identity and IAM.
+- Never expose Firestore credentials or Gemini API keys to the ESP32.
+- Configure only the minimum Firestore permissions needed for the runtime service account.
+- The ESP32 Web Admin currently uses HTTP on the local network; enter secrets only on a trusted private Wi-Fi network.
+- Gold/fuel feeds remain fail-closed until verified official HTTPS JSON feeds are configured.

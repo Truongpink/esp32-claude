@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { requireDevice } from "../auth/device-auth.js";
-import { getSupabase } from "../supabase/client.js";
+import { db } from "../firestore/client.js";
 import { readMemory, saveMemory } from "../tools/memory.js";
 
 export const memoryRouter = Router();
@@ -47,16 +47,18 @@ memoryRouter.post("/v1/memory", async (req, res) => {
 });
 
 memoryRouter.delete("/v1/memory/:id", async (req, res) => {
-  const id = z.string().uuid().safeParse(req.params.id);
+  const id = z.string().min(1).max(150).safeParse(req.params.id);
   if (!id.success) {
     res.status(400).json({ ok: false, error: { code: "invalid_memory_id", message: "A valid memory ID is required." } });
     return;
   }
   try {
-    const { data, error } = await getSupabase().from("memory_entries").delete()
-      .eq("id", id.data).eq("device_id", req.deviceId!).select("id").maybeSingle();
-    if (error) throw error;
-    if (!data) { res.status(404).json({ ok: false, error: { code: "memory_not_found", message: "Memory entry was not found." } }); return; }
+    const ref = db().collection("memory_entries").doc(id.data);
+    const snapshot = await ref.get();
+    if (!snapshot.exists || snapshot.data()?.device_id !== req.deviceId) {
+      res.status(404).json({ ok: false, error: { code: "memory_not_found", message: "Memory entry was not found." } }); return;
+    }
+    await ref.delete();
     res.json({ ok: true, deleted: true });
   } catch {
     res.status(503).json({ ok: false, error: { code: "memory_delete_failed", message: "Persistent memory could not be deleted." } });

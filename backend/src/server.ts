@@ -3,7 +3,7 @@ import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { config } from "./config.js";
-import { getSupabase } from "./supabase/client.js";
+import { db } from "./firestore/client.js";
 import { issueDeviceToken, hashMatchesSecret } from "./auth/device-auth.js";
 import { healthRouter } from "./routes/health.js";
 import { toolsRouter } from "./routes/tools.js";
@@ -17,12 +17,16 @@ app.use(express.json({ limit: "16kb", strict: true }));
 app.use(rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false }));
 app.use(healthRouter);
 app.post("/v1/auth/token", rateLimit({ windowMs: 60_000, limit: 8, standardHeaders: "draft-8", legacyHeaders: false }), async (req, res) => {
-  const parsed = z.object({ deviceId: z.string().trim().min(1).max(128), secret: z.string().min(32).max(256) }).safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ ok: false, error: { code: "invalid_request", message: "A device ID and provisioned device secret are required." } }); return; }
+  const parsed = z.object({
+    deviceId: z.string().trim().regex(/^[A-Za-z0-9._:-]{1,128}$/),
+    secret: z.string().min(32).max(256)
+  }).safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ ok: false, error: { code: "invalid_request", message: "A valid device ID and provisioned device secret are required." } }); return; }
   try {
-    const { data, error } = await getSupabase().from("devices").select("credential_hash,is_active").eq("device_id", parsed.data.deviceId).maybeSingle();
-    if (error) throw error;
-    if (!data || !data.is_active || !hashMatchesSecret(data.credential_hash, parsed.data.secret)) {
+    const snapshot = await db().collection("devices").doc(parsed.data.deviceId).get();
+    const data = snapshot.data();
+    if (!data || data.is_active !== true || typeof data.credential_hash !== "string" ||
+        !hashMatchesSecret(data.credential_hash, parsed.data.secret)) {
       res.status(401).json({ ok: false, error: { code: "device_auth_failed", message: "Device authentication failed." } }); return;
     }
     const accessToken = await issueDeviceToken(parsed.data.deviceId);

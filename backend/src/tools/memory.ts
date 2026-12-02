@@ -1,10 +1,9 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { getSupabase } from "../supabase/client.js";
+import { db } from "../firestore/client.js";
 
 const typeSchema = z.enum(["session", "long_term", "user_preferences", "project_knowledge"]);
 const textSchema = z.string().trim().min(1).max(2000);
-
 const sensitiveAssignment = /(?:api[_ -]?key|secret|password|passwd|authorization|bearer|private[_ -]?key|refresh[_ -]?token|access[_ -]?token)\s*[:=]\s*\S+/i;
 const jwtLike = /\beyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\b/;
 const providerKey = /\b(?:AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})\b/;
@@ -13,45 +12,45 @@ const privateKeyBlock = /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i;
 export function validateMemoryText(value: unknown): string {
   const text = textSchema.parse(value);
   if (sensitiveAssignment.test(text) || jwtLike.test(text) || providerKey.test(text) || privateKeyBlock.test(text)) {
-    throw Object.assign(new Error("Memory must not contain credentials, tokens or secrets."), {
-      status: 400, code: "sensitive_memory_rejected"
-    });
+    throw Object.assign(new Error("Memory must not contain credentials, tokens or secrets."), { status: 400, code: "sensitive_memory_rejected" });
   }
   return text;
 }
 
 export async function readMemory(deviceId: string, type?: string) {
   const parsedType = type === undefined ? undefined : typeSchema.parse(type);
-  let query = getSupabase().from("memory_entries").select("id,memory_type,content,importance,updated_at")
-    .eq("device_id", deviceId).order("importance", { ascending: false })
-    .order("updated_at", { ascending: false }).limit(4);
-  if (parsedType) query = query.eq("memory_type", parsedType);
-  const { data, error } = await query;
-  if (error) throw Object.assign(new Error("Persistent memory is temporarily unavailable."), { status: 503, code: "memory_unavailable" });
-  return { entries: data ?? [] };
+  const snapshot = await db().collection("memory_entries").where("device_id", "==", deviceId).get();
+  const entries = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+    .filter(entry => !parsedType || entry.memory_type === parsedType)
+    .sort((a, b) => Number(b.importance ?? 0) - Number(a.importance ?? 0) ||
+      String(b.updated_at ?? "").localeCompare(String(a.updated_at ?? "")))
+    .slice(0, 4);
+  return { entries };
 }
 
 export async function saveMemory(deviceId: string, content: string, type = "long_term", importance = 50) {
   const memoryType = typeSchema.parse(type);
   const text = validateMemoryText(content);
   const contentHash = createHash("sha256").update(text, "utf8").digest("hex");
-  const { data, error } = await getSupabase().from("memory_entries").upsert({
+  const id = createHash("sha256").update(`${deviceId}\0${memoryType}\0${contentHash}`).digest("hex");
+  const ref = db().collection("memory_entries").doc(id);
+  const now = new Date().toISOString();
+  const existing = await ref.get();
+  const entry = {
     device_id: deviceId, memory_type: memoryType, content: { text }, content_hash: contentHash,
     importance: z.number().int().min(0).max(100).parse(importance),
-    updated_at: new Date().toISOString()
-  }, { onConflict: "device_id,memory_type,content_hash" })
-    .select("id,memory_type,content,importance,created_at,updated_at").single();
-  if (error) throw Object.assign(new Error("Persistent memory could not be saved."), { status: 503, code: "memory_write_failed" });
+    created_at: existing.data()?.created_at ?? now, updated_at: now
+  };
+  await ref.set(entry);
   try {
-    const { data: excess } = await getSupabase().from("memory_entries").select("id")
-      .eq("device_id", deviceId).order("importance", { ascending: false })
-      .order("updated_at", { ascending: false }).range(100, 199);
-    const staleIds = (excess ?? []).map(entry => entry.id);
-    if (staleIds.length) {
-      await getSupabase().from("memory_entries").delete().eq("device_id", deviceId).in("id", staleIds);
-    }
+    const all = await db().collection("memory_entries").where("device_id", "==", deviceId).get();
+    const ranked = all.docs.sort((a, b) => Number(b.data().importance ?? 0) - Number(a.data().importance ?? 0) ||
+      String(b.data().updated_at ?? "").localeCompare(String(a.data().updated_at ?? "")));
+    const batch = db().batch();
+    for (const stale of ranked.slice(100)) batch.delete(stale.ref);
+    if (ranked.length > 100) await batch.commit();
   } catch {
     // A successful memory write must not fail because best-effort retention cleanup failed.
   }
-  return { saved: true, entry: data };
+  return { saved: true, entry: { id, memory_type: entry.memory_type, content: entry.content, importance: entry.importance, created_at: entry.created_at, updated_at: entry.updated_at } };
 }

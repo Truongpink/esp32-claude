@@ -2,15 +2,17 @@ import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { requireDevice } from "../auth/device-auth.js";
-import { getSupabase } from "../supabase/client.js";
+import { db } from "../firestore/client.js";
 import { executeTool, toolRequestSchema } from "../tools/index.js";
 
 export const toolsRouter = Router();
 
 async function recordToolAudit(deviceId: string | undefined, tool: string, status: "success" | "error", requestId: string) {
   try {
-    const { error } = await getSupabase().from("tool_audit_logs").insert({ device_id: deviceId, tool_name: tool, status, request_id: requestId });
-    if (error) console.warn("Tool audit log write failed.", { requestId });
+    await db().collection("tool_audit_logs").add({
+      device_id: deviceId ?? null, tool_name: tool, status, request_id: requestId,
+      created_at: new Date().toISOString()
+    });
   } catch { console.warn("Tool audit log write failed.", { requestId }); }
 }
 
