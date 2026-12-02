@@ -171,8 +171,26 @@ bool EccShinClient::SessionRequest(esp_http_client_method_t method, const std::s
         if (failure_reason) *failure_reason = "device_auth_failed";
         return false;
     }
-    const bool sent = RequestJson(base_url + "/v1/sessions/current?provider=gemini_live",
-                                  method, body, access_token_, status, response, failure_reason);
+    bool sent = RequestJson(base_url + "/v1/sessions/current?provider=gemini_live",
+                             method, body, access_token_, status, response, failure_reason);
+    // Match the one-time 401 token refresh used by tool requests. A cached JWT can
+    // become invalid after backend secret rotation or deployment changes.
+    if (sent && status == 401) {
+        Reset();
+        Settings retry_settings("ecc_shin", false);
+        std::string retry_secret = retry_settings.GetString("device_secret");
+        const bool refreshed = EnsureToken(base_url, device_id, retry_secret);
+        Wipe(retry_secret);
+        if (!refreshed) {
+            if (failure_reason) *failure_reason = "device_auth_refresh_failed";
+            Wipe(response);
+            return false;
+        }
+        sent = RequestJson(base_url + "/v1/sessions/current?provider=gemini_live",
+                           method, body, access_token_, status, response, failure_reason);
+    }
+    if (sent && status != 200 && failure_reason && failure_reason->empty())
+        *failure_reason = "http_status_" + std::to_string(status);
     return sent;
 }
 
