@@ -1,10 +1,11 @@
 # ECC Shin backend
 
-ECC Shin is the server-side companion for ChatAI TPIOS. The current integration connects Gemini Live Function Calling on the ESP32-S3 to three authenticated backend tools:
+ECC Shin is the server-side companion for ChatAI TPIOS. The current integration connects Gemini Live Function Calling on the ESP32-S3 to five authenticated backend tools:
 
 - `web_search` — Google Search grounding through the Gemini API.
 - `gold_price` — validated official JSON feed adapter (not active until a feed is configured).
-- `fuel_price` — validated official JSON feed adapter (not active until a feed is configured).\n- `memory_read` / `memory_save` — per-device persistent memory through Supabase.
+- `fuel_price` — validated official JSON feed adapter (not active until a feed is configured).
+- `memory_read` / `memory_save` — per-device persistent memory through Supabase.
 
 ## Current implementation status
 
@@ -12,13 +13,16 @@ ECC Shin is the server-side companion for ChatAI TPIOS. The current integration 
 - Supabase schema for devices, sessions, memory entries and tool audit: migration authored, not applied automatically.
 - ESP32 ECC client and Gemini Live tool declarations/response bridge: committed.
 - Cloud Run deployment, Supabase migration, device provisioning and firmware build/flash: operator steps; none are performed by this repository workflow.
-- Device-scoped memory read/write/delete APIs and Gemini memory tools: implemented in source; require migration `202612020002_ecc_shin_memory_sessions.sql`.\n- Session-handle read/save/clear APIs: implemented in source; the current firmware does not yet automatically capture and resume Gemini Live session handles.
+- Device-scoped memory read/write/delete APIs and Gemini memory tools: implemented in source; require migration `202612020002_ecc_shin_memory_sessions.sql`.
+- Session-handle read/save/clear APIs: implemented in source; the current firmware does not yet automatically capture and resume Gemini Live session handles.
 
 ## Endpoints
 
 - `GET /health` — process health only; it does not verify Supabase connectivity.
 - `POST /v1/auth/token` — exchanges a provisioned device ID and secret for a 15-minute JWT.
-- `POST /v1/tools/execute` — executes search, price and memory tools with a device bearer token.\n- `GET/POST/DELETE /v1/memory` — read, save and delete device-scoped memory.\n- `GET/PUT/DELETE /v1/sessions/current` — read, save and clear a provider session handle.
+- `POST /v1/tools/execute` — executes search, price and memory tools with a device bearer token.
+- `GET/POST/DELETE /v1/memory` — read, save and delete device-scoped memory.
+- `GET/PUT/DELETE /v1/sessions/current` — read, save and clear a provider session handle.
 
 ## Local development
 

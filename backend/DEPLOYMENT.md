@@ -6,20 +6,22 @@ This guide describes the operator-controlled steps needed to activate the existi
 
 Already in the repository:
 
-- Backend routes: `/health`, `/v1/auth/token`, `/v1/tools/execute`.
+- Backend routes: health, device authentication, tool execution, persistent memory and session-handle lifecycle.
 - Device authentication: SHA-256 digest comparison and 15-minute HS256 JWT.
-- Tool adapters: `web_search`, `gold_price`, `fuel_price`.
-- Supabase migration: `supabase/migrations/202612020001_ecc_shin_core.sql`.
-- Firmware bridge: ECC credentials in NVS, JWT refresh, HTTPS tool requests and Gemini Live function responses.
+- Tool adapters: `web_search`, `gold_price`, `fuel_price`, `memory_read`, `memory_save`.
+- Supabase migrations: core schema plus memory-tool audit/index update.
+- Firmware bridge: ECC credentials in NVS, JWT refresh, HTTPS tool requests, Gemini Live function responses and memory function declarations.
 
 Still required before a real device call can succeed:
 
 1. A Supabase project with both migrations applied.
 2. A Cloud Run service with required secrets/environment configured.
 3. A device row provisioned in `public.devices`.
-4. ECC backend URL, device ID and device secret saved to the ESP32.\n5. For Gemini memory tools, migration `202612020002_ecc_shin_memory_sessions.sql` must be applied.\n6. Session-handle APIs are available, but automatic Gemini Live session capture/resume is not yet wired into firmware.
-5. A firmware build containing the current `main` commit, then a user-performed flash/OTA.
-6. A valid official JSON feed URL for gold/fuel if those two tools are to return prices.
+4. ECC backend URL, device ID and device secret saved to the ESP32.
+5. For Gemini memory tools, migration `202612020002_ecc_shin_memory_sessions.sql` must be applied.
+6. Session-handle APIs are available, but automatic Gemini Live session capture/resume is not yet wired into firmware.
+7. A firmware build containing the current `main` commit, then a user-performed flash/OTA.
+8. A valid official JSON feed URL for gold/fuel if those two tools are to return prices.
 
 The first migration creates session and memory tables. The second migration enables memory-tool audit records and the associated index. Memory CRUD and session-handle APIs are implemented; automatic session-handle exchange with Gemini Live remains a firmware integration task.
 
@@ -133,37 +135,15 @@ This endpoint checks only that the process is running; it does not prove Supabas
 
 ## 5. Configure the ESP32 through local Web Admin
 
-The current firmware has no visible ECC credential fields in the Web Admin page. Configuration is supported through its same-origin API.
+1. Connect the phone to the same trusted private Wi-Fi as the ESP32.
+2. Open `http://chatai.local` and open the **Gemini Live** settings panel.
+3. In **ECC Shin · Kết nối bộ não mở rộng**, enter the HTTPS backend URL, device ID and device secret provisioned for this device.
+4. Save the Gemini configuration. The secret is write-only: Web Admin never reads it back. To replace credentials, enter all three values again. To remove them, select the clear-credentials checkbox and confirm.
+5. Keep the existing Gemini model, system prompt, API key and enabled state unchanged unless there is a separate reason to edit them.
 
-1. Connect the phone/computer to the same trusted private Wi-Fi as the ESP32.
-2. Open `http://chatai.local/api/config` (or the device's current LAN IP plus `/api/config`).
-3. Note the returned `model`, `system_prompt` and `enabled` values. The API does not return the Gemini API key or ECC device secret.
-4. POST those three existing values unchanged together with the backend URL, device ID and plaintext device secret:
+The ESP32 Web Admin uses plain HTTP on the LAN. The device secret is therefore exposed to parties able to observe that local network traffic. Perform this step only on a trusted private Wi-Fi network, not public or guest Wi-Fi. NVS encryption has not been enabled by this integration.
 
-```json
-{
-  "model": "gemini-3.8-live",
-  "system_prompt": "KEEP_THE_EXISTING_SYSTEM_PROMPT_UNCHANGED",
-  "enabled": true,
-  "ecc_backend_url": "https://YOUR_CLOUD_RUN_URL",
-  "ecc_device_id": "chatai-tpios-01",
-  "ecc_device_secret": "YOUR_PRIVATE_DEVICE_SECRET"
-}
-```
-
-Example request:
-
-```sh
-curl -X POST http://chatai.local/api/config \
-  -H 'Content-Type: application/json' \
-  --data-binary @ecc-config.json
-```
-
-Do not add an `api_key` field; omitting it preserves the existing Gemini key. Do not replace the existing prompt with the placeholder above. Use the exact prompt returned by GET. The server requires `model`, `system_prompt` and `enabled` in every POST to this endpoint.
-
-The ESP32 Web Admin uses plain HTTP on the LAN. The device secret is therefore exposed to other parties able to observe that local network traffic. Perform this step only on a trusted private Wi-Fi network, not public or guest Wi-Fi. NVS encryption has not been enabled by this integration.
-
-A successful POST should return `ecc_configured: true`. A subsequent GET should show the backend URL, device ID and `ecc_secret_configured: true`, but never the secret itself.
+A successful save confirms that NVS accepted the values; it does not prove that the backend is deployed, that Supabase is provisioned, or that a tool call succeeds.
 
 ## 6. Verify backend authentication and tools
 
@@ -213,9 +193,9 @@ Only after the user has approved and performed the firmware build and flash/OTA:
 - Tool execution is synchronous inside the Gemini WebSocket message handler. A backend request can block for up to 25 seconds; this can increase response latency and delays handling of a cancellation event while the call is running.
 - Tool-call cancellation is currently logged but does not abort an in-progress HTTP request.
 - Device secret is stored in NVS without verified flash/NVS encryption.
-- ECC configuration is API-only; there are no visible fields in the Web Admin HTML.
+- Device secret is stored in NVS without verified flash/NVS encryption.
 - There are no route-level integration tests for auth/JWT/audit and no hardware end-to-end test yet.
 - Gold/fuel official JSON feed endpoints have not been identified or configured.
-- Supabase session/memory tables exist, but persistence and memory APIs are not implemented.
+- Session-handle APIs exist, but the firmware does not yet automatically capture and resume Gemini Live session handles.
 
 Do not treat a healthy `/health` response or successful local unit tests as proof that the full ESP32-to-Gemini-to-ECC flow works.
