@@ -9,7 +9,7 @@
 
 namespace {
 constexpr size_t kMaxRequestBytes = 8192;
-constexpr size_t kMaxResponseBytes = 12 * 1024;
+constexpr size_t kMaxResponseBytes = 24 * 1024;
 constexpr int kHttpTimeoutMs = 8000;
 struct HttpResponseContext { std::string body; bool oversized = false; };
 
@@ -36,6 +36,20 @@ bool ValidBaseUrl(const std::string& url) {
         return std::isspace(ch) || ch == '@' || ch == '?' || ch == '#';
     });
 }
+std::string UrlEncode(const std::string& value) {
+    static constexpr char hex[] = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(value.size() * 3);
+    for (unsigned char ch : value) {
+        const bool safe = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                          (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' ||
+                          ch == '.' || ch == '~';
+        if (safe) out.push_back(static_cast<char>(ch));
+        else { out.push_back('%'); out.push_back(hex[ch >> 4]); out.push_back(hex[ch & 15]); }
+    }
+    return out;
+}
+
 cJSON* MakeError(const char* message, const char* code = "ecc_backend_error") {
     cJSON* result = cJSON_CreateObject();
     cJSON_AddStringToObject(result, "status", "error");
@@ -252,6 +266,69 @@ bool EccShinClient::SaveSessionHandle(const std::string& handle, std::string& fa
     Wipe(response);
     return ok;
 }
+
+bool EccShinClient::AuthenticatedRequest(const std::string& path, esp_http_client_method_t method,
+                                         const std::string& body, int& status, std::string& response,
+                                         std::string& failure_reason) {
+    Settings settings("ecc_shin", false);
+    std::string base_url = settings.GetString("backend_url");
+    const std::string device_id = settings.GetString("device_id");
+    std::string secret = settings.GetString("device_secret");
+    while (!base_url.empty() && base_url.back() == '/') base_url.pop_back();
+    if (!ValidBaseUrl(base_url) || device_id.empty() || secret.size() < 32 || secret.size() > 256) {
+        Wipe(secret);
+        failure_reason = "device_config_invalid";
+        return false;
+    }
+    bool authenticated = EnsureToken(base_url, device_id, secret);
+    Wipe(secret);
+    if (!authenticated) { failure_reason = "device_auth_failed"; return false; }
+    bool sent = RequestJson(base_url + path, method, body, access_token_, status, response, &failure_reason);
+    if (sent && status == 401) {
+        Reset();
+        Settings retry("ecc_shin", false);
+        std::string retry_secret = retry.GetString("device_secret");
+        const bool refreshed = EnsureToken(base_url, device_id, retry_secret);
+        Wipe(retry_secret);
+        if (!refreshed) { failure_reason = "device_auth_refresh_failed"; Wipe(response); return false; }
+        sent = RequestJson(base_url + path, method, body, access_token_, status, response, &failure_reason);
+    }
+    if (!sent) return false;
+    if (status != 200) { failure_reason = "http_status_" + std::to_string(status); Wipe(response); return false; }
+    failure_reason.clear();
+    return true;
+}
+
+bool EccShinClient::ListMemoryEntries(const std::string& type, const std::string& query, int offset,
+                                      std::string& response, std::string& failure_reason) {
+    if ((!type.empty() && type != "session" && type != "long_term" &&
+         type != "user_preferences" && type != "project_knowledge") ||
+        query.size() > 120 || offset < 0 || offset > 100) {
+        failure_reason = "invalid_memory_query";
+        return false;
+    }
+    std::string path = "/v1/memory?limit=10&offset=" + std::to_string(offset);
+    if (!type.empty()) path += "&type=" + UrlEncode(type);
+    if (!query.empty()) path += "&q=" + UrlEncode(query);
+    int status = 0;
+    return AuthenticatedRequest(path, HTTP_METHOD_GET, "", status, response, failure_reason);
+}
+
+bool EccShinClient::DeleteMemoryEntry(const std::string& id, std::string& failure_reason) {
+    if (id.size() != 64 || !std::all_of(id.begin(), id.end(), [](unsigned char ch) {
+            return std::isxdigit(ch) != 0;
+        })) {
+        failure_reason = "invalid_memory_id";
+        return false;
+    }
+    int status = 0;
+    std::string response;
+    const bool ok = AuthenticatedRequest("/v1/memory/" + id, HTTP_METHOD_DELETE, "",
+                                         status, response, failure_reason);
+    Wipe(response);
+    return ok;
+}
+
 bool EccShinClient::ClearSessionHandle() {
     int status = 0;
     std::string response;
