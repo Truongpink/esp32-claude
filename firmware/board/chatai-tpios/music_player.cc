@@ -833,7 +833,7 @@ private:
                                Track& track) {
         if (!IsArchiveIdentifier(identifier)) return false;
         HttpContext context;
-        context.max_body = kMaxTestResponse;
+        context.max_body = kMaxApiResponse;
         int status = 0;
         const std::string metadata_url = "https://archive.org/metadata/" + PercentEncode(identifier);
         const esp_err_t result = HttpGet(metadata_url, "", "", "", context, false, status);
@@ -854,8 +854,10 @@ private:
         std::string lower_server = server;
         std::transform(lower_server.begin(), lower_server.end(), lower_server.begin(),
                        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-        if (lower_server.size() <= 13 ||
-            lower_server.compare(lower_server.size() - 13, 13, ".archive.org") != 0 ||
+        const std::string archive_suffix = ".archive.org";
+        if (lower_server.size() <= archive_suffix.size() ||
+            lower_server.compare(lower_server.size() - archive_suffix.size(),
+                                 archive_suffix.size(), archive_suffix) != 0 ||
             lower_server.find_first_of("/\\\\:@") != std::string::npos) {
             cJSON_Delete(root);
             return false;
