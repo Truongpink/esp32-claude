@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireDevice } from "../auth/device-auth.js";
 import { db } from "../firestore/client.js";
-import { listMemoryEntries, readMemory, saveMemory } from "../tools/memory.js";
+import { listMemoryEntries, saveMemory } from "../tools/memory.js";
 
 export const memoryRouter = Router();
 const memoryType = z.enum(["session", "long_term", "user_preferences", "project_knowledge"]);
