@@ -19,7 +19,6 @@
 #include <wifi_manager.h>
 #include <esp_wifi.h>
 #include <esp_netif.h>
-#include <esp_mac.h>
 #include <cJSON.h>
 #include <algorithm>
 #include <atomic>
@@ -312,7 +311,7 @@ esp_err_t StatusHandler(httpd_req_t* req) {
 
     uint8_t wifi_mac[6]{};
     char wifi_mac_text[18] = "unavailable";
-    if (esp_read_mac(wifi_mac, ESP_MAC_WIFI_STA) == ESP_OK) {
+    if (esp_wifi_get_mac(WIFI_IF_STA, wifi_mac) == ESP_OK) {
         std::snprintf(wifi_mac_text, sizeof(wifi_mac_text),
                       "%02X:%02X:%02X:%02X:%02X:%02X",
                       wifi_mac[0], wifi_mac[1], wifi_mac[2],
