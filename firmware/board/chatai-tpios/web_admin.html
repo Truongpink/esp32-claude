@@ -45,6 +45,7 @@ button.secondary{background:linear-gradient(120deg,rgba(86,78,155,.8),rgba(35,89
 #otaFile{margin-top:8px}
 .hidden{display:none!important}.network{padding:10px 0;border-bottom:1px solid rgba(154,183,242,.16)}
 .actions{display:flex;flex-wrap:wrap;gap:8px}
+.bluetooth-device{padding:10px 0;border-bottom:1px solid rgba(154,183,242,.16);overflow-wrap:anywhere}.bluetooth-device strong{display:block;color:#eef5ff}.bluetooth-device small{display:block;color:var(--muted);margin-top:3px}
 .dock{position:fixed;z-index:20;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(570px,calc(100% - 28px));display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:9px 9px;border:1px solid rgba(171,202,255,.4);border-radius:25px;background:linear-gradient(115deg,rgba(26,27,72,.83),rgba(17,45,77,.78),rgba(49,24,84,.82));backdrop-filter:blur(28px) saturate(155%);-webkit-backdrop-filter:blur(28px) saturate(155%);box-shadow:0 0 0 1px rgba(133,100,255,.16),0 0 26px rgba(78,118,255,.26),0 16px 48px rgba(0,0,0,.5),inset 0 1px rgba(255,255,255,.2)}
 .dock:before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1px;background:linear-gradient(100deg,#53dfff,#9672ff,#e58cff,#54e5ef);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;opacity:.8}
 .dock a{position:relative;min-width:0;min-height:55px;border-radius:17px;color:#c5d4f5;text-decoration:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:10px;font-weight:700;transition:background .18s,transform .18s,color .18s;text-shadow:0 1px 8px rgba(0,0,0,.3)}
@@ -64,7 +65,8 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 </header>
 
 <section id="wifiSection" class="hidden">
-<h2>Cấu hình Wi-Fi</h2>
+<h2>Kết nối · Wi-Fi & Bluetooth</h2>
+<div id="wifiProvisioningPanel">
 <p>Chọn mạng Wi-Fi nhà để thiết bị kết nối Internet.</p>
 <label for="networks">Mạng Wi-Fi tìm thấy</label>
 <select id="networks"><option value="">Đang quét mạng...</option></select>
@@ -75,6 +77,17 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 <input id="password" type="password" maxlength="64" autocomplete="off" placeholder="Mật khẩu mạng">
 <button id="connect" type="button">Lưu và kết nối</button>
 <div id="wifiResult"></div>
+</div>
+<div id="bluetoothSection" class="hidden">
+<h3>Bluetooth Low Energy (BLE)</h3>
+<p>ESP32 trực tiếp quét thiết bị BLE xung quanh. Quét thụ động tối đa 6 giây; không ghép đôi hoặc kết nối thiết bị.</p>
+<div class="actions">
+<button id="bleStart" type="button">Bắt đầu quét</button>
+<button id="bleStop" class="secondary" type="button" disabled>Dừng quét</button>
+</div>
+<div id="bluetoothStatus" role="status" aria-live="polite">Bluetooth chưa được khởi tạo.</div>
+<div id="bluetoothDevices" aria-live="polite" style="margin-top:10px">Chưa có thiết bị BLE.</div>
+</div>
 </section>
 
 <section id="adminSection" class="hidden">
@@ -145,6 +158,7 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 <script>
 const $=id=>document.getElementById(id);
 let otaInProgress=false,otaRestartPending=false,statusController=null,statusRequestInFlight=false,geminiLogsRequestInFlight=false,lastStatusText='';
+let wifiProvisioningAvailable=false,bluetoothAvailable=false,bluetoothRequestInFlight=false;
 async function scanWifi(){
  const r=await fetch('/scan',{cache:'no-store'});
  if(!r.ok)throw Error('Wi-Fi scan unavailable');
@@ -158,6 +172,69 @@ async function scanWifi(){
  if(!list.options.length){const o=document.createElement('option');o.value='';o.textContent='Chưa tìm thấy mạng';list.appendChild(o);}
  if(list.value)$('ssid').value=list.value;
 }
+function renderBluetoothDevices(devices,scanning){
+ const target=$('bluetoothDevices');target.replaceChildren();
+ if(!Array.isArray(devices)||!devices.length){
+  target.textContent=scanning?'Đang chờ gói quảng bá BLE...':'Chưa phát hiện thiết bị BLE.';
+  return;
+ }
+ for(const device of devices){
+  const row=document.createElement('div');row.className='bluetooth-device';
+  const title=document.createElement('strong');title.textContent=device.name||'Thiết bị BLE không tên';
+  const detail=document.createElement('small');
+  detail.textContent=(device.address||'Không rõ địa chỉ')+' · '+(device.address_type||'')+' · RSSI '+Number(device.rssi)+' dBm';
+  row.append(title,detail);target.appendChild(row);
+ }
+}
+async function refreshBluetooth(){
+ if(otaInProgress||otaRestartPending||bluetoothRequestInFlight)return bluetoothAvailable;
+ bluetoothRequestInFlight=true;
+ try{
+  const response=await fetch('/api/bluetooth/status',{cache:'no-store'});
+  if(response.status===404){
+   bluetoothAvailable=false;$('bluetoothSection').classList.add('hidden');return false;
+  }
+  const status=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(status.error||'HTTP '+response.status);
+  bluetoothAvailable=true;
+  $('bluetoothSection').classList.remove('hidden');
+  $('wifiSection').classList.remove('hidden');
+  $('wifiProvisioningPanel').classList.toggle('hidden',!wifiProvisioningAvailable);
+  let state=status.scanning?(status.ready?'Đang quét BLE...':'Đang khởi tạo NimBLE...'):
+   status.ready?'Sẵn sàng':'Chưa khởi tạo';
+  if(Number(status.last_error||0)!==0)state+=' · lỗi BLE mã '+status.last_error;
+  $('bluetoothStatus').textContent=state+' · '+Number(status.device_count||0)+' thiết bị đã ghi nhận.';
+  $('bleStart').disabled=!!status.scanning;
+  $('bleStop').disabled=!status.scanning;
+  const devicesResponse=await fetch('/api/bluetooth/devices',{cache:'no-store'});
+  if(!devicesResponse.ok)throw Error('Không đọc được danh sách BLE (HTTP '+devicesResponse.status+').');
+  const data=await devicesResponse.json();
+  renderBluetoothDevices(data.devices,status.scanning);
+  return true;
+ }catch(error){
+  if(!bluetoothAvailable){$('bluetoothSection').classList.add('hidden');return false;}
+  $('bluetoothStatus').textContent='Không đọc được trạng thái Bluetooth: '+error.message;
+  return true;
+ }finally{bluetoothRequestInFlight=false;}
+}
+async function sendBluetoothCommand(action){
+ if(otaInProgress||otaRestartPending)return;
+ const start=$('bleStart'),stop=$('bleStop');
+ start.disabled=true;stop.disabled=true;
+ $('bluetoothStatus').textContent=action==='start'?'Đang gửi yêu cầu quét đến ESP32...':'Đang yêu cầu dừng quét...';
+ try{
+  const response=await fetch('/api/bluetooth/scan/'+action,{method:'POST',cache:'no-store'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||'Bluetooth request failed (HTTP '+response.status+').');
+  $('bluetoothStatus').textContent=data.message||'ESP32 đã nhận yêu cầu Bluetooth.';
+  await refreshBluetooth();
+ }catch(error){
+  $('bluetoothStatus').textContent=error.message;
+  start.disabled=false;stop.disabled=false;
+ }
+}
+$('bleStart').addEventListener('click',()=>sendBluetoothCommand('start'));
+$('bleStop').addEventListener('click',()=>sendBluetoothCommand('stop'));
 $('networks').addEventListener('change',()=>{$('ssid').value=$('networks').value;});
 $('refresh').addEventListener('click',async()=>{
  $('wifiResult').textContent='Đang quét...';
@@ -502,10 +579,21 @@ $('config').addEventListener('submit',async e=>{
  }catch(e){$('result').textContent=e.message;}
 });
 (async()=>{
- try{await scanWifi();$('wifiSection').classList.remove('hidden');}
- catch(e){}
+ try{
+  await scanWifi();wifiProvisioningAvailable=true;
+  $('wifiProvisioningPanel').classList.remove('hidden');
+  $('wifiSection').classList.remove('hidden');
+ }catch(e){
+  wifiProvisioningAvailable=false;
+  $('wifiProvisioningPanel').classList.add('hidden');
+ }
+ const bleAvailable=await refreshBluetooth();
+ if(bleAvailable)$('wifiSection').classList.remove('hidden');
  await loadAdmin(true);
- setInterval(()=>{loadAdmin(false);loadGeminiLogs();},2000);
+ setInterval(()=>{
+  loadAdmin(false);loadGeminiLogs();
+  if(location.hash==='#wifiSection')refreshBluetooth();
+ },2000);
  await loadGeminiLogs();
  if($('wifiSection').classList.contains('hidden')&&$('adminSection').classList.contains('hidden')){
   $('adminSection').classList.remove('hidden');$('status').textContent='Không thể tải thông tin thiết bị. Hãy kiểm tra kết nối và mở lại trang.';

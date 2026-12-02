@@ -1,4 +1,5 @@
 #include "web_admin_server.h"
+#include "bluetooth_manager.h"
 
 #include "settings.h"
 #include "board.h"
@@ -439,6 +440,85 @@ bool IsSameOrigin(httpd_req_t* req) {
            (origin_value == host_origin && std::string(host).find(".local") != std::string::npos);
 }
 
+esp_err_t BluetoothStatusHandler(httpd_req_t* req) {
+    cJSON* root = cJSON_CreateObject();
+    cJSON_AddBoolToObject(root, "initialized", chatai::bluetooth::IsInitialized());
+    cJSON_AddBoolToObject(root, "ready", chatai::bluetooth::IsReady());
+    cJSON_AddBoolToObject(root, "scanning", chatai::bluetooth::IsScanning());
+    cJSON_AddNumberToObject(root, "device_count",
+                            static_cast<double>(chatai::bluetooth::GetDeviceCount()));
+    cJSON_AddNumberToObject(root, "last_error", chatai::bluetooth::GetLastError());
+    SendJson(req, root);
+    return ESP_OK;
+}
+
+esp_err_t BluetoothDevicesHandler(httpd_req_t* req) {
+    chatai::bluetooth::Device devices[chatai::bluetooth::kMaxDevices]{};
+    const size_t count = chatai::bluetooth::GetDevices(
+        devices, chatai::bluetooth::kMaxDevices);
+    cJSON* root = cJSON_CreateObject();
+    cJSON* items = cJSON_AddArrayToObject(root, "devices");
+    for (size_t i = 0; i < count; ++i) {
+        cJSON* item = cJSON_CreateObject();
+        cJSON_AddStringToObject(item, "name",
+                                devices[i].name[0] ? devices[i].name : "Thiết bị BLE không tên");
+        cJSON_AddStringToObject(item, "address", devices[i].address);
+        cJSON_AddStringToObject(item, "address_type", devices[i].address_type);
+        cJSON_AddNumberToObject(item, "rssi", devices[i].rssi);
+        cJSON_AddItemToArray(items, item);
+    }
+    SendJson(req, root);
+    return ESP_OK;
+}
+
+esp_err_t BluetoothScanStartHandler(httpd_req_t* req) {
+    if (!IsSameOrigin(req)) {
+        SendError(req, "403 Forbidden", "Cross-origin request rejected");
+        return ESP_OK;
+    }
+
+    // Serialize scan startup against OTA using the existing operation mutex.
+    std::unique_lock<std::mutex> operation_lock(ota_mutex, std::try_to_lock);
+    if (!operation_lock.owns_lock()) {
+        SendError(req, "409 Conflict", "BLE scan đang tạm khóa vì OTA hoặc tác vụ firmware.");
+        return ESP_OK;
+    }
+    if (chatai::bluetooth::IsScanning()) {
+        cJSON* root = cJSON_CreateObject();
+        cJSON_AddStringToObject(root, "message", "Bluetooth đang quét.");
+        SendJson(req, root);
+        return ESP_OK;
+    }
+
+    const esp_err_t result = chatai::bluetooth::StartScan();
+    if (result != ESP_OK) {
+        SendError(req, "503 Service Unavailable", esp_err_to_name(result));
+        return ESP_OK;
+    }
+
+    cJSON* root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "message",
+                            "Đã nhận yêu cầu quét BLE thụ động trong tối đa 6 giây.");
+    SendJson(req, root, "202 Accepted");
+    return ESP_OK;
+}
+
+esp_err_t BluetoothScanStopHandler(httpd_req_t* req) {
+    if (!IsSameOrigin(req)) {
+        SendError(req, "403 Forbidden", "Cross-origin request rejected");
+        return ESP_OK;
+    }
+    const esp_err_t result = chatai::bluetooth::StopScan();
+    if (result != ESP_OK) {
+        SendError(req, "503 Service Unavailable", esp_err_to_name(result));
+        return ESP_OK;
+    }
+    cJSON* root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "message", "Đã gửi yêu cầu dừng quét Bluetooth.");
+    SendJson(req, root);
+    return ESP_OK;
+}
+
 esp_err_t AudioConfigPostHandler(httpd_req_t* req) {
     if (!IsSameOrigin(req)) {
         SendError(req, "403 Forbidden", "Cross-origin request rejected");
@@ -531,6 +611,10 @@ esp_err_t OtaUploadHandler(httpd_req_t* req) {
     std::unique_lock<std::mutex> lock(ota_mutex, std::try_to_lock);
     if (!lock.owns_lock()) {
         SendError(req, "409 Conflict", "Đang có một quá trình OTA khác");
+        return ESP_OK;
+    }
+    if (chatai::bluetooth::IsScanning()) {
+        SendError(req, "409 Conflict", "Hãy dừng quét Bluetooth trước khi cập nhật OTA.");
         return ESP_OK;
     }
 
@@ -795,7 +879,7 @@ void WebAdminServer::Start() {
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
-    config.max_uri_handlers = 10;
+    config.max_uri_handlers = 14;
     config.stack_size = 8192;
 
     if (httpd_start(&server, &config) != ESP_OK) {
@@ -805,6 +889,10 @@ void WebAdminServer::Start() {
     }
 
     const httpd_uri_t routes[] = {
+        {.uri = "/api/bluetooth/status", .method = HTTP_GET, .handler = BluetoothStatusHandler, .user_ctx = nullptr},
+        {.uri = "/api/bluetooth/devices", .method = HTTP_GET, .handler = BluetoothDevicesHandler, .user_ctx = nullptr},
+        {.uri = "/api/bluetooth/scan/start", .method = HTTP_POST, .handler = BluetoothScanStartHandler, .user_ctx = nullptr},
+        {.uri = "/api/bluetooth/scan/stop", .method = HTTP_POST, .handler = BluetoothScanStopHandler, .user_ctx = nullptr},
         {.uri = "/", .method = HTTP_GET, .handler = IndexHandler, .user_ctx = nullptr},
         {.uri = "/api/status", .method = HTTP_GET, .handler = StatusHandler, .user_ctx = nullptr},
         {.uri = "/api/audio", .method = HTTP_POST, .handler = AudioConfigPostHandler, .user_ctx = nullptr},
@@ -856,6 +944,7 @@ void WebAdminServer::Start() {
 void WebAdminServer::Stop() {
     std::lock_guard<std::mutex> lock(server_mutex);
     if (!server) return;
+    chatai::bluetooth::StopScan();
     httpd_stop(server);
     server = nullptr;
     ESP_LOGI(TAG, "Local Web Admin stopped");
