@@ -8,6 +8,7 @@
 #include <mutex>
 
 #include <esp_log.h>
+#include <esp_timer.h>
 #include <nimble/nimble_port.h>
 #include <nimble/nimble_port_freertos.h>
 #include <host/ble_gap.h>
@@ -50,6 +51,14 @@ const char* AddressTypeName(uint8_t type) {
     }
 }
 
+void AppendServiceUuid(Device& device, const char* uuid) {
+    const size_t used = std::strlen(device.service_uuids);
+    if (used >= sizeof(device.service_uuids) - 1) return;
+    if (used > 0 && std::strstr(device.service_uuids, uuid) != nullptr) return;
+    std::snprintf(device.service_uuids + used, sizeof(device.service_uuids) - used,
+                  "%s%s", used ? ", " : "", uuid);
+}
+
 void UpdateDevice(const ble_gap_disc_desc& report, const ble_hs_adv_fields* fields) {
     char address[18]{};
     std::snprintf(address, sizeof(address), "%02X:%02X:%02X:%02X:%02X:%02X",
@@ -74,10 +83,55 @@ void UpdateDevice(const ble_gap_disc_desc& report, const ble_hs_adv_fields* fiel
     const char* type_name = AddressTypeName(report.addr.type);
     CopyText(device.address_type, sizeof(device.address_type), type_name, std::strlen(type_name));
     device.rssi = report.rssi;
+    device.last_seen_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
 
-    if (fields != nullptr && fields->name != nullptr && fields->name_len > 0) {
+    if (fields == nullptr) return;
+
+    if (fields->name != nullptr && fields->name_len > 0 &&
+        (device.name[0] == '\0' || !device.name_is_complete || fields->name_is_complete)) {
         CopyText(device.name, sizeof(device.name),
                  reinterpret_cast<const char*>(fields->name), fields->name_len);
+        device.name_is_complete = fields->name_is_complete;
+    }
+
+    char uuid[40]{};
+    size_t uuid_count = 0;
+    for (uint8_t i = 0; i < fields->num_uuids16 && uuid_count < 3; ++i, ++uuid_count) {
+        std::snprintf(uuid, sizeof(uuid), "0x%04X", fields->uuids16[i].value);
+        AppendServiceUuid(device, uuid);
+    }
+    for (uint8_t i = 0; i < fields->num_uuids32 && uuid_count < 3; ++i, ++uuid_count) {
+        std::snprintf(uuid, sizeof(uuid), "0x%08lX",
+                      static_cast<unsigned long>(fields->uuids32[i].value));
+        AppendServiceUuid(device, uuid);
+    }
+    for (uint8_t i = 0; i < fields->num_uuids128 && uuid_count < 3; ++i, ++uuid_count) {
+        const uint8_t* value = fields->uuids128[i].value;
+        std::snprintf(uuid, sizeof(uuid),
+                      "%02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%02X%02X",
+                      value[15], value[14], value[13], value[12],
+                      value[11], value[10], value[9], value[8],
+                      value[7], value[6], value[5], value[4],
+                      value[3], value[2], value[1], value[0]);
+        AppendServiceUuid(device, uuid);
+    }
+
+    if (fields->mfg_data != nullptr && fields->mfg_data_len > 0) {
+        const size_t count = std::min(static_cast<size_t>(fields->mfg_data_len), size_t{16});
+        size_t used = 0;
+        for (size_t i = 0; i < count && used < sizeof(device.manufacturer_data) - 1; ++i) {
+            const int written = std::snprintf(device.manufacturer_data + used,
+                sizeof(device.manufacturer_data) - used, "%s%02X", i ? " " : "",
+                fields->mfg_data[i]);
+            if (written <= 0) break;
+            used += static_cast<size_t>(written);
+        }
+        device.manufacturer_data_truncated = fields->mfg_data_len > count;
+    }
+
+    if (fields->appearance_is_present) {
+        device.appearance = fields->appearance;
+        device.has_appearance = true;
     }
 }
 
@@ -124,8 +178,10 @@ esp_err_t BeginScan() {
     }
 
     ble_gap_disc_params parameters{};
-    parameters.passive = 1;
-    parameters.filter_duplicates = 1;
+    // Active scan receives optional Scan Response data (often where the name is advertised).
+    // Duplicate reports are merged by address in UpdateDevice(), not discarded by NimBLE.
+    parameters.passive = 0;
+    parameters.filter_duplicates = 0;
     parameters.itvl = kScanInterval;
     parameters.window = kScanWindow;
 
@@ -140,7 +196,7 @@ esp_err_t BeginScan() {
     }
 
     g_last_error.store(0);
-    ESP_LOGI(kTag, "Passive BLE scan started for %ld ms",
+    ESP_LOGI(kTag, "Active BLE scan started for %ld ms",
              static_cast<long>(kScanDurationMs));
     return ESP_OK;
 }
@@ -238,6 +294,14 @@ size_t GetDevices(Device* output, size_t capacity) {
     const size_t count = std::min(g_device_count, capacity);
     std::copy_n(g_devices.begin(), count, output);
     return count;
+}
+
+bool GetDeviceAt(size_t index, Device* output) {
+    if (output == nullptr) return false;
+    std::lock_guard<std::mutex> lock(g_devices_mutex);
+    if (index >= g_device_count) return false;
+    *output = g_devices[index];
+    return true;
 }
 
 }  // namespace chatai::bluetooth

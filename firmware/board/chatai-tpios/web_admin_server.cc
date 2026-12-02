@@ -17,6 +17,9 @@
 #include <cctype>
 #include <esp_log.h>
 #include <wifi_manager.h>
+#include <esp_wifi.h>
+#include <esp_netif.h>
+#include <esp_mac.h>
 #include <cJSON.h>
 #include <algorithm>
 #include <atomic>
@@ -281,8 +284,54 @@ esp_err_t StatusHandler(httpd_req_t* req) {
     auto& wifi = WifiManager::GetInstance();
     Settings settings("gemini", false);
     cJSON* root = cJSON_CreateObject();
-    cJSON_AddStringToObject(root, "ip", wifi.GetIpAddress().c_str());
-    cJSON_AddStringToObject(root, "ssid", wifi.GetSsid().c_str());
+
+    wifi_ap_record_t ap_info{};
+    const bool wifi_connected = esp_wifi_sta_get_ap_info(&ap_info) == ESP_OK;
+    std::string ssid;
+    std::string ip;
+    std::string gateway;
+    std::string netmask;
+    if (wifi_connected) {
+        ssid.assign(reinterpret_cast<const char*>(ap_info.ssid),
+                    strnlen(reinterpret_cast<const char*>(ap_info.ssid), sizeof(ap_info.ssid)));
+        ip = wifi.GetIpAddress();
+
+        esp_netif_t* station_netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+        esp_netif_ip_info_t ip_info{};
+        if (station_netif != nullptr && esp_netif_get_ip_info(station_netif, &ip_info) == ESP_OK) {
+            auto format_ip = [](const esp_ip4_addr_t& address) {
+                char value[16]{};
+                const uint32_t raw = address.addr;
+                std::snprintf(value, sizeof(value), "%u.%u.%u.%u",
+                    static_cast<unsigned>(raw & 0xFF),
+                    static_cast<unsigned>((raw >> 8) & 0xFF),
+                    static_cast<unsigned>((raw >> 16) & 0xFF),
+                    static_cast<unsigned>((raw >> 24) & 0xFF));
+                return std::string(value);
+            };
+            if (ip_info.ip.addr != 0) ip = format_ip(ip_info.ip);
+            if (ip_info.gw.addr != 0) gateway = format_ip(ip_info.gw);
+            if (ip_info.netmask.addr != 0) netmask = format_ip(ip_info.netmask);
+        }
+    }
+
+    uint8_t wifi_mac[6]{};
+    char wifi_mac_text[18] = "unavailable";
+    if (esp_read_mac(wifi_mac, ESP_MAC_WIFI_STA) == ESP_OK) {
+        std::snprintf(wifi_mac_text, sizeof(wifi_mac_text),
+                      "%02X:%02X:%02X:%02X:%02X:%02X",
+                      wifi_mac[0], wifi_mac[1], wifi_mac[2],
+                      wifi_mac[3], wifi_mac[4], wifi_mac[5]);
+    }
+
+    cJSON_AddBoolToObject(root, "wifi_connected", wifi_connected);
+    cJSON_AddStringToObject(root, "wifi_state", wifi_connected ? "connected" : "disconnected");
+    cJSON_AddStringToObject(root, "ip", ip.c_str());
+    cJSON_AddStringToObject(root, "ssid", ssid.c_str());
+    cJSON_AddStringToObject(root, "gateway", gateway.c_str());
+    cJSON_AddStringToObject(root, "netmask", netmask.c_str());
+    cJSON_AddStringToObject(root, "wifi_mac", wifi_mac_text);
+    if (wifi_connected) cJSON_AddNumberToObject(root, "wifi_rssi", ap_info.rssi);
     cJSON_AddStringToObject(root, "firmware_version", CHATAI_FIRMWARE_VERSION);
     const std::string firmware_file = "chatai-tpios-" + std::string(CHATAI_FIRMWARE_VERSION) + ".bin";
     cJSON_AddStringToObject(root, "firmware_file", firmware_file.c_str());
@@ -300,8 +349,7 @@ esp_err_t StatusHandler(httpd_req_t* req) {
     cJSON_AddStringToObject(root, "gemini_session", gemini.session.c_str());
     cJSON_AddStringToObject(root, "gemini_last_error", gemini.last_error.c_str());
     cJSON_AddNumberToObject(root, "gemini_status_age_ms", static_cast<double>(gemini.age_ms));
-    const std::string ip = wifi.GetIpAddress();
-    cJSON_AddBoolToObject(root, "network_connected", !ip.empty());
+    cJSON_AddBoolToObject(root, "network_connected", wifi_connected);
 
     // Bounded, read-only device diagnostics. No battery estimate or secret data.
     const uint64_t uptime_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
@@ -453,18 +501,29 @@ esp_err_t BluetoothStatusHandler(httpd_req_t* req) {
 }
 
 esp_err_t BluetoothDevicesHandler(httpd_req_t* req) {
-    chatai::bluetooth::Device devices[chatai::bluetooth::kMaxDevices]{};
-    const size_t count = chatai::bluetooth::GetDevices(
-        devices, chatai::bluetooth::kMaxDevices);
+    const size_t count = chatai::bluetooth::GetDeviceCount();
+    const uint64_t now_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
     cJSON* root = cJSON_CreateObject();
     cJSON* items = cJSON_AddArrayToObject(root, "devices");
     for (size_t i = 0; i < count; ++i) {
+        chatai::bluetooth::Device device{};
+        if (!chatai::bluetooth::GetDeviceAt(i, &device)) continue;
         cJSON* item = cJSON_CreateObject();
-        cJSON_AddStringToObject(item, "name",
-                                devices[i].name[0] ? devices[i].name : "Thiết bị BLE không tên");
-        cJSON_AddStringToObject(item, "address", devices[i].address);
-        cJSON_AddStringToObject(item, "address_type", devices[i].address_type);
-        cJSON_AddNumberToObject(item, "rssi", devices[i].rssi);
+        cJSON_AddStringToObject(item, "name", device.name);
+        cJSON_AddBoolToObject(item, "name_is_complete", device.name_is_complete);
+        cJSON_AddStringToObject(item, "address", device.address);
+        cJSON_AddStringToObject(item, "address_type", device.address_type);
+        cJSON_AddNumberToObject(item, "rssi", device.rssi);
+        cJSON_AddStringToObject(item, "service_uuids", device.service_uuids);
+        cJSON_AddStringToObject(item, "manufacturer_data", device.manufacturer_data);
+        cJSON_AddBoolToObject(item, "manufacturer_data_truncated",
+                              device.manufacturer_data_truncated);
+        if (device.has_appearance) {
+            cJSON_AddNumberToObject(item, "appearance", device.appearance);
+        }
+        const uint64_t age_ms = now_ms >= device.last_seen_ms
+            ? now_ms - device.last_seen_ms : 0;
+        cJSON_AddNumberToObject(item, "last_seen_age_ms", static_cast<double>(age_ms));
         cJSON_AddItemToArray(items, item);
     }
     SendJson(req, root);
@@ -498,7 +557,7 @@ esp_err_t BluetoothScanStartHandler(httpd_req_t* req) {
 
     cJSON* root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "message",
-                            "Đã nhận yêu cầu quét BLE thụ động trong tối đa 6 giây.");
+                            "Đã nhận yêu cầu quét BLE chủ động trong tối đa 6 giây.");
     SendJson(req, root, "202 Accepted");
     return ESP_OK;
 }

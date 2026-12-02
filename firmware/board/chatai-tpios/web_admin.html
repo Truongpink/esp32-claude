@@ -45,7 +45,7 @@ button.secondary{background:linear-gradient(120deg,rgba(86,78,155,.8),rgba(35,89
 #otaFile{margin-top:8px}
 .hidden{display:none!important}.network{padding:10px 0;border-bottom:1px solid rgba(154,183,242,.16)}
 .actions{display:flex;flex-wrap:wrap;gap:8px}
-.bluetooth-device{padding:10px 0;border-bottom:1px solid rgba(154,183,242,.16);overflow-wrap:anywhere}.bluetooth-device strong{display:block;color:#eef5ff}.bluetooth-device small{display:block;color:var(--muted);margin-top:3px}
+.bluetooth-device{padding:10px 0;border-bottom:1px solid rgba(154,183,242,.16);overflow-wrap:anywhere}.bluetooth-device strong{display:block;color:#eef5ff}.bluetooth-device small{display:block;color:var(--muted);margin-top:3px}.wifi-status{padding:14px;border:1px solid var(--line);border-radius:15px;background:rgba(5,12,30,.48);white-space:pre-wrap;line-height:1.7;overflow-wrap:anywhere}.bluetooth-meta{display:block;color:var(--muted);font-size:12px;line-height:1.55;margin-top:5px}
 .dock{position:fixed;z-index:20;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(570px,calc(100% - 28px));display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:9px 9px;border:1px solid rgba(171,202,255,.4);border-radius:25px;background:linear-gradient(115deg,rgba(26,27,72,.83),rgba(17,45,77,.78),rgba(49,24,84,.82));backdrop-filter:blur(28px) saturate(155%);-webkit-backdrop-filter:blur(28px) saturate(155%);box-shadow:0 0 0 1px rgba(133,100,255,.16),0 0 26px rgba(78,118,255,.26),0 16px 48px rgba(0,0,0,.5),inset 0 1px rgba(255,255,255,.2)}
 .dock:before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1px;background:linear-gradient(100deg,#53dfff,#9672ff,#e58cff,#54e5ef);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;opacity:.8}
 .dock a{position:relative;min-width:0;min-height:55px;border-radius:17px;color:#c5d4f5;text-decoration:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:10px;font-weight:700;transition:background .18s,transform .18s,color .18s;text-shadow:0 1px 8px rgba(0,0,0,.3)}
@@ -66,6 +66,10 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 
 <section id="wifiSection" class="hidden">
 <h2>Kết nối · Wi-Fi & Bluetooth</h2>
+<div id="wifiStatusPanel" class="hidden">
+<h3>Trạng thái Wi-Fi thực tế</h3>
+<div id="wifiLiveStatus" class="wifi-status" role="status" aria-live="polite">Đang lấy trạng thái từ ESP32...</div>
+</div>
 <div id="wifiProvisioningPanel">
 <p>Chọn mạng Wi-Fi nhà để thiết bị kết nối Internet.</p>
 <label for="networks">Mạng Wi-Fi tìm thấy</label>
@@ -80,7 +84,7 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 </div>
 <div id="bluetoothSection" class="hidden">
 <h3>Bluetooth Low Energy (BLE)</h3>
-<p>ESP32 trực tiếp quét thiết bị BLE xung quanh. Quét thụ động tối đa 6 giây; không ghép đôi hoặc kết nối thiết bị.</p>
+<p>ESP32-S3 quét BLE chủ động tối đa 6 giây để nhận thêm dữ liệu Scan Response (nếu thiết bị quảng bá). Không ghép đôi hoặc kết nối. Không quét được Bluetooth Classic; điện thoại chỉ xuất hiện khi đang phát BLE advertisement.</p>
 <div class="actions">
 <button id="bleStart" type="button">Bắt đầu quét</button>
 <button id="bleStop" class="secondary" type="button" disabled>Dừng quét</button>
@@ -175,15 +179,27 @@ async function scanWifi(){
 function renderBluetoothDevices(devices,scanning){
  const target=$('bluetoothDevices');target.replaceChildren();
  if(!Array.isArray(devices)||!devices.length){
-  target.textContent=scanning?'Đang chờ gói quảng bá BLE...':'Chưa phát hiện thiết bị BLE.';
+  target.textContent=scanning?'Đang chờ gói quảng bá BLE và Scan Response...':'Chưa phát hiện thiết bị BLE trong lần quét gần nhất.';
   return;
  }
  for(const device of devices){
   const row=document.createElement('div');row.className='bluetooth-device';
-  const title=document.createElement('strong');title.textContent=device.name||'Thiết bị BLE không tên';
+  const title=document.createElement('strong');
+  title.textContent=device.name||'Chưa quảng bá tên';
   const detail=document.createElement('small');
   detail.textContent=(device.address||'Không rõ địa chỉ')+' · '+(device.address_type||'')+' · RSSI '+Number(device.rssi)+' dBm';
-  row.append(title,detail);target.appendChild(row);
+  row.append(title,detail);
+  const meta=[];
+  if(device.name)meta.push(device.name_is_complete?'Tên quảng bá đầy đủ':'Tên quảng bá rút gọn');
+  if(device.service_uuids)meta.push('Service UUID: '+device.service_uuids);
+  if(device.manufacturer_data)meta.push('Manufacturer data: '+device.manufacturer_data+(device.manufacturer_data_truncated?' … (đã rút gọn)':''));
+  if(device.appearance!==undefined)meta.push('BLE Appearance: 0x'+Number(device.appearance).toString(16).toUpperCase().padStart(4,'0')+(Number(device.appearance)===192?' · Generic Watch':''));
+  if(Number.isFinite(Number(device.last_seen_age_ms)))meta.push('Lần cuối nhìn thấy: '+Math.floor(Number(device.last_seen_age_ms)/1000)+' giây trước');
+  if(meta.length){
+   const extra=document.createElement('small');extra.className='bluetooth-meta';extra.textContent=meta.join(' · ');
+   row.appendChild(extra);
+  }
+  target.appendChild(row);
  }
 }
 async function refreshBluetooth(){
@@ -356,6 +372,20 @@ const transportLabels={
 };
 const setupLabels={not_started:'Chưa gửi',waiting:'Đang chờ xác nhận',complete:'Hoàn tất',failed:'Thất bại',timeout:'Hết thời gian chờ',disconnected:'Đã ngắt',not_active:'Không hoạt động'};
 const sessionLabels={inactive:'Không hoạt động',active:'Đang mở',listening:'Đang nghe',speaking:'Đang phát âm thanh'};
+function renderWifiStatus(status){
+ const connected=status.wifi_connected===true;
+ const lines=[
+  'Trạng thái: '+(connected?'Đã kết nối':'Chưa kết nối'),
+  'SSID: '+(connected?(status.ssid||'Không có dữ liệu'):'—'),
+  'Địa chỉ IP: '+(connected?(status.ip||'Chưa được cấp'):'—'),
+  'Gateway: '+(connected?(status.gateway||'Chưa có dữ liệu'):'—'),
+  'Subnet mask: '+(connected?(status.netmask||'Chưa có dữ liệu'):'—'),
+  'RSSI: '+(connected&&Number.isFinite(Number(status.wifi_rssi))?Number(status.wifi_rssi)+' dBm':'—'),
+  'MAC Wi-Fi: '+(status.wifi_mac||'Không có dữ liệu')
+ ];
+ $('wifiLiveStatus').textContent=lines.join('\\n');
+ $('wifiStatusPanel').classList.remove('hidden');
+}
 function formatBytes(value){
  const n=Number(value||0);
  if(!Number.isFinite(n)||n<0)return '—';
@@ -508,9 +538,13 @@ async function loadAdmin(loadConfig=false){
   $('adminSection').classList.remove('hidden');
   const detail=e.name==='AbortError'?'Yêu cầu kiểm tra trạng thái quá 3 giây và đã bị hủy; điều này chưa chứng minh ESP32 mất kết nối.':'Không nhận được phản hồi trạng thái mới: '+e.message;
   $('status').textContent=(lastStatusText?lastStatusText+'\n\n':'')+'CẢNH BÁO CẬP NHẬT TRẠNG THÁI\n'+detail+'\nThời điểm kiểm tra: '+new Date().toLocaleTimeString();
+  if(wifiProvisioningAvailable){$('wifiStatusPanel').classList.add('hidden');}
+  else{$('wifiStatusPanel').classList.remove('hidden');$('wifiLiveStatus').textContent='Không nhận được dữ liệu Wi-Fi mới từ ESP32: '+e.message;}
   return;
  }
  $('adminSection').classList.remove('hidden');$('geminiSection').classList.remove('hidden');$('geminiLogSection').classList.remove('hidden');$('helpSection').classList.remove('hidden');$('otaSection').classList.remove('hidden');
+ renderWifiStatus(status);
+ $('wifiSection').classList.remove('hidden');
  const dnsTls=status.gemini_transport==='connected'?'DNS/TCP/TLS và WebSocket handshake: Thành công':
   status.gemini_transport==='authentication_rejected'?'DNS/TCP/TLS: Thành công; máy chủ từ chối xác thực HTTP 401/403':
   status.gemini_transport==='websocket_handshake_failed'?'DNS/TCP/TLS: Thành công; WebSocket handshake thất bại':
@@ -590,6 +624,7 @@ $('config').addEventListener('submit',async e=>{
  const bleAvailable=await refreshBluetooth();
  if(bleAvailable)$('wifiSection').classList.remove('hidden');
  await loadAdmin(true);
+ $('wifiSection').classList.remove('hidden');
  setInterval(()=>{
   loadAdmin(false);loadGeminiLogs();
   if(location.hash==='#wifiSection')refreshBluetooth();
