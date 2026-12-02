@@ -12,6 +12,9 @@ public:
     bool LoadSessionHandle(std::string& handle);
     bool SaveSessionHandle(const std::string& handle, std::string& failure_reason);
     bool ClearSessionHandle();
+    bool ListMemoryEntries(const std::string& type, const std::string& query, int offset,
+                           std::string& response, std::string& failure_reason);
+    bool DeleteMemoryEntry(const std::string& id, std::string& failure_reason);
     void Reset();
 private:
     std::string access_token_;
@@ -28,4 +31,7 @@ private:
     bool SessionRequest(esp_http_client_method_t method, const std::string& body,
                         int& status, std::string& response,
                         std::string* failure_reason = nullptr);
+    bool AuthenticatedRequest(const std::string& path, esp_http_client_method_t method,
+                              const std::string& body, int& status, std::string& response,
+                              std::string& failure_reason);
 };
