@@ -48,7 +48,11 @@ sessionsRouter.put("/v1/sessions/current", async (req, res) => {
     };
     await db().collection("conversation_sessions").doc(id).set(payload);
     res.status(200).json({ ok: true, session: { id, provider: payload.provider, session_handle: payload.session_handle, expires_at: payload.expires_at, updated_at: payload.updated_at } });
-  } catch {
+  } catch (error) {
+    const firestoreCode = typeof error === "object" && error !== null && "code" in error
+      ? String((error as { code?: unknown }).code ?? "unknown")
+      : "unknown";
+    console.error("[sessions] Firestore save failed", { code: firestoreCode });
     res.status(503).json({ ok: false, error: { code: "session_save_failed", message: "Session state could not be saved." } });
   }
 });
