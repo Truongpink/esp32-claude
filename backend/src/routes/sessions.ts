@@ -17,11 +17,14 @@ sessionsRouter.get("/v1/sessions/current", async (req, res) => {
   try {
     const snapshot = await db().collection("conversation_sessions").doc(sessionDocumentId(req.deviceId!, provider.data)).get();
     const data = snapshot.data();
-    const valid = data && (!data.expires_at || Date.parse(data.expires_at) > Date.now());
-    res.json({ ok: true, session: valid ? {
+    if (!data || (data.expires_at && Date.parse(data.expires_at) <= Date.now())) {
+      res.json({ ok: true, session: null });
+      return;
+    }
+    res.json({ ok: true, session: {
       id: snapshot.id, provider: data.provider, session_handle: data.session_handle,
       expires_at: data.expires_at ?? null, updated_at: data.updated_at
-    } : null });
+    } });
   } catch {
     res.status(503).json({ ok: false, error: { code: "session_unavailable", message: "Session state is temporarily unavailable." } });
   }

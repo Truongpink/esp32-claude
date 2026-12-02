@@ -28,7 +28,7 @@ Deploy the `backend/` directory using the included Dockerfile and Node.js 22 run
 - `GOLD_PRICE_SOURCE_URL` and `FUEL_PRICE_SOURCE_URL`: leave unset until an approved official feed is verified
 - Runtime service account: the dedicated account from step 1
 
-The service must be reachable over HTTPS because the ESP32 connects directly. The application enforces device-secret/JWT authentication on protected endpoints. Do not configure a public unauthenticated route for device data.
+The service must be reachable over HTTPS because the ESP32 cannot present Google IAM credentials. Configure Cloud Run to allow unauthenticated invocation at the service layer (grant `roles/run.invoker` to `allUsers`) only because the application itself enforces device-secret/JWT authentication on protected routes. Keep all data routes behind `requireDevice`; only health and the rate-limited device-token exchange are public. Never expose Firestore or its Admin SDK directly to the internet.
 
 After deployment, record the HTTPS URL and check `GET /health`. This checks process health only, not Firestore or Gemini connectivity.
 
