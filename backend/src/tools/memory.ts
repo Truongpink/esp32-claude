@@ -7,11 +7,12 @@ const textSchema = z.string().trim().min(1).max(2000);
 
 const sensitiveAssignment = /(?:api[_ -]?key|secret|password|passwd|authorization|bearer|private[_ -]?key|refresh[_ -]?token|access[_ -]?token)\s*[:=]\s*\S+/i;
 const jwtLike = /\beyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\b/;
-const providerKey = /\b(?:AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{20,})\b/;
+const providerKey = /\b(?:AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})\b/;
+const privateKeyBlock = /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i;
 
 export function validateMemoryText(value: unknown): string {
   const text = textSchema.parse(value);
-  if (sensitiveAssignment.test(text) || jwtLike.test(text) || providerKey.test(text)) {
+  if (sensitiveAssignment.test(text) || jwtLike.test(text) || providerKey.test(text) || privateKeyBlock.test(text)) {
     throw Object.assign(new Error("Memory must not contain credentials, tokens or secrets."), {
       status: 400, code: "sensitive_memory_rejected"
     });

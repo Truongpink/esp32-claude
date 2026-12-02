@@ -12,6 +12,8 @@ describe("persistent memory safety", () => {
     expect(() => validateMemoryText("api_key=AIza123456789012345678901234")).toThrow();
     expect(() => validateMemoryText("Authorization: Bearer abcdef123")).toThrow();
     expect(() => validateMemoryText("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signatureValueLongEnough")).toThrow();
+    expect(() => validateMemoryText("-----BEGIN PRIVATE KEY-----\nsecret material")).toThrow();
+    expect(() => validateMemoryText("AKIA1234567890ABCDEF")).toThrow();
   });
   it("rejects empty and oversized content", () => {
     expect(() => validateMemoryText("   ")).toThrow();

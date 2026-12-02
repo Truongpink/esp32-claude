@@ -7,7 +7,7 @@ where older.device_id = newer.device_id
   and (older.updated_at, older.id) < (newer.updated_at, newer.id);
 
 update public.conversation_sessions
-set expires_at = updated_at + interval '2 hours'
+set expires_at = updated_at + interval '2 hours 10 minutes'
 where expires_at is null;
 
 create unique index if not exists conversation_sessions_device_provider_unique

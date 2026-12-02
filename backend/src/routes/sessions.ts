@@ -34,7 +34,7 @@ sessionsRouter.put("/v1/sessions/current", async (req, res) => {
   try {
     const payload = {
       device_id: req.deviceId!, provider: parsed.data.provider,
-      session_handle: parsed.data.sessionHandle, expires_at: parsed.data.expiresAt ?? new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+      session_handle: parsed.data.sessionHandle, expires_at: parsed.data.expiresAt ?? new Date(Date.now() + 2 * 60 * 60 * 1000 + 10 * 60 * 1000).toISOString(),
       updated_at: new Date().toISOString()
     };
     const { data, error } = await getSupabase().from("conversation_sessions")

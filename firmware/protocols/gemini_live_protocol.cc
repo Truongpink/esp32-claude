@@ -428,14 +428,15 @@ void GeminiLiveProtocol::CloseAudioChannel(bool send_goodbye) {
     if (!error_occurred_) {
         WebAdminServer::SetGeminiRuntimeStatus("closed", "disconnected", "not_active", "inactive");
     }
-    if (channel_open_notified_.exchange(false) && on_audio_channel_closed_) on_audio_channel_closed_();
+    const bool notify_closed = channel_open_notified_.exchange(false);
+    api_key_.clear();
     std::shared_ptr<WebSocket> socket;
     {
         std::lock_guard<std::mutex> lock(websocket_send_mutex_);
         socket = std::move(websocket_);
     }
     if (socket) socket->Close();
-    api_key_.clear();
+    if (notify_closed && on_audio_channel_closed_) on_audio_channel_closed_();
 }
 void GeminiLiveProtocol::SendStartListening(ListeningMode mode) {
     (void)mode;
