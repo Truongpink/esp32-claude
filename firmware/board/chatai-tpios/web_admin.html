@@ -672,6 +672,7 @@ $('eccMemorySearchButton').addEventListener('click',()=>loadEccMemory(true));
 $('eccMemoryRefresh').addEventListener('click',()=>loadEccMemory(false));
 $('eccMemorySearch').addEventListener('keydown',event=>{if(event.key==='Enter')loadEccMemory(true);});
 $('eccMemoryType').addEventListener('change',()=>loadEccMemory(true));
+window.addEventListener('hashchange',()=>{if(location.hash==='#eccMemorySection')loadEccMemory(true);});
 $('eccMemoryPrevious').addEventListener('click',()=>{eccMemoryOffset=Math.max(0,eccMemoryOffset-eccMemoryPageSize);loadEccMemory(false);});
 $('eccMemoryNext').addEventListener('click',()=>{eccMemoryOffset=Math.min(90,eccMemoryOffset+eccMemoryPageSize);loadEccMemory(false);});
 let modelListRequestInFlight=false;
