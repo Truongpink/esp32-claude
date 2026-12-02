@@ -1,0 +1,227 @@
+#include "ecc_shin_client.h"
+#include "settings.h"
+#include <esp_crt_bundle.h>
+#include <esp_http_client.h>
+#include <esp_timer.h>
+#include <algorithm>
+#include <cctype>
+#include <cstring>
+#include <utility>
+
+namespace {
+constexpr size_t kMaxRequestBytes = 4096;
+constexpr size_t kMaxResponseBytes = 12 * 1024;
+constexpr int kHttpTimeoutMs = 25000;
+struct HttpResponseContext { std::string body; bool oversized = false; };
+
+esp_err_t HttpEventHandler(esp_http_client_event_t* event) {
+    if (!event) return ESP_FAIL;
+    auto* context = static_cast<HttpResponseContext*>(event->user_data);
+    if (event->event_id == HTTP_EVENT_ON_DATA && context && event->data && event->data_len > 0) {
+        const size_t length = static_cast<size_t>(event->data_len);
+        if (context->body.size() + length > kMaxResponseBytes) {
+            context->oversized = true;
+            return ESP_FAIL;
+        }
+        context->body.append(static_cast<const char*>(event->data), length);
+    }
+    return ESP_OK;
+}
+void Wipe(std::string& value) {
+    std::fill(value.begin(), value.end(), '\0');
+    value.clear();
+}
+bool ValidBaseUrl(const std::string& url) {
+    if (url.rfind("https://", 0) != 0 || url.size() < 12 || url.size() > 200) return false;
+    return std::none_of(url.begin(), url.end(), [](unsigned char ch) {
+        return std::isspace(ch) || ch == '@' || ch == '?' || ch == '#';
+    });
+}
+cJSON* MakeError(const char* message, const char* code = "ecc_backend_error") {
+    cJSON* result = cJSON_CreateObject();
+    cJSON_AddStringToObject(result, "status", "error");
+    cJSON_AddBoolToObject(result, "retryable", false);
+    cJSON_AddStringToObject(result, "code", code);
+    cJSON_AddStringToObject(result, "message", message);
+    return result;
+}
+} // namespace
+
+EccShinClient::~EccShinClient() { Reset(); }
+void EccShinClient::Reset() {
+    Wipe(access_token_);
+    token_expires_at_us_ = 0;
+    token_base_url_.clear();
+    token_device_id_.clear();
+}
+bool EccShinClient::IsConfigured() const {
+    Settings settings("ecc_shin", false);
+    const std::string url = settings.GetString("backend_url");
+    const std::string device_id = settings.GetString("device_id");
+    std::string secret = settings.GetString("device_secret");
+    const bool valid = ValidBaseUrl(url) && !device_id.empty() && secret.size() >= 32 && secret.size() <= 256;
+    Wipe(secret);
+    return valid;
+}
+
+bool EccShinClient::PostJson(const std::string& url, const std::string& body,
+                             const std::string& bearer, int& status, std::string& response) {
+    status = 0;
+    response.clear();
+    if (body.empty() || body.size() > kMaxRequestBytes) return false;
+    HttpResponseContext context;
+    esp_http_client_config_t config{};
+    config.url = url.c_str();
+    config.method = HTTP_METHOD_POST;
+    config.event_handler = HttpEventHandler;
+    config.user_data = &context;
+    config.timeout_ms = kHttpTimeoutMs;
+    config.buffer_size = 2048;
+    config.disable_auto_redirect = true;
+    config.crt_bundle_attach = esp_crt_bundle_attach;
+    esp_http_client_handle_t client = esp_http_client_init(&config);
+    if (!client) return false;
+    esp_err_t result = esp_http_client_set_header(client, "Content-Type", "application/json");
+    if (result == ESP_OK && !bearer.empty()) {
+        std::string authorization = "Bearer " + bearer;
+        result = esp_http_client_set_header(client, "Authorization", authorization.c_str());
+        Wipe(authorization);
+    }
+    if (result == ESP_OK) result = esp_http_client_set_post_field(client, body.data(), static_cast<int>(body.size()));
+    if (result == ESP_OK) result = esp_http_client_perform(client);
+    status = esp_http_client_get_status_code(client);
+    esp_http_client_cleanup(client);
+    if (result != ESP_OK || context.oversized) return false;
+    response = std::move(context.body);
+    return true;
+}
+
+bool EccShinClient::EnsureToken(const std::string& base_url, const std::string& device_id,
+                                const std::string& secret) {
+    const int64_t now = esp_timer_get_time();
+    if (!access_token_.empty() && now < token_expires_at_us_ &&
+        token_base_url_ == base_url && token_device_id_ == device_id) return true;
+    Reset();
+    cJSON* request = cJSON_CreateObject();
+    cJSON_AddStringToObject(request, "deviceId", device_id.c_str());
+    cJSON* secret_item = cJSON_AddStringToObject(request, "secret", secret.c_str());
+    char* encoded = cJSON_PrintUnformatted(request);
+    if (secret_item && secret_item->valuestring) {
+        std::fill(secret_item->valuestring, secret_item->valuestring + std::strlen(secret_item->valuestring), '\0');
+    }
+    cJSON_Delete(request);
+    if (!encoded) return false;
+    std::string body(encoded);
+    cJSON_free(encoded);
+    int status = 0;
+    std::string response;
+    const bool sent = PostJson(base_url + "/v1/auth/token", body, "", status, response);
+    Wipe(body);
+    if (!sent || status != 200) {
+        Wipe(response);
+        return false;
+    }
+    cJSON* root = cJSON_ParseWithLength(response.data(), response.size());
+    const cJSON* token = root ? cJSON_GetObjectItemCaseSensitive(root, "accessToken") : nullptr;
+    const cJSON* expires = root ? cJSON_GetObjectItemCaseSensitive(root, "expiresIn") : nullptr;
+    if (!cJSON_IsString(token) || !token->valuestring || token->valuestring[0] == '\0') {
+        if (root) cJSON_Delete(root);
+        return false;
+    }
+    access_token_ = token->valuestring;
+    const int seconds = cJSON_IsNumber(expires) ? std::max(60, expires->valueint - 60) : 840;
+    token_expires_at_us_ = esp_timer_get_time() + static_cast<int64_t>(seconds) * 1000000LL;
+    token_base_url_ = base_url;
+    token_device_id_ = device_id;
+    if (token->valuestring) {
+        std::fill(token->valuestring, token->valuestring + std::strlen(token->valuestring), '\0');
+    }
+    cJSON_Delete(root);
+    Wipe(response);
+    return true;
+}
+
+cJSON* EccShinClient::ExecuteTool(const std::string& tool, const cJSON* input) {
+    if (tool != "web_search" && tool != "gold_price" && tool != "fuel_price")
+        return MakeError("This ECC Shin tool is not supported.", "unsupported_tool");
+    Settings settings("ecc_shin", false);
+    std::string base_url = settings.GetString("backend_url");
+    std::string device_id = settings.GetString("device_id");
+    std::string secret = settings.GetString("device_secret");
+    while (!base_url.empty() && base_url.back() == '/') base_url.pop_back();
+    if (!ValidBaseUrl(base_url) || device_id.empty() || secret.size() < 32 || secret.size() > 256) {
+        Wipe(secret);
+        return MakeError("ECC Shin is not configured. Add the backend URL, device ID and device secret in Web Admin.", "not_configured");
+    }
+    if (!EnsureToken(base_url, device_id, secret)) {
+        Wipe(secret);
+        return MakeError("Device authentication failed or the ECC Shin backend is unavailable. Check the device credentials and backend status.", "device_auth_failed");
+    }
+    Wipe(secret);
+
+    cJSON* request = cJSON_CreateObject();
+    cJSON_AddStringToObject(request, "tool", tool.c_str());
+    cJSON_AddItemToObject(request, "input",
+        input && cJSON_IsObject(input) ? cJSON_Duplicate(input, true) : cJSON_CreateObject());
+    char* encoded = cJSON_PrintUnformatted(request);
+    cJSON_Delete(request);
+    if (!encoded) return MakeError("Could not encode the ECC Shin request.");
+    std::string body(encoded);
+    cJSON_free(encoded);
+    int status = 0;
+    std::string response;
+    bool sent = PostJson(base_url + "/v1/tools/execute", body, access_token_, status, response);
+    Wipe(body);
+
+    if (sent && status == 401) {
+        Reset();
+        Settings retry_settings("ecc_shin", false);
+        std::string retry_secret = retry_settings.GetString("device_secret");
+        const bool refreshed = EnsureToken(base_url, device_id, retry_secret);
+        Wipe(retry_secret);
+        if (refreshed) {
+            cJSON* retry_request = cJSON_CreateObject();
+            cJSON_AddStringToObject(retry_request, "tool", tool.c_str());
+            cJSON_AddItemToObject(retry_request, "input",
+                input && cJSON_IsObject(input) ? cJSON_Duplicate(input, true) : cJSON_CreateObject());
+            char* retry_encoded = cJSON_PrintUnformatted(retry_request);
+            cJSON_Delete(retry_request);
+            if (retry_encoded) {
+                std::string retry_body(retry_encoded);
+                cJSON_free(retry_encoded);
+                sent = PostJson(base_url + "/v1/tools/execute", retry_body, access_token_, status, response);
+                Wipe(retry_body);
+            } else sent = false;
+        } else sent = false;
+    }
+    if (!sent) return MakeError("ECC Shin backend request failed or timed out. Check Wi-Fi and backend availability.", "backend_unavailable");
+
+    cJSON* root = cJSON_ParseWithLength(response.data(), response.size());
+    if (status == 200 && cJSON_IsObject(root) &&
+        cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "ok"))) {
+        cJSON* result = cJSON_CreateObject();
+        cJSON_AddStringToObject(result, "status", "ok");
+        cJSON_AddBoolToObject(result, "retryable", false);
+        const cJSON* data = cJSON_GetObjectItemCaseSensitive(root, "data");
+        cJSON_AddItemToObject(result, "data", data ? cJSON_Duplicate(data, true) : cJSON_CreateObject());
+        const cJSON* fetched_at = cJSON_GetObjectItemCaseSensitive(root, "fetchedAt");
+        if (cJSON_IsString(fetched_at)) cJSON_AddStringToObject(result, "fetchedAt", fetched_at->valuestring);
+        const cJSON* request_id = cJSON_GetObjectItemCaseSensitive(root, "requestId");
+        if (cJSON_IsString(request_id)) cJSON_AddStringToObject(result, "requestId", request_id->valuestring);
+        cJSON_Delete(root);
+        return result;
+    }
+    std::string message = status == 401
+        ? "Device authentication was rejected. Verify the device ID and secret."
+        : "ECC Shin could not complete this tool request.";
+    std::string code = status == 401 ? "invalid_device_token" : "tool_execution_failed";
+    if (cJSON_IsObject(root)) {
+        const cJSON* error = cJSON_GetObjectItemCaseSensitive(root, "error");
+        const cJSON* server_message = cJSON_IsObject(error) ? cJSON_GetObjectItemCaseSensitive(error, "message") : nullptr;
+        const cJSON* server_code = cJSON_IsObject(error) ? cJSON_GetObjectItemCaseSensitive(error, "code") : nullptr;
+        if (cJSON_IsString(server_message) && server_message->valuestring) message = server_message->valuestring;
+        if (cJSON_IsString(server_code) && server_code->valuestring) code = server_code->valuestring;
+    }
+    if (root) cJSON_Delete(root);
+    return MakeError(message.c_str(), code.c_str());
+}

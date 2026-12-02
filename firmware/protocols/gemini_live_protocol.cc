@@ -108,8 +108,40 @@ bool GeminiLiveProtocol::SendSetup() {
     cJSON* instruction = cJSON_AddObjectToObject(setup, "systemInstruction");
     cJSON* parts = cJSON_AddArrayToObject(instruction, "parts"); cJSON* part = cJSON_CreateObject();
     cJSON_AddStringToObject(part, "text", system_instruction_.c_str()); cJSON_AddItemToArray(parts, part);
-    // Keep setup fields aligned with the user-confirmed working standalone
-    // baseline; optional transcription config is not required for audio chat.
+    // Preserve the established audio setup. Add Function Calling only for compatible models.
+    if (ecc_shin_client_.IsConfigured() && model_ == "models/gemini-3.8-live") {
+        cJSON* tools = cJSON_AddArrayToObject(setup, "tools");
+        cJSON* tool = cJSON_CreateObject();
+        cJSON* declarations = cJSON_AddArrayToObject(tool, "functionDeclarations");
+        auto add_tool = [declarations](const char* name, const char* description, const char* field,
+                                       const char* field_description, bool required) {
+            cJSON* declaration = cJSON_CreateObject();
+            cJSON_AddStringToObject(declaration, "name", name);
+            cJSON_AddStringToObject(declaration, "description", description);
+            cJSON_AddStringToObject(declaration, "behavior", "BLOCKING");
+            cJSON* parameters = cJSON_AddObjectToObject(declaration, "parameters");
+            cJSON_AddStringToObject(parameters, "type", "OBJECT");
+            cJSON* properties = cJSON_AddObjectToObject(parameters, "properties");
+            cJSON* property = cJSON_AddObjectToObject(properties, field);
+            cJSON_AddStringToObject(property, "type", "STRING");
+            cJSON_AddStringToObject(property, "description", field_description);
+            if (required) {
+                cJSON* required_fields = cJSON_AddArrayToObject(parameters, "required");
+                cJSON_AddItemToArray(required_fields, cJSON_CreateString(field));
+            }
+            cJSON_AddItemToArray(declarations, declaration);
+        };
+        add_tool("web_search", "Tìm kiếm thông tin mới trên Internet.", "query",
+                 "Câu truy vấn tìm kiếm, tối đa 400 ký tự.", true);
+        add_tool("gold_price", "Tra cứu giá vàng từ nguồn chính thức đã cấu hình.", "product",
+                 "Tên sản phẩm vàng, mặc định SJC.", false);
+        add_tool("fuel_price", "Tra cứu giá nhiên liệu từ nguồn chính thức đã cấu hình.", "product",
+                 "Loại nhiên liệu, mặc định RON95-III.", false);
+        cJSON_AddItemToArray(tools, tool);
+        system_instruction_ += "\nKhi cần thông tin Internet, giá vàng hoặc giá nhiên liệu, hãy gọi đúng công cụ ECC Shin. Không tự suy đoán dữ liệu hiện tại. Nếu công cụ báo lỗi, hãy nói rõ chưa lấy được dữ liệu và không lặp lại lời gọi lỗi.";
+    }
+    cJSON* instruction_text = cJSON_GetObjectItemCaseSensitive(part, "text");
+    if (cJSON_IsString(instruction_text)) cJSON_SetValuestring(instruction_text, system_instruction_.c_str());
     std::string msg = PrintJson(root); cJSON_Delete(root); return !msg.empty() && websocket_->Send(msg);
 }
 bool GeminiLiveProtocol::OpenAudioChannel() {
@@ -317,6 +349,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
 void GeminiLiveProtocol::CloseAudioChannel(bool send_goodbye) {
     (void)send_goodbye; closing_ = true; listening_ = false; setup_complete_ = false;
     audio_service_.EnablePcmBridge(false); audio_service_.EnablePcmPlaybackMode(false); audio_service_.ClearPcmPlayback();
+    ecc_shin_client_.Reset();
     if (!error_occurred_) {
         WebAdminServer::SetGeminiRuntimeStatus("closed", "disconnected", "not_active", "inactive");
     }
@@ -362,6 +395,15 @@ void GeminiLiveProtocol::ProcessPending() {
     }
 }
 void GeminiLiveProtocol::HandleServerMessage(const cJSON* root) {
+    const cJSON* tool_call = cJSON_GetObjectItem(root, "toolCall");
+    if (cJSON_IsObject(tool_call)) {
+        HandleToolCall(tool_call);
+        return;
+    }
+    if (cJSON_IsObject(cJSON_GetObjectItem(root, "toolCallCancellation"))) {
+        WebAdminServer::AddGeminiDiagnosticLog("tool_call_cancelled", "Gemini cancelled a pending tool call.");
+        return;
+    }
     if (cJSON_IsObject(cJSON_GetObjectItem(root, "setupComplete"))) {
         WebAdminServer::SetGeminiRuntimeStatus("setup_complete", "connected", "complete", "inactive");
         xEventGroupSetBits(event_group_, kSetupComplete);
@@ -392,6 +434,60 @@ void GeminiLiveProtocol::HandleServerMessage(const cJSON* root) {
     }
     if (cJSON_IsObject(cJSON_GetObjectItem(root, "goAway"))) ESP_LOGW(TAG, "Gemini Live server requested session shutdown");
 }
+void GeminiLiveProtocol::HandleToolCall(const cJSON* tool_call) {
+    const cJSON* calls = cJSON_GetObjectItemCaseSensitive(tool_call, "functionCalls");
+    if (!cJSON_IsArray(calls)) {
+        Fail("Gemini Live sent a malformed toolCall event");
+        return;
+    }
+    cJSON* message = cJSON_CreateObject();
+    cJSON* tool_response = cJSON_AddObjectToObject(message, "toolResponse");
+    cJSON* responses = cJSON_AddArrayToObject(tool_response, "functionResponses");
+    size_t call_count = 0;
+    const cJSON* call = nullptr;
+    cJSON_ArrayForEach(call, calls) {
+        const cJSON* id = cJSON_GetObjectItemCaseSensitive(call, "id");
+        const cJSON* name = cJSON_GetObjectItemCaseSensitive(call, "name");
+        const cJSON* args = cJSON_GetObjectItemCaseSensitive(call, "args");
+        if (!cJSON_IsString(id) || !cJSON_IsString(name) || !id->valuestring || !name->valuestring) continue;
+        ++call_count;
+        const std::string tool_name(name->valuestring);
+        WebAdminServer::AddGeminiDiagnosticLog("tool_call", tool_name);
+        cJSON* function_response = cJSON_CreateObject();
+        cJSON_AddStringToObject(function_response, "id", id->valuestring);
+        cJSON_AddStringToObject(function_response, "name", name->valuestring);
+        cJSON* result = nullptr;
+        if (call_count > 8) {
+            result = cJSON_CreateObject();
+            cJSON_AddStringToObject(result, "status", "error");
+            cJSON_AddBoolToObject(result, "retryable", false);
+            cJSON_AddStringToObject(result, "message", "Too many function calls in one event.");
+        } else {
+            result = ecc_shin_client_.ExecuteTool(tool_name, args);
+        }
+        if (!result) {
+            result = cJSON_CreateObject();
+            cJSON_AddStringToObject(result, "status", "error");
+            cJSON_AddBoolToObject(result, "retryable", false);
+            cJSON_AddStringToObject(result, "message", "The tool could not produce a response.");
+        }
+        cJSON_AddItemToObject(function_response, "response", result);
+        cJSON_AddItemToArray(responses, function_response);
+    }
+    if (call_count == 0) {
+        cJSON_Delete(message);
+        Fail("Gemini Live sent an empty or invalid functionCalls list");
+        return;
+    }
+    std::string encoded = PrintJson(message);
+    cJSON_Delete(message);
+    if (encoded.empty() || !SendText(encoded)) {
+        Fail("Could not send ECC Shin toolResponse to Gemini Live");
+        return;
+    }
+    WebAdminServer::AddGeminiDiagnosticLog("tool_response_sent", std::to_string(call_count) + " response(s)");
+}
+
 void GeminiLiveProtocol::HandleServerContent(const cJSON* content) {
     if (cJSON_IsTrue(cJSON_GetObjectItem(content, "interrupted"))) { audio_service_.ClearPcmPlayback(); EmitTtsStop(); }
     const cJSON* input = cJSON_GetObjectItem(content, "inputTranscription");

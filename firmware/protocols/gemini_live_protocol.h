@@ -1,6 +1,7 @@
 #ifndef CHATAI_GEMINI_LIVE_PROTOCOL_H
 #define CHATAI_GEMINI_LIVE_PROTOCOL_H
 #include "protocol.h"
+#include "ecc_shin_client.h"
 #include "audio_service.h"
 #include <web_socket.h>
 #include <freertos/FreeRTOS.h>
@@ -26,6 +27,7 @@ private:
     static constexpr EventBits_t kSetupFailed = BIT1;
     static constexpr size_t kInputChunkSamples = 320;
     AudioService& audio_service_;
+    EccShinClient ecc_shin_client_;
     std::shared_ptr<WebSocket> websocket_;
     EventGroupHandle_t event_group_ = nullptr;
     std::atomic<bool> setup_complete_{false}, listening_{false}, closing_{false};
@@ -44,6 +46,7 @@ private:
     bool SendAudioChunk(const int16_t* samples, size_t count);
     bool SendAudioStreamEnd();
     void HandleServerMessage(const cJSON* root);
+    void HandleToolCall(const cJSON* tool_call);
     void HandleServerContent(const cJSON* content);
     void HandleAudioPart(const cJSON* part);
     void EmitTranscript(const char* type, const char* state, const char* text);
