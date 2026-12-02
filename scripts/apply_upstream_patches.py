@@ -30,22 +30,22 @@ shutil.copytree(PROTOCOL_SRC, PROTOCOL_DST, dirs_exist_ok=True)
 # open a writable handle, create keys, commit data, erase pages, or alter partitions.
 replace_once(
     UPSTREAM / "main" / "main.cc",
-    '    // Initialize and run the application\\n',
-    '    // Read-only ECC Shin NVS capacity diagnostic.\\n'
-    '    nvs_stats_t nvs_stats{};\\n'
-    '    const esp_err_t nvs_stats_result = nvs_get_stats(nullptr, &nvs_stats);\\n'
-    '    if (nvs_stats_result == ESP_OK) {\\n'
-    '        ESP_LOGI(TAG, "ECC_NVS_DIAGNOSTIC partition=nvs total_entries=%u used_entries=%u free_entries=%u namespace_count=%u write_test=NOT_PERFORMED erase_test=NOT_PERFORMED",\\n'
-    '                 static_cast<unsigned>(nvs_stats.total_entries),\\n'
-    '                 static_cast<unsigned>(nvs_stats.used_entries),\\n'
-    '                 static_cast<unsigned>(nvs_stats.free_entries),\\n'
-    '                 static_cast<unsigned>(nvs_stats.namespace_count));\\n'
-    '    } else {\\n'
-    '        ESP_LOGE(TAG, "ECC_NVS_DIAGNOSTIC partition=nvs stats_error=%s write_test=NOT_PERFORMED erase_test=NOT_PERFORMED",\\n'
-    '                 esp_err_to_name(nvs_stats_result));\\n'
-    '    }\\n'
-    '\\n'
-    '    // Initialize and run the application\\n',
+    '    // Initialize and run the application\n',
+    '    // Read-only ECC Shin NVS capacity diagnostic.\n'
+    '    nvs_stats_t nvs_stats{};\n'
+    '    const esp_err_t nvs_stats_result = nvs_get_stats(nullptr, &nvs_stats);\n'
+    '    if (nvs_stats_result == ESP_OK) {\n'
+    '        ESP_LOGI(TAG, "ECC_NVS_DIAGNOSTIC partition=nvs total_entries=%u used_entries=%u free_entries=%u namespace_count=%u write_test=NOT_PERFORMED erase_test=NOT_PERFORMED",\n'
+    '                 static_cast<unsigned>(nvs_stats.total_entries),\n'
+    '                 static_cast<unsigned>(nvs_stats.used_entries),\n'
+    '                 static_cast<unsigned>(nvs_stats.free_entries),\n'
+    '                 static_cast<unsigned>(nvs_stats.namespace_count));\n'
+    '    } else {\n'
+    '        ESP_LOGE(TAG, "ECC_NVS_DIAGNOSTIC partition=nvs stats_error=%s write_test=NOT_PERFORMED erase_test=NOT_PERFORMED",\n'
+    '                 esp_err_to_name(nvs_stats_result));\n'
+    '    }\n'
+    '\n'
+    '    // Initialize and run the application\n',
 )
 
 # Brand the first-boot provisioning network and keep OTA out of the basic release UI.
