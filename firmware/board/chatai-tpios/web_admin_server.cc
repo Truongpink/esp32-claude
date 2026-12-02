@@ -1,5 +1,6 @@
 #include "web_admin_server.h"
 #include "bluetooth_manager.h"
+#include "music_player.h"
 #include "../../protocols/ecc_shin_client.h"
 
 #include "settings.h"
@@ -500,6 +501,132 @@ esp_err_t EccMemoryDeleteHandler(httpd_req_t* req) {
     cJSON_AddBoolToObject(response, "ok", true);
     cJSON_AddBoolToObject(response, "deleted", true);
     SendJson(req, response);
+    return ESP_OK;
+}
+
+
+
+esp_err_t MusicHandler(httpd_req_t* req) {
+    if (!IsSameOrigin(req)) {
+        SendError(req, "403 Forbidden", "Cross-origin request rejected");
+        return ESP_OK;
+    }
+    if (req->content_len == 0 || req->content_len > 4096) {
+        SendError(req, "400 Bad Request", "Invalid Music request size");
+        return ESP_OK;
+    }
+    std::string body(req->content_len, '\0');
+    size_t received = 0;
+    while (received < body.size()) {
+        const int count = httpd_req_recv(req, body.data() + received, body.size() - received);
+        if (count <= 0) {
+            SendError(req, "400 Bad Request", "Incomplete Music request");
+            return ESP_OK;
+        }
+        received += static_cast<size_t>(count);
+    }
+    cJSON* root = cJSON_ParseWithLength(body.data(), body.size());
+    std::fill(body.begin(), body.end(), '\0');
+    const cJSON* action_item = root ? cJSON_GetObjectItemCaseSensitive(root, "action") : nullptr;
+    const std::string action = cJSON_IsString(action_item) && action_item->valuestring
+        ? action_item->valuestring : "";
+    auto string_value = [root](const char* key) -> std::string {
+        const cJSON* item = root ? cJSON_GetObjectItemCaseSensitive(root, key) : nullptr;
+        return cJSON_IsString(item) && item->valuestring ? item->valuestring : "";
+    };
+    auto bool_value = [root](const char* key) -> bool {
+        const cJSON* item = root ? cJSON_GetObjectItemCaseSensitive(root, key) : nullptr;
+        return cJSON_IsTrue(item);
+    };
+    auto add_status = [](cJSON* response) {
+        chatai::music::StatusView status;
+        chatai::music::GetStatus(status);
+        cJSON_AddStringToObject(response, "api_state", status.api_state.c_str());
+        cJSON_AddStringToObject(response, "state", status.state.c_str());
+        cJSON_AddStringToObject(response, "title", status.title.c_str());
+        cJSON_AddStringToObject(response, "artist", status.artist.c_str());
+        cJSON_AddStringToObject(response, "mode", status.mode.c_str());
+        cJSON_AddStringToObject(response, "error", status.error.c_str());
+        cJSON_AddNumberToObject(response, "queue_size", static_cast<double>(status.queue_size));
+        cJSON_AddNumberToObject(response, "current_index", static_cast<double>(status.current_index));
+    };
+    cJSON* response = cJSON_CreateObject();
+    bool ok = false;
+    std::string error;
+
+    if (action == "config_get") {
+        chatai::music::ConfigView config;
+        chatai::music::GetConfig(config);
+        cJSON_AddStringToObject(response, "api_url", config.api_url.c_str());
+        cJSON_AddStringToObject(response, "search_url", config.search_url.c_str());
+        cJSON_AddStringToObject(response, "auth_header", config.auth_header.c_str());
+        cJSON_AddStringToObject(response, "auth_prefix", config.auth_prefix.c_str());
+        cJSON_AddBoolToObject(response, "api_key_configured", config.api_key_configured);
+        cJSON_AddBoolToObject(response, "ok", true);
+        add_status(response);
+        SendJson(req, response);
+        if (root) cJSON_Delete(root);
+        return ESP_OK;
+    } else if (action == "configure") {
+        std::string submitted_key = string_value("api_key");
+        ok = chatai::music::Configure(string_value("api_url"), string_value("search_url"),
+            submitted_key, string_value("auth_header"), string_value("auth_prefix"),
+            bool_value("clear_api_key"), error);
+        std::fill(submitted_key.begin(), submitted_key.end(), '\0');
+        if (ok) cJSON_AddStringToObject(response, "message", "Đã lưu cấu hình API Music trên ESP32. API Key không được trả về trình duyệt.");
+    } else if (action == "test") {
+        std::string api_state;
+        ok = chatai::music::Test(api_state, error);
+        cJSON_AddStringToObject(response, "api_state", api_state.c_str());
+        if (ok) cJSON_AddStringToObject(response, "message", "API đã phản hồi; xem trạng thái API để biết khả năng phát.");
+    } else if (action == "search") {
+        std::vector<chatai::music::TrackView> tracks;
+        ok = chatai::music::Search(string_value("query"), tracks, error);
+        if (ok) {
+            cJSON* items = cJSON_AddArrayToObject(response, "tracks");
+            for (const auto& track : tracks) {
+                cJSON* item = cJSON_CreateObject();
+                cJSON_AddStringToObject(item, "title", track.title.c_str());
+                cJSON_AddStringToObject(item, "artist", track.artist.c_str());
+                cJSON_AddStringToObject(item, "license", track.license.c_str());
+                cJSON_AddItemToArray(items, item);
+            }
+        }
+    } else if (action == "play") {
+        const cJSON* index_item = cJSON_GetObjectItemCaseSensitive(root, "index");
+        const double index = cJSON_IsNumber(index_item) ? index_item->valuedouble : 0;
+        ok = index >= 0 && index <= 1000
+            ? chatai::music::Play(static_cast<size_t>(index), error) : false;
+        if (!ok && error.empty()) error = "Index bài hát không hợp lệ.";
+    } else if (action == "pause") {
+        ok = chatai::music::Pause(error);
+    } else if (action == "resume") {
+        ok = chatai::music::Resume(error);
+    } else if (action == "stop") {
+        ok = chatai::music::Stop(error);
+    } else if (action == "next") {
+        ok = chatai::music::Next(error);
+    } else if (action == "previous") {
+        ok = chatai::music::Previous(error);
+    } else if (action == "mode") {
+        ok = chatai::music::SetMode(string_value("mode"), error);
+    } else if (action == "status") {
+        ok = true;
+    } else {
+        error = "Music action không được hỗ trợ.";
+    }
+
+    if (root) {
+        cJSON* secret = cJSON_GetObjectItemCaseSensitive(root, "api_key");
+        if (cJSON_IsString(secret) && secret->valuestring) {
+            std::fill(secret->valuestring, secret->valuestring + std::strlen(secret->valuestring), '\0');
+        }
+        cJSON_Delete(root);
+    }
+    cJSON_AddBoolToObject(response, "ok", ok);
+    if (!error.empty()) cJSON_AddStringToObject(response, "error", error.c_str());
+    add_status(response);
+    SendJson(req, response, ok ? "200 OK" : "400 Bad Request");
     return ESP_OK;
 }
 
@@ -1117,13 +1244,14 @@ GeminiRuntimeStatus WebAdminServer::GetGeminiRuntimeStatus() {
 }
 
 void WebAdminServer::Start() {
+    chatai::music::Initialize();
     std::lock_guard<std::mutex> lock(server_mutex);
     if (server) return;
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
     config.max_uri_len = 1536;
-    config.max_uri_handlers = 16;
+    config.max_uri_handlers = 17;
     config.stack_size = 8192;
 
     if (httpd_start(&server, &config) != ESP_OK) {
@@ -1149,6 +1277,7 @@ void WebAdminServer::Start() {
         {.uri = "/api/ecc/memory/delete", .method = HTTP_POST, .handler = EccMemoryDeleteHandler, .user_ctx = nullptr},
         {.uri = "/api/gemini/logs/clear", .method = HTTP_POST, .handler = GeminiLogsClearHandler, .user_ctx = nullptr},
         {.uri = "/api/ota", .method = HTTP_POST, .handler = OtaUploadHandler, .user_ctx = nullptr},
+        {.uri = "/api/music", .method = HTTP_POST, .handler = MusicHandler, .user_ctx = nullptr},
     };
     bool ok = true;
     for (const auto& route : routes) {

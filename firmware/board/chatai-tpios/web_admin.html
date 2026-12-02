@@ -213,65 +213,86 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 
 <section id="musicSection" class="hidden">
  <h2>Music · Trình phát nhạc</h2>
- <p>Không gian nghe nhạc của ChatAI TPIOS. Giao diện đã được chuẩn bị; kết nối phát nhạc sẽ được bật khi Music Core và nguồn nhạc được tích hợp, kiểm thử trên firmware.</p>
- <div class="music-state" role="status" aria-live="polite">
-  <span class="music-state-dot" aria-hidden="true"></span>
-  <div><strong>Chưa cấu hình nguồn nhạc</strong><br>NCT API chưa được cấp quyền tích hợp và ESP32 chưa có dịch vụ Music. Các nút phát hiện đang khóa để tránh báo trạng thái giả.</div>
- </div>
+ <p>Nhập API nhạc của anh. ESP32 tự kiểm tra nguồn, tìm bài hát, tải và giải mã MP3 để phát qua loa. Điện thoại chỉ dùng Web Admin để điều khiển.</p>
 
  <div class="music-player" aria-label="Trình phát nhạc" style="margin-top:16px">
   <div class="music-art" aria-hidden="true">♫</div>
-  <div class="music-track">Chưa có bài hát</div>
-  <div class="music-artist">Tên nghệ sĩ sẽ hiển thị tại đây</div>
-  <input class="music-progress" type="range" min="0" max="100" value="0" disabled aria-label="Tiến trình bài hát">
-  <div class="music-times"><span>00:00</span><span>00:00</span></div>
-  <div class="music-controls">
-   <button class="secondary" type="button" disabled aria-label="Bài trước">⏮</button>
-   <button class="music-play" type="button" disabled>▶ Phát</button>
-   <button class="secondary" type="button" disabled aria-label="Dừng">■</button>
-   <button class="secondary" type="button" disabled aria-label="Bài tiếp">⏭</button>
+  <div id="musicTrackTitle" class="music-track">Chưa có bài hát</div>
+  <div id="musicTrackArtist" class="music-artist">Chưa kết nối nguồn nhạc</div>
+  <div id="musicStatus" class="music-state" role="status" aria-live="polite" style="margin-top:14px">
+   <span class="music-state-dot" aria-hidden="true"></span><span>Chưa kiểm tra API</span>
   </div>
-  <div class="music-lock-note" style="text-align:center">Điều khiển sẽ hoạt động sau khi firmware có Music API.</div>
+  <div class="music-controls">
+   <button class="secondary" id="musicPrevious" type="button" aria-label="Bài trước">⏮</button>
+   <button class="music-play" id="musicPlay" type="button">▶ Phát</button>
+   <button class="secondary" id="musicPause" type="button">Ⅱ Tạm dừng</button>
+   <button class="secondary" id="musicResume" type="button">▶ Tiếp tục</button>
+   <button class="secondary" id="musicStop" type="button" aria-label="Dừng">■</button>
+   <button class="secondary" id="musicNext" type="button" aria-label="Bài tiếp">⏭</button>
+  </div>
  </div>
 
- <div class="music-grid" style="margin-top:14px">
+ <h3 style="margin:20px 0 10px">1. Cấu hình nguồn API</h3>
+ <label for="musicProvider">Nguồn nhạc</label>
+ <select id="musicProvider"><option value="custom">API tùy chỉnh · REST/JSON</option><option value="jamendo">Jamendo · thư viện nhạc độc lập</option></select>
+ <label for="musicApiUrl">API URL (HTTPS)</label>
+ <input id="musicApiUrl" type="url" maxlength="768" placeholder="https://api.example.com/music">
+ <label for="musicSearchUrl">Search URL (không bắt buộc)</label>
+ <input id="musicSearchUrl" type="url" maxlength="768" placeholder="https://api.example.com/search?q={query}">
+ <p class="music-lock-note">Nếu bỏ trống Search URL, hệ thống dùng API URL và tự thêm tham số q=. Hỗ trợ JSON phổ biến: tracks, items, results, songs hoặc data; mỗi bài cần title/name, artist và audio_url/stream_url/url.</p>
+ <label id="musicApiKeyLabel" for="musicApiKey">API Key</label>
+ <input id="musicApiKey" type="password" maxlength="512" autocomplete="off" placeholder="Nhập API Key · để trống để giữ key đã lưu">
+ <div class="music-grid">
   <div>
-   <label for="musicSource">Nguồn nhạc</label>
-   <select id="musicSource" class="music-source" disabled>
-    <option selected>Nhạc của tôi · NCT (chưa cấu hình)</option>
-   </select>
+   <label for="musicAuthHeader">Tên HTTP header</label>
+   <input id="musicAuthHeader" maxlength="64" value="Authorization" placeholder="Authorization hoặc x-api-key">
   </div>
+  <div>
+   <label for="musicAuthPrefix">Tiền tố API Key</label>
+   <input id="musicAuthPrefix" maxlength="32" value="Bearer " placeholder="Bearer hoặc để trống">
+  </div>
+ </div>
+ <div class="actions">
+  <button id="musicSaveApi" type="button">Lưu cấu hình</button>
+  <button id="musicTestApi" class="secondary" type="button">Kiểm tra API</button>
+  <button id="musicClearKey" class="secondary" type="button">Xóa API Key</button>
+ </div>
+ <div id="musicApiResult" class="wifi-status" style="margin-top:12px">API Key chưa được tải về trình duyệt. Khi đã lưu, trường API Key được để trống.</div>
+
+ <h3 style="margin:20px 0 10px">2. Tìm kiếm bài hát</h3>
+ <label for="musicSearch">Tên bài hát hoặc nghệ sĩ</label>
+ <div class="music-search-row">
+  <div><input id="musicSearch" type="search" placeholder="Nhập từ khóa tìm kiếm..."></div>
+  <button id="musicSearchButton" type="button">⌕ Tìm</button>
+ </div>
+ <div class="music-grid" style="margin-top:8px">
   <div>
    <label for="musicMode">Chế độ phát</label>
-   <select id="musicMode" disabled>
-    <option selected>Phát lần lượt</option>
-    <option>Phát ngẫu nhiên</option>
-    <option>Lặp lại danh sách</option>
+   <select id="musicMode">
+    <option value="sequence" selected>Phát lần lượt</option>
+    <option value="shuffle">Phát ngẫu nhiên</option>
+    <option value="repeat">Lặp danh sách</option>
    </select>
+  </div>
+  <div>
+   <label>Trạng thái nguồn</label>
+   <div id="musicApiState" class="wifi-status">UNVERIFIED</div>
   </div>
  </div>
 
- <label for="musicSearch">Tìm bài hát</label>
- <div class="music-search-row">
-  <div><input id="musicSearch" class="music-search" type="search" placeholder="Tên bài hát hoặc nghệ sĩ..." disabled></div>
-  <button type="button" disabled>⌕ Tìm</button>
- </div>
- <p class="music-lock-note">Tìm kiếm sẽ dùng API chính thức khi có quyền truy cập. Không sử dụng endpoint riêng tư hoặc trích xuất luồng nhạc trái phép.</p>
+ <h3 style="margin:20px 0 10px">3. Danh sách phát</h3>
+ <div id="musicQueue" class="music-empty">Chưa có bài hát trong danh sách.</div>
 
- <h3 style="margin:20px 0 10px">Danh sách phát</h3>
- <div class="music-empty">
-  <div style="font-size:26px;margin-bottom:6px">♫</div>
-  Chưa có bài hát trong danh sách phát.<br>Danh sách sẽ xuất hiện sau khi kết nối nguồn nhạc.
- </div>
  <h3 style="margin:20px 0 10px">Ưu tiên âm thanh</h3>
  <div class="music-queue-item">
   <div class="music-queue-icon">✧</div>
-  <div class="music-queue-copy"><strong>AI Voice · Ưu tiên cao nhất</strong><small>Nhạc phải nhường âm thanh khi AI nghe hoặc trả lời.</small></div>
+  <div class="music-queue-copy"><strong>XiaoZhi / Gemini · Ưu tiên cao</strong><small>Music tự ngừng đưa PCM vào loa khi AI đang nghe hoặc trả lời.</small></div>
  </div>
  <div class="music-queue-item">
   <div class="music-queue-icon">♫</div>
-  <div class="music-queue-copy"><strong>Music · Ưu tiên sau AI</strong><small>Không tự phát lại cho đến khi phiên hội thoại kết thúc và firmware cho phép.</small></div>
+  <div class="music-queue-copy"><strong>Music · Ưu tiên sau AI</strong><small>Chỉ tiếp tục khi phiên AI nhường loa và hàng đợi audio đã trống.</small></div>
  </div>
+ <p class="music-lock-note">Bản đầu hỗ trợ luồng MP3 qua HTTPS và REST/JSON GET phổ biến. API riêng có schema khác cần chỉnh Search URL hoặc cấu trúc JSON; không vượt DRM/paywall và không dùng endpoint riêng tư.</p>
 </section>
 
 <section id="helpSection" class="hidden">
@@ -483,9 +504,135 @@ $('otaUpload').addEventListener('click',async()=>{
  }catch(e){$('otaResult').textContent=e.message;}
  finally{otaInProgress=false;button.disabled=false;}
 });
+
+let musicTracks=[];
+let musicRequestBusy=false;
+function musicSetMessage(message,isError){
+ const target=$('musicStatus');
+ target.replaceChildren();
+ const dot=document.createElement('span');dot.className='music-state-dot';
+ const copy=document.createElement('span');copy.textContent=message;
+ if(isError){dot.style.background='#ff7b88';dot.style.boxShadow='0 0 12px rgba(255,123,136,.6)';}
+ target.append(dot,copy);
+}
+async function musicRequest(action,extra){
+ const response=await fetch('/api/music',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify(Object.assign({action},extra||{}))});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok||data.ok===false)throw Error(data.error||'Music API HTTP '+response.status);
+ return data;
+}
+function musicRenderQueue(){
+ const target=$('musicQueue');target.replaceChildren();
+ if(!musicTracks.length){target.className='music-empty';target.textContent='Chưa có bài hát trong danh sách.';return;}
+ target.className='';
+ musicTracks.forEach((track,index)=>{
+  const row=document.createElement('div');row.className='music-queue-item';
+  const icon=document.createElement('div');icon.className='music-queue-icon';icon.textContent='♫';
+  const copy=document.createElement('div');copy.className='music-queue-copy';
+  const title=document.createElement('strong');title.textContent=(index+1)+'. '+track.title;
+  const artist=document.createElement('small');artist.textContent=track.artist||'Không rõ nghệ sĩ';
+  copy.append(title,artist);
+  if(track.license){const license=document.createElement('small');license.textContent='License: '+track.license;copy.appendChild(license);}
+  const play=document.createElement('button');play.type='button';play.className='secondary';play.textContent='Phát';
+  play.addEventListener('click',()=>musicAction('play',{index}));
+  row.append(icon,copy,play);target.appendChild(row);
+ });
+}
+async function musicLoadConfig(){
+ try{
+  const data=await musicRequest('config_get');
+  $('musicApiUrl').value=data.api_url||'';
+  $('musicSearchUrl').value=data.search_url||'';
+  $('musicProvider').value=(data.api_url||'').includes('api.jamendo.com')?'jamendo':'custom';
+  if($('musicProvider').value==='jamendo'){
+   $('musicApiKey').placeholder='Jamendo Client ID · lấy tại developer.jamendo.com';
+   $('musicApiKeyLabel').textContent='Jamendo Client ID';
+  }else{$('musicApiKeyLabel').textContent='API Key';}
+  $('musicAuthHeader').value=data.auth_header||'Authorization';
+  $('musicAuthPrefix').value=data.auth_prefix===undefined?'Bearer ':data.auth_prefix;
+  $('musicApiKey').value='';
+  $('musicApiKey').placeholder=data.api_key_configured?'API Key đã lưu · để trống để giữ nguyên':'Nhập API Key (nếu API yêu cầu)';
+  $('musicApiResult').textContent=data.api_key_configured?'API Key đã lưu trong NVS; không trả về trình duyệt hoặc ghi log. Web Admin dùng HTTP, chỉ cấu hình trên mạng LAN tin cậy.':'Chưa lưu API Key.';
+ }catch(error){$('musicApiResult').textContent='Không tải được cấu hình Music: '+error.message;}
+}
+async function musicLoadStatus(){
+ if(otaInProgress||otaRestartPending||musicRequestBusy)return;
+ try{
+  const data=await musicRequest('status');
+  $('musicApiState').textContent=data.api_state||'UNVERIFIED';
+  if(data.title)$('musicTrackTitle').textContent=data.title;
+  if(data.artist)$('musicTrackArtist').textContent=data.artist;
+  const labels={stopped:'Đã dừng',connecting:'Đang kết nối luồng nhạc',playing:'Đang phát',paused:'Đã tạm dừng',waiting_ai:'Đang nhường loa cho AI',error:'Lỗi phát nhạc'};
+  musicSetMessage((labels[data.state]||data.state||'Chưa phát')+(data.error?' · '+data.error:''),data.state==='error');
+  $('musicMode').value=data.mode||'sequence';
+ }catch(error){musicSetMessage('Không đọc được trạng thái Music: '+error.message,true);}
+}
+async function musicAction(action,extra){
+ if(musicRequestBusy||otaInProgress||otaRestartPending)return;
+ musicRequestBusy=true;
+ try{
+  const data=await musicRequest(action,extra);
+  if(action==='search'){
+   musicTracks=data.tracks||[];
+   musicRenderQueue();
+   $('musicApiResult').textContent='Tìm thấy '+musicTracks.length+' bài hát.';
+  }else if(action==='configure'){
+   $('musicApiKey').value='';
+   $('musicApiKey').placeholder='API Key đã lưu · để trống để giữ nguyên';
+   $('musicApiResult').textContent=data.message||'Đã lưu cấu hình API.';
+  }else if(action==='test'){
+   $('musicApiResult').textContent=data.message||('Trạng thái API: '+data.api_state);
+  }
+  await musicLoadStatus();
+ }catch(error){
+  if(action==='test')$('musicApiResult').textContent='Kiểm tra API thất bại: '+error.message;
+  else if(action==='search')$('musicApiResult').textContent='Tìm kiếm thất bại: '+error.message;
+  else musicSetMessage(error.message,true);
+ }finally{musicRequestBusy=false;}
+}
+$('musicProvider').addEventListener('change',()=>{
+ if($('musicProvider').value==='jamendo'){
+  $('musicApiUrl').value='https://api.jamendo.com/v3.0/tracks/?format=json&limit=20&audioformat=mp31&include=licenses&client_id={api_key}';
+  $('musicSearchUrl').value='https://api.jamendo.com/v3.0/tracks/?format=json&limit=20&audioformat=mp31&namesearch={query}&client_id={api_key}';
+  $('musicAuthHeader').value='';$('musicAuthPrefix').value='';
+  $('musicApiKey').placeholder='Jamendo Client ID · lấy tại developer.jamendo.com';
+  $('musicApiKeyLabel').textContent='Jamendo Client ID';
+  $('musicApiResult').textContent='Jamendo dùng Client ID trong tham số client_id qua HTTPS. Hãy nhập Client ID của ứng dụng đã đăng ký và xem trường License hiển thị dưới mỗi bài để tuân thủ giấy phép riêng của track.';
+ }else{
+  $('musicApiUrl').value='';$('musicSearchUrl').value='';
+  $('musicAuthHeader').value='Authorization';$('musicAuthPrefix').value='Bearer ';
+  $('musicApiKey').placeholder='Nhập API Key · để trống để giữ key đã lưu';
+  $('musicApiKeyLabel').textContent='API Key';
+ }
+});
+$('musicSaveApi').addEventListener('click',()=>musicAction('configure',{
+ api_url:$('musicApiUrl').value.trim(),search_url:$('musicSearchUrl').value.trim(),
+ api_key:$('musicApiKey').value,auth_header:$('musicAuthHeader').value.trim(),
+ auth_prefix:$('musicAuthPrefix').value,clear_api_key:false
+}));
+$('musicClearKey').addEventListener('click',async()=>{
+ if(!confirm('Xóa API Key Music đã lưu trên ESP32?'))return;
+ await musicAction('configure',{api_url:$('musicApiUrl').value.trim(),search_url:$('musicSearchUrl').value.trim(),
+  auth_header:$('musicAuthHeader').value.trim(),auth_prefix:$('musicAuthPrefix').value,clear_api_key:true});
+});
+$('musicTestApi').addEventListener('click',()=>musicAction('test'));
+$('musicSearchButton').addEventListener('click',()=>musicAction('search',{query:$('musicSearch').value.trim()}));
+$('musicSearch').addEventListener('keydown',event=>{if(event.key==='Enter')musicAction('search',{query:$('musicSearch').value.trim()});});
+$('musicPlay').addEventListener('click',()=>musicAction('play',{index:0}));
+$('musicPause').addEventListener('click',()=>musicAction('pause'));
+$('musicResume').addEventListener('click',()=>musicAction('resume'));
+$('musicStop').addEventListener('click',()=>musicAction('stop'));
+$('musicNext').addEventListener('click',()=>musicAction('next'));
+$('musicPrevious').addEventListener('click',()=>musicAction('previous'));
+$('musicMode').addEventListener('change',()=>musicAction('mode',{mode:$('musicMode').value}));
+$('musicSection').addEventListener('transitionend',()=>{musicLoadConfig();musicLoadStatus();});
+musicLoadConfig();
+musicLoadStatus();
+setInterval(musicLoadStatus,5000);
+
 const geminiLabels={
  not_started:'Chưa thử kết nối',configured:'Đã lưu cấu hình, chờ kết nối',starting:'Đang khởi tạo',disabled:'Gemini đang tắt',
- not_configured:'Chưa cấu hình API Key',connecting:'Đang kết nối',
+ not_configured:'Chưa cấu hình API Key',connecting:'Đang kết nối',thinking:'Gemini đang xử lý câu trả lời',
  websocket_connected:'WebSocket đã kết nối',setup_waiting:'Đang chờ Gemini xác nhận Setup',
  setup_complete:'Gemini đã xác nhận Setup',ready:'Sẵn sàng',listening:'Đang nghe',
  speaking:'Đang phát âm thanh',failed:'Kết nối thất bại',disconnected:'Đã ngắt kết nối',
