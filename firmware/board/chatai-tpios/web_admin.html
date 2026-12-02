@@ -161,14 +161,7 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 <small id="modelStatus" aria-live="polite">Danh sách được đối chiếu với Google Models API và bảng giá Free Tier chính thức. Quota tùy tài khoản.</small>
 <label for="prompt">System prompt</label>
 <textarea id="prompt" maxlength="1024"></textarea>
-<div style="margin-top:18px;padding:16px;border:1px solid rgba(100,198,255,.25);border-radius:16px;background:rgba(5,12,30,.38)">
-<h3 style="margin:0 0 8px">ECC Shin · Kết nối bộ não mở rộng</h3>
-<p>Nhập HTTPS backend, mã thiết bị và secret đã cấp riêng cho thiết bị. Secret không được đọc lại từ ESP32.</p>
-<label for="eccBackendUrl">Backend URL (HTTPS)</label><input id="eccBackendUrl" type="url" maxlength="200" autocomplete="url" placeholder="https://ecc-shin-xxxxx.run.app">
-<label for="eccDeviceId">Device ID</label><input id="eccDeviceId" maxlength="128" autocomplete="off" placeholder="chatai-tpios-01">
-<label for="eccDeviceSecret">Device Secret</label><input id="eccDeviceSecret" type="password" maxlength="256" autocomplete="new-password" placeholder="Để trống nếu giữ secret hiện tại">
-<small id="eccCredentialStatus" aria-live="polite">Chưa kiểm tra cấu hình ECC.</small>
-<label class="inline"><input id="clearEcc" type="checkbox"> Xóa thông tin xác thực ECC đã lưu</label></div>
+
 <label class="inline"><input id="enabled" type="checkbox"> Bật Gemini Live</label>
 <button type="submit">Lưu cấu hình</button>
 <div id="result"></div>
@@ -952,7 +945,6 @@ async function loadGeminiModels(refresh=false){
  }
 }
 $('refreshModels').addEventListener('click',()=>loadGeminiModels(true));
-let eccOriginalBackendUrl='',eccOriginalDeviceId='';
 async function loadAdmin(loadConfig=false){
  if(otaInProgress||otaRestartPending||statusRequestInFlight)return;
  statusRequestInFlight=true;
@@ -1028,12 +1020,6 @@ async function loadAdmin(loadConfig=false){
    if(!r.ok)throw Error('HTTP '+r.status);
    const cfg=await r.json();
    $('model').value=cfg.model;$('prompt').value=cfg.system_prompt;$('enabled').checked=cfg.enabled;
-   $('eccBackendUrl').value=cfg.ecc_backend_url||'';
-   $('eccDeviceId').value=cfg.ecc_device_id||'';
-   eccOriginalBackendUrl=$('eccBackendUrl').value.trim();
-   eccOriginalDeviceId=$('eccDeviceId').value.trim();
-   $('eccDeviceSecret').value='';
-   $('eccCredentialStatus').textContent=cfg.ecc_secret_configured?'Secret ECC đã lưu (không hiển thị lại). Nhập secret mới chỉ khi cần thay đổi.':'Chưa lưu secret ECC.';
    await loadGeminiModels(false);
   }catch(e){$('result').textContent='Không tải được cấu hình Gemini: '+e.message;}
  }
@@ -1048,27 +1034,10 @@ $('config').addEventListener('submit',async e=>{
   if(!confirm('Xóa API Key Gemini đang lưu trên ESP32? Gemini sẽ không thể kết nối cho đến khi nhập key mới.'))return;
   body.clear_api_key=true;
  }else if($('key').value)body.api_key=$('key').value;
- if($('clearEcc').checked){
-  if(!confirm('Xóa toàn bộ backend URL, Device ID và secret ECC đã lưu trên ESP32?'))return;
-  body.clear_ecc_credentials=true;
- }else if($('eccDeviceSecret').value){
-  if(!$('eccBackendUrl').value.trim()||!$('eccDeviceId').value.trim()){
-   $('result').textContent='Hãy nhập đủ Backend URL, Device ID và Device Secret.';return;
-  }
-  body.ecc_backend_url=$('eccBackendUrl').value.trim();
-  body.ecc_device_id=$('eccDeviceId').value.trim();
-  body.ecc_device_secret=$('eccDeviceSecret').value;
- }else if($('eccBackendUrl').value.trim()!==eccOriginalBackendUrl||$('eccDeviceId').value.trim()!==eccOriginalDeviceId){
-  $('result').textContent='Để thay đổi Backend URL hoặc Device ID, hãy nhập lại Device Secret. Nếu chỉ lưu cấu hình Gemini, giữ nguyên hai trường này.';return;
- }
  try{
   const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const data=await r.json();if(!r.ok)throw Error(data.error||'Không lưu được cấu hình');
-  $('key').value='';$('clearKey').checked=false;$('eccDeviceSecret').value='';$('clearEcc').checked=false;
-  if(body.clear_ecc_credentials){$('eccBackendUrl').value='';$('eccDeviceId').value='';}
-  eccOriginalBackendUrl=$('eccBackendUrl').value.trim();
-  eccOriginalDeviceId=$('eccDeviceId').value.trim();
-  $('eccCredentialStatus').textContent=data.ecc_configured?'Secret ECC đã được lưu (không hiển thị lại).':'Chưa lưu secret ECC.';
+  $('key').value='';$('clearKey').checked=false;
   $('result').textContent=data.message;
   await loadGeminiModels(true);
   await loadAdmin(false);
