@@ -21,7 +21,8 @@ private:
     bool EnsureToken(const std::string& base_url, const std::string& device_id, const std::string& secret);
     bool RequestJson(const std::string& url, esp_http_client_method_t method,
                      const std::string& body, const std::string& bearer,
-                     int& status, std::string& response);
+                     int& status, std::string& response,
+                     std::string* failure_reason = nullptr);
     bool PostJson(const std::string& url, const std::string& body,
                   const std::string& bearer, int& status, std::string& response);
     bool SessionRequest(esp_http_client_method_t method, const std::string& body,
