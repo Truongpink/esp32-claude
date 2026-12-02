@@ -143,7 +143,7 @@ bool EccShinClient::EnsureToken(const std::string& base_url, const std::string& 
 }
 
 bool EccShinClient::SessionRequest(esp_http_client_method_t method, const std::string& body,
-                                   int& status, std::string& response) {
+                                   int& status, std::string& response, std::string* failure_reason) {
     Settings settings("ecc_shin", false);
     std::string base_url = settings.GetString("backend_url");
     std::string device_id = settings.GetString("device_id");
@@ -151,13 +151,19 @@ bool EccShinClient::SessionRequest(esp_http_client_method_t method, const std::s
     while (!base_url.empty() && base_url.back() == '/') base_url.pop_back();
     if (!ValidBaseUrl(base_url) || device_id.empty() || secret.size() < 32 || secret.size() > 256) {
         Wipe(secret);
+        if (failure_reason) *failure_reason = "device_config_invalid";
         return false;
     }
     const bool authenticated = EnsureToken(base_url, device_id, secret);
     Wipe(secret);
-    if (!authenticated) return false;
-    return RequestJson(base_url + "/v1/sessions/current?provider=gemini_live",
-                       method, body, access_token_, status, response);
+    if (!authenticated) {
+        if (failure_reason) *failure_reason = "device_auth_failed";
+        return false;
+    }
+    const bool sent = RequestJson(base_url + "/v1/sessions/current?provider=gemini_live",
+                                  method, body, access_token_, status, response);
+    if (!sent && failure_reason) *failure_reason = "http_transport_failed";
+    return sent;
 }
 
 bool EccShinClient::LoadSessionHandle(std::string& handle) {
@@ -180,20 +186,40 @@ bool EccShinClient::LoadSessionHandle(std::string& handle) {
     Wipe(response);
     return true;
 }
-bool EccShinClient::SaveSessionHandle(const std::string& handle) {
-    if (handle.empty() || handle.size() > 4096) return false;
+bool EccShinClient::SaveSessionHandle(const std::string& handle, std::string& failure_reason) {
+    failure_reason.clear();
+    if (handle.empty() || handle.size() > 4096) {
+        failure_reason = "invalid_session_handle";
+        return false;
+    }
     cJSON* root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "provider", "gemini_live");
     cJSON_AddStringToObject(root, "sessionHandle", handle.c_str());
     char* encoded = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
-    if (!encoded) return false;
+    if (!encoded) {
+        failure_reason = "request_encode_failed";
+        return false;
+    }
     std::string body(encoded);
     std::fill(encoded, encoded + std::strlen(encoded), '\0');
     cJSON_free(encoded);
     int status = 0;
     std::string response;
-    const bool ok = SessionRequest(HTTP_METHOD_PUT, body, status, response) && status == 200;
+    const bool sent = SessionRequest(HTTP_METHOD_PUT, body, status, response, &failure_reason);
+    bool ok = sent && status == 200;
+    if (sent && !ok) {
+        std::string backend_code;
+        cJSON* error_root = cJSON_ParseWithLength(response.data(), response.size());
+        const cJSON* error = error_root ? cJSON_GetObjectItemCaseSensitive(error_root, "error") : nullptr;
+        const cJSON* code = cJSON_IsObject(error)
+            ? cJSON_GetObjectItemCaseSensitive(error, "code") : nullptr;
+        if (cJSON_IsString(code) && code->valuestring && std::strlen(code->valuestring) <= 64)
+            backend_code = code->valuestring;
+        if (error_root) cJSON_Delete(error_root);
+        failure_reason = "http_status_" + std::to_string(status);
+        if (!backend_code.empty()) failure_reason += "_backend_" + backend_code;
+    }
     Wipe(body);
     Wipe(response);
     return ok;
