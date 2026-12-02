@@ -178,10 +178,19 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 
 <section id="geminiLogSection" class="hidden">
 <h2>Nhật ký chẩn đoán Gemini</h2>
-<p>Nhật ký gần nhất lưu trong RAM (tối đa 32 sự kiện), tự cập nhật mỗi 2 giây. Nhật ký mất khi ESP32 khởi động lại; không ghi API key hoặc nội dung âm thanh.</p>
+<p>Nhật ký gần nhất lưu trong RAM (tối đa 32 sự kiện). Nhật ký chỉ được tải khi mở trang hoặc khi anh chủ động bấm làm mới; nhật ký mất khi ESP32 khởi động lại.</p>
 <div class="inline"><button id="refreshGeminiLogs" class="secondary" type="button">Làm mới</button><button id="copyGeminiLogs" class="secondary" type="button">Sao chép tất cả</button><button id="clearGeminiLogs" class="secondary" type="button">Xóa nhật ký</button></div>
 <small id="geminiCopyStatus" aria-live="polite"></small>
 <div id="geminiLogs" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:12px">Chưa có nhật ký.</div>
+<div style="margin-top:22px;padding-top:16px;border-top:1px solid rgba(154,183,242,.18)">
+ <h3>Điều khiển thiết bị</h3>
+ <p>Tải lại trang để lấy trạng thái mới hoặc khởi động lại ESP32 khi cần.</p>
+ <div class="actions">
+  <button id="reloadAdminPage" type="button">↻ Tải lại trang</button>
+  <button id="restartEsp32" class="secondary" type="button">⏻ Khởi động lại ESP32</button>
+ </div>
+ <small id="deviceControlStatus" role="status" aria-live="polite"></small>
+</div>
 </section>
 
 <section id="eccMemorySection" class="hidden">
@@ -654,7 +663,6 @@ $('musicMode').addEventListener('change',()=>musicAction('mode',{mode:$('musicMo
 $('musicSection').addEventListener('transitionend',()=>{musicLoadConfig();musicLoadStatus();});
 musicLoadConfig();
 musicLoadStatus();
-setInterval(musicLoadStatus,5000);
 
 const geminiLabels={
  not_started:'Chưa thử kết nối',configured:'Đã lưu cấu hình, chờ kết nối',starting:'Đang khởi tạo',disabled:'Gemini đang tắt',
@@ -774,6 +782,29 @@ async function loadGeminiLogs(){
  finally{geminiLogsRequestInFlight=false;}
 }
 $('refreshGeminiLogs').addEventListener('click',loadGeminiLogs);
+$('reloadAdminPage').addEventListener('click',()=>{
+ const button=$('reloadAdminPage');
+ button.disabled=true;
+ $('deviceControlStatus').textContent='Đang tải lại Web Admin và đồng bộ trạng thái ESP32...';
+ window.location.reload();
+});
+$('restartEsp32').addEventListener('click',async()=>{
+ const button=$('restartEsp32');
+ if(!window.confirm('Anh chắc chắn muốn khởi động lại ESP32? Phiên hội thoại đang chạy sẽ bị ngắt.'))return;
+ button.disabled=true;
+ $('reloadAdminPage').disabled=true;
+ $('deviceControlStatus').textContent='Đang gửi yêu cầu khởi động lại ESP32...';
+ try{
+  const response=await fetch('/api/restart',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:'{}'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||'HTTP '+response.status);
+  $('deviceControlStatus').textContent=data.message||'ESP32 đã nhận yêu cầu khởi động lại.';
+ }catch(error){
+  $('deviceControlStatus').textContent='Không gửi được lệnh khởi động lại: '+error.message;
+  button.disabled=false;
+  $('reloadAdminPage').disabled=false;
+ }
+});
 $('clearGeminiLogs').addEventListener('click',async()=>{try{const r=await fetch('/api/gemini/logs/clear',{method:'POST'});if(!r.ok)throw Error('HTTP '+r.status);await loadGeminiLogs();}catch(e){$('geminiLogs').textContent='Không xóa được nhật ký: '+e.message;}});
 let eccMemoryOffset=0,eccMemoryMatched=0,eccMemoryRequestInFlight=false;
 const eccMemoryPageSize=10;
@@ -1057,10 +1088,6 @@ $('config').addEventListener('submit',async e=>{
  await loadAdmin(true);
  if(location.hash==='#eccMemorySection')await loadEccMemory(true);
  $('wifiSection').classList.remove('hidden');
- setInterval(()=>{
-  loadAdmin(false);loadGeminiLogs();
-  if(location.hash==='#wifiSection')refreshBluetooth();
- },2000);
  await loadGeminiLogs();
  if($('wifiSection').classList.contains('hidden')&&$('adminSection').classList.contains('hidden')){
   $('adminSection').classList.remove('hidden');$('status').textContent='Không thể tải thông tin thiết bị. Hãy kiểm tra kết nối và mở lại trang.';
