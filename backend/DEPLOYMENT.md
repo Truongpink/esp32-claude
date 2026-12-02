@@ -14,14 +14,14 @@ Already in the repository:
 
 Still required before a real device call can succeed:
 
-1. A Supabase project with the migration applied.
+1. A Supabase project with both migrations applied.
 2. A Cloud Run service with required secrets/environment configured.
 3. A device row provisioned in `public.devices`.
-4. ECC backend URL, device ID and device secret saved to the ESP32.
+4. ECC backend URL, device ID and device secret saved to the ESP32.\n5. For Gemini memory tools, migration `202612020002_ecc_shin_memory_sessions.sql` must be applied.\n6. Session-handle APIs are available, but automatic Gemini Live session capture/resume is not yet wired into firmware.
 5. A firmware build containing the current `main` commit, then a user-performed flash/OTA.
 6. A valid official JSON feed URL for gold/fuel if those two tools are to return prices.
 
-The migration creates session and memory tables, but session-resumption and memory CRUD endpoints are not implemented in this phase.
+The first migration creates session and memory tables. The second migration enables memory-tool audit records and the associated index. Memory CRUD and session-handle APIs are implemented; automatic session-handle exchange with Gemini Live remains a firmware integration task.
 
 ## 1. Local checks (no cloud required)
 

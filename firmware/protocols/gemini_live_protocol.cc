@@ -137,8 +137,12 @@ bool GeminiLiveProtocol::SendSetup() {
                  "Tên sản phẩm vàng, mặc định SJC.", false);
         add_tool("fuel_price", "Tra cứu giá nhiên liệu từ nguồn chính thức đã cấu hình.", "product",
                  "Loại nhiên liệu, mặc định RON95-III.", false);
+        add_tool("memory_read", "Đọc thông tin đã lưu lâu dài về người dùng và dự án.", "memory_type",
+                 "Loại bộ nhớ: long_term, user_preferences, project_knowledge hoặc session.", false);
+        add_tool("memory_save", "Lưu thông tin hữu ích do người dùng cung cấp vào bộ nhớ dài hạn.", "content",
+                 "Thông tin ngắn gọn cần lưu, tối đa 2000 ký tự.", true);
         cJSON_AddItemToArray(tools, tool);
-        system_instruction_ += "\nKhi cần thông tin Internet, giá vàng hoặc giá nhiên liệu, hãy gọi đúng công cụ ECC Shin. Không tự suy đoán dữ liệu hiện tại. Nếu công cụ báo lỗi, hãy nói rõ chưa lấy được dữ liệu và không lặp lại lời gọi lỗi.";
+        system_instruction_ += "\nKhi cần thông tin Internet, giá vàng hoặc giá nhiên liệu, hãy gọi đúng công cụ ECC Shin. Không tự suy đoán dữ liệu hiện tại. Nếu công cụ báo lỗi, hãy nói rõ chưa lấy được dữ liệu và không lặp lại lời gọi lỗi. Khi người dùng yêu cầu ghi nhớ thông tin hữu ích, dùng memory_save; khi cần ngữ cảnh đã lưu, dùng memory_read. Chỉ lưu thông tin rõ ràng, có ích lâu dài và không lưu bí mật xác thực.";
     }
     cJSON* instruction_text = cJSON_GetObjectItemCaseSensitive(part, "text");
     if (cJSON_IsString(instruction_text)) cJSON_SetValuestring(instruction_text, system_instruction_.c_str());

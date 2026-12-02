@@ -142,7 +142,7 @@ bool EccShinClient::EnsureToken(const std::string& base_url, const std::string& 
 }
 
 cJSON* EccShinClient::ExecuteTool(const std::string& tool, const cJSON* input) {
-    if (tool != "web_search" && tool != "gold_price" && tool != "fuel_price")
+    if (tool != "web_search" && tool != "gold_price" && tool != "fuel_price" && tool != "memory_read" && tool != "memory_save")
         return MakeError("This ECC Shin tool is not supported.", "unsupported_tool");
     Settings settings("ecc_shin", false);
     std::string base_url = settings.GetString("backend_url");
