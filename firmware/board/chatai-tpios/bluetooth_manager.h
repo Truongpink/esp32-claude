@@ -12,7 +12,7 @@ struct Device {
     char name[64]{};
     char address[18]{};
     char address_type[12]{};
-    char service_uuids[112]{};
+    char service_uuids[128]{};
     char manufacturer_data[49]{};
     int8_t rssi = -127;
     uint16_t appearance = 0;

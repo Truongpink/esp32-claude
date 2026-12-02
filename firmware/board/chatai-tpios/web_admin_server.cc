@@ -301,12 +301,7 @@ esp_err_t StatusHandler(httpd_req_t* req) {
         if (station_netif != nullptr && esp_netif_get_ip_info(station_netif, &ip_info) == ESP_OK) {
             auto format_ip = [](const esp_ip4_addr_t& address) {
                 char value[16]{};
-                const uint32_t raw = address.addr;
-                std::snprintf(value, sizeof(value), "%u.%u.%u.%u",
-                    static_cast<unsigned>(raw & 0xFF),
-                    static_cast<unsigned>((raw >> 8) & 0xFF),
-                    static_cast<unsigned>((raw >> 16) & 0xFF),
-                    static_cast<unsigned>((raw >> 24) & 0xFF));
+                esp_ip4addr_ntoa(&address, value, sizeof(value));
                 return std::string(value);
             };
             if (ip_info.ip.addr != 0) ip = format_ip(ip_info.ip);

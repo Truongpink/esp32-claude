@@ -383,7 +383,7 @@ function renderWifiStatus(status){
   'RSSI: '+(connected&&Number.isFinite(Number(status.wifi_rssi))?Number(status.wifi_rssi)+' dBm':'—'),
   'MAC Wi-Fi: '+(status.wifi_mac||'Không có dữ liệu')
  ];
- $('wifiLiveStatus').textContent=lines.join('\\n');
+ $('wifiLiveStatus').textContent=lines.join('\n');
  $('wifiStatusPanel').classList.remove('hidden');
 }
 function formatBytes(value){
