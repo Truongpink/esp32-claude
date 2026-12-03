@@ -4,6 +4,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/task.h>
+#include <freertos/event_groups.h>
 #include <atomic>
 #include <functional>
 #include <string>
@@ -32,8 +33,8 @@ private:
 
     static void WorkerTask(void* context);
     void ProcessToolCall(const std::string& payload, uint32_t generation);
-    void SendBusyResponse(const std::string& payload);
 
+    static constexpr EventBits_t kWorkerStopped = BIT0;
     static constexpr size_t kQueueDepth = 2;
     static constexpr size_t kMaxToolCallBytes = 8192;
     static constexpr uint32_t kWorkerStackBytes = 8192;
@@ -42,6 +43,7 @@ private:
     SendCallback send_callback_;
     QueueHandle_t queue_ = nullptr;
     TaskHandle_t task_ = nullptr;
+    EventGroupHandle_t stopped_event_ = nullptr;
     std::atomic<uint32_t> generation_{0};
     std::atomic<bool> stopping_{false};
 };
