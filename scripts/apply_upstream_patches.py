@@ -152,7 +152,7 @@ replace_once(
     'if(CONFIG_BOARD_TYPE_CHAT_AI_TPIOS)\n'
     '    list(APPEND MAIN_EMBED_TXTFILES "boards/chatai-tpios/web_admin.html")\n'
     'endif()\n'
-    'list(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_http_server esp_http_client mdns)\n',
+    'list(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_http_server esp_http_client mdns efuse)\n',
 )
 replace_once(
     cmake,
