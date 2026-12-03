@@ -34,8 +34,8 @@ EccShinLiveBridge::~EccShinLiveBridge() {
 }
 
 bool EccShinLiveBridge::Start() {
-    if (task_) return true;
     if (!client_.IsConfigured() || !send_callback_) return false;
+    if (task_) return true;
 
     queue_ = xQueueCreate(kQueueDepth, sizeof(WorkItem*));
     stopped_event_ = xEventGroupCreate();
