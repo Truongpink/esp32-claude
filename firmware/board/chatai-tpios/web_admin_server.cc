@@ -47,7 +47,7 @@ namespace {
 constexpr char TAG[] = "WebAdmin";
 constexpr size_t kMaxBody = 4096; // Existing OTA body threshold remains unchanged.
 constexpr size_t kMaxConfigBody = 8192;
-constexpr size_t kMaxPromptBytes = 2048;
+constexpr size_t kMaxPromptBytes = 5000;
 EccShinClient ecc_memory_client;
 std::mutex ecc_memory_mutex;
 std::mutex ota_mutex;
@@ -756,7 +756,7 @@ esp_err_t PromptProfilePostHandler(httpd_req_t* req) {
         SendError(req, "400 Bad Request", "Unknown prompt profile or action"); return ESP_OK;
     }
     if (static_cast<size_t>(req->content_len) > kMaxPromptBytes) {
-        SendError(req, "413 Content Too Large", "Prompt tối đa 2.048 byte UTF-8."); return ESP_OK;
+        SendError(req, "413 Content Too Large", "Prompt tối đa 5.000 byte UTF-8."); return ESP_OK;
     }
     std::string content(static_cast<size_t>(req->content_len), '\0');
     size_t received = 0;
@@ -826,6 +826,14 @@ esp_err_t ConfigGetHandler(httpd_req_t* req) {
         "system_prompt",
         "Bạn là trợ lý ChatAI TPIOS. Hãy giao tiếp tự nhiên, thân thiện và rõ ràng bằng tiếng Việt. Chỉ trả lời bằng giọng nói trong phiên hội thoại thời gian thực."
     ).c_str());
+    std::string api_key = settings.GetString("api_key");
+    const bool key_configured = !api_key.empty();
+    const std::string key_hint = api_key.size() > 6
+        ? api_key.substr(0, 3) + "…" + api_key.substr(api_key.size() - 3)
+        : (key_configured ? "••••••" : "");
+    cJSON_AddBoolToObject(root, "key_configured", key_configured);
+    cJSON_AddStringToObject(root, "api_key_hint", key_hint.c_str());
+    std::fill(api_key.begin(), api_key.end(), '\\0');
     cJSON_AddBoolToObject(root, "enabled", settings.GetBool("enabled", false));
     Settings ecc("ecc_shin", false);
     cJSON_AddStringToObject(root, "ecc_backend_url", ecc.GetString("backend_url").c_str());
@@ -1352,6 +1360,23 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
         cJSON_Delete(root);
         SendError(req, "400 Bad Request", "API key không hợp lệ: tối đa 256 ký tự và không chứa khoảng trắng bên trong");
         return ESP_OK;
+    }
+
+    if (existing_prompt != prompt->valuestring) {
+        nvs_stats_t prompt_stats{};
+        const esp_err_t stats_result = nvs_get_stats(nullptr, &prompt_stats);
+        if (stats_result != ESP_OK) {
+            cJSON_Delete(root);
+            SendError(req, "503 Service Unavailable", esp_err_to_name(stats_result));
+            return ESP_OK;
+        }
+        const size_t required_entries = EstimateNvsStringEntries(std::strlen(prompt->valuestring)) + 8;
+        if (prompt_stats.free_entries < required_entries) {
+            cJSON_Delete(root);
+            SendError(req, "507 Insufficient Storage",
+                      "NVS không còn đủ entry trống để cập nhật System Prompt. Dữ liệu cũ được giữ nguyên.");
+            return ESP_OK;
+        }
     }
 
     const std::string expected_key = clear_api_key ? "" :
