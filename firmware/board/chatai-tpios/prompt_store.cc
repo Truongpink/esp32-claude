@@ -225,12 +225,18 @@ esp_err_t ValidateLayout() {
     }
 
     result = esp_partition_register_external(
-        nullptr, kRegionStart, kRegionEnd - kRegionStart, "chatai_prompt",
+        nullptr, kRegionStart, kRegionEnd - kRegionStart, "prompt_runtime",
         ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_UNDEFINED, &g_prompt_partition);
     if (result != ESP_OK || g_prompt_partition == nullptr) {
         ESP_LOGE(TAG, "Prompt Store disabled: dynamic partition registration failed (%s)",
                  esp_err_to_name(result));
         return result == ESP_OK ? ESP_ERR_INVALID_STATE : result;
+    }
+    if (g_prompt_partition->erase_size != kSectorSize) {
+        esp_partition_deregister_external(g_prompt_partition);
+        g_prompt_partition = nullptr;
+        ESP_LOGE(TAG, "Prompt Store disabled: unexpected runtime partition erase size");
+        return ESP_ERR_INVALID_STATE;
     }
 
     ESP_LOGI(TAG, "Flash region 0x%08lx-0x%08lx registered and validated; encryption=%s",
