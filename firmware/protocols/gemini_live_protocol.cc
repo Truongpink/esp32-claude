@@ -508,7 +508,7 @@ void GeminiLiveProtocol::SendToolCallUnavailable(const cJSON* tool_call) {
         cJSON_AddStringToObject(item, "name", name->valuestring);
         cJSON* result = cJSON_AddObjectToObject(item, "response");
         cJSON_AddStringToObject(result, "status", "error");
-        cJSON_AddBoolToObject(result, "retryable", true);
+        cJSON_AddBoolToObject(result, "retryable", false);
         cJSON_AddStringToObject(result, "code", "ecc_search_busy");
         cJSON_AddStringToObject(result, "message",
                                 "ECC Shin search is temporarily unavailable. Answer without current web data or tell the user the search could not be completed.");
