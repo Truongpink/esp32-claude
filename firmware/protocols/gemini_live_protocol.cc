@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
-#include <new>
 #define TAG "GeminiLive"
 namespace {
 constexpr char kUrl[] = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
@@ -88,52 +87,19 @@ std::string PrintJson(cJSON* root) {
     std::string s(p); cJSON_free(p); return s;
 }
 }
-GeminiLiveProtocol::GeminiLiveProtocol(AudioService& audio) : audio_service_(audio) {
-    event_group_ = xEventGroupCreate();
-    if (event_group_) ecc_work_queue_ = xQueueCreate(2, sizeof(EccWorkItem*));
-    if (ecc_work_queue_ && xTaskCreate(&GeminiLiveProtocol::EccWorkerTask, "ecc_worker", 8192,
-                                       this, 4, &ecc_worker_task_) != pdPASS) {
-        vQueueDelete(ecc_work_queue_);
-        ecc_work_queue_ = nullptr;
-        ecc_worker_task_ = nullptr;
-    }
-}
-GeminiLiveProtocol::~GeminiLiveProtocol() {
-    CloseAudioChannel(false);
-    if (ecc_worker_task_ && ecc_work_queue_) {
-        EccWorkItem* stop = nullptr;
-        xQueueSend(ecc_work_queue_, &stop, portMAX_DELAY);
-        xEventGroupWaitBits(event_group_, kEccWorkerStopped, pdTRUE, pdTRUE, portMAX_DELAY);
-    }
-    if (ecc_work_queue_) vQueueDelete(ecc_work_queue_);
-    if (event_group_) vEventGroupDelete(event_group_);
-}
+GeminiLiveProtocol::GeminiLiveProtocol(AudioService& audio) : audio_service_(audio) { event_group_ = xEventGroupCreate(); }
+GeminiLiveProtocol::~GeminiLiveProtocol() { CloseAudioChannel(false); if (event_group_) vEventGroupDelete(event_group_); }
 bool GeminiLiveProtocol::Start() { return true; }
 bool GeminiLiveProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packet) { (void)packet; return false; }
-bool GeminiLiveProtocol::IsAudioChannelOpened() const {
-    std::lock_guard<std::mutex> lock(websocket_send_mutex_);
-    return websocket_ && websocket_->IsConnected() && setup_complete_ && !error_occurred_;
-}
+bool GeminiLiveProtocol::IsAudioChannelOpened() const { return websocket_ && websocket_->IsConnected() && setup_complete_ && !error_occurred_; }
 bool GeminiLiveProtocol::SendText(const std::string& text) {
-    bool sent = false;
-    {
-        std::lock_guard<std::mutex> lock(websocket_send_mutex_);
-        if (!websocket_ || !websocket_->IsConnected() || !setup_complete_ || error_occurred_) return false;
-        sent = websocket_->Send(text);
-    }
-    if (!sent) { Fail("Gemini Live send failed"); return false; }
+    if (!IsAudioChannelOpened()) return false;
+    if (!websocket_->Send(text)) { Fail("Gemini Live send failed"); return false; }
     return true;
 }
 bool GeminiLiveProtocol::SendSetup() {
     cJSON* root = cJSON_CreateObject(); cJSON* setup = cJSON_AddObjectToObject(root, "setup");
     cJSON_AddStringToObject(setup, "model", model_.c_str());
-    if (ecc_worker_task_ && ecc_shin_client_.IsConfigured() && model_ == "models/gemini-3.8-live") {
-        cJSON* resumption = cJSON_AddObjectToObject(setup, "sessionResumption");
-        if (!session_resumption_handle_.empty())
-            cJSON_AddStringToObject(resumption, "handle", session_resumption_handle_.c_str());
-        cJSON* compression = cJSON_AddObjectToObject(setup, "contextWindowCompression");
-        cJSON_AddObjectToObject(compression, "slidingWindow");
-    }
     cJSON* gen = cJSON_AddObjectToObject(setup, "generationConfig");
     cJSON* modes = cJSON_AddArrayToObject(gen, "responseModalities"); cJSON_AddItemToArray(modes, cJSON_CreateString("AUDIO"));
     cJSON* speech = cJSON_AddObjectToObject(gen, "speechConfig");
@@ -142,68 +108,9 @@ bool GeminiLiveProtocol::SendSetup() {
     cJSON* instruction = cJSON_AddObjectToObject(setup, "systemInstruction");
     cJSON* parts = cJSON_AddArrayToObject(instruction, "parts"); cJSON* part = cJSON_CreateObject();
     cJSON_AddStringToObject(part, "text", system_instruction_.c_str()); cJSON_AddItemToArray(parts, part);
-    const bool supports_google_search =
-        model_ == "models/gemini-3.8-live" ||
-        model_ == "models/gemini-3.8-live-extended-thinking" ||
-        model_ == "models/gemini-3.1-flash-live-preview";
-    const bool ecc_tools_enabled =
-        ecc_worker_task_ && ecc_shin_client_.IsConfigured() && model_ == "models/gemini-3.8-live";
-    // Gemini Live rejects setup.tools when googleSearch and functionDeclarations
-    // are mixed in the same request. Keep one tool family per session.
-    const bool use_google_search = supports_google_search && !ecc_tools_enabled;
-    if (use_google_search || ecc_tools_enabled) {
-        cJSON* tools = cJSON_AddArrayToObject(setup, "tools");
-        if (use_google_search) {
-            cJSON* search_tool = cJSON_CreateObject();
-            cJSON_AddObjectToObject(search_tool, "googleSearch");
-            cJSON_AddItemToArray(tools, search_tool);
-            system_instruction_ +=
-                "\nKhi câu hỏi cần thông tin mới hoặc dữ liệu thay đổi theo thời gian, hãy chủ động sử dụng Google Search tích hợp. "
-                "Ưu tiên nguồn chính thức tại Việt Nam cho giá vàng SJC, vàng nhẫn và giá xăng dầu; nêu giá, đơn vị, thời điểm cập nhật và nguồn. "
-                "Không bịa giá, nguồn hoặc thời điểm. Nếu tìm kiếm không có kết quả mới hay không xác minh được nguồn, hãy nói rõ chưa lấy được dữ liệu hiện tại.";
-        }
-        if (ecc_tools_enabled) {
-            cJSON* tool = cJSON_CreateObject();
-            cJSON* declarations = cJSON_AddArrayToObject(tool, "functionDeclarations");
-            auto add_tool = [declarations](const char* name, const char* description, const char* field,
-                                           const char* field_description, bool required) {
-                cJSON* declaration = cJSON_CreateObject();
-                cJSON_AddStringToObject(declaration, "name", name);
-                cJSON_AddStringToObject(declaration, "description", description);
-                cJSON_AddStringToObject(declaration, "behavior", "BLOCKING");
-                cJSON* parameters = cJSON_AddObjectToObject(declaration, "parameters");
-                cJSON_AddStringToObject(parameters, "type", "OBJECT");
-                cJSON* properties = cJSON_AddObjectToObject(parameters, "properties");
-                cJSON* property = cJSON_AddObjectToObject(properties, field);
-                cJSON_AddStringToObject(property, "type", "STRING");
-                cJSON_AddStringToObject(property, "description", field_description);
-                if (required) {
-                    cJSON* required_fields = cJSON_AddArrayToObject(parameters, "required");
-                    cJSON_AddItemToArray(required_fields, cJSON_CreateString(field));
-                }
-                cJSON_AddItemToArray(declarations, declaration);
-            };
-            add_tool("web_search", "Tìm kiếm thông tin mới trên Internet.", "query",
-                     "Câu truy vấn tìm kiếm, tối đa 400 ký tự.", true);
-            add_tool("gold_price", "Tra cứu giá vàng từ nguồn chính thức đã cấu hình.", "product",
-                     "Tên sản phẩm vàng, mặc định SJC.", false);
-            add_tool("fuel_price", "Tra cứu giá nhiên liệu từ nguồn chính thức đã cấu hình.", "product",
-                     "Loại nhiên liệu, mặc định RON95-III.", false);
-            add_tool("memory_read", "Đọc thông tin đã lưu lâu dài về người dùng và dự án.", "memory_type",
-                     "Loại bộ nhớ: long_term, user_preferences, project_knowledge hoặc session.", false);
-            add_tool("memory_save", "Lưu thông tin hữu ích do người dùng cung cấp vào bộ nhớ dài hạn.", "content",
-                     "Thông tin ngắn gọn cần lưu, tối đa 2000 ký tự.", true);
-            cJSON_AddItemToArray(tools, tool);
-            system_instruction_ +=
-                "\nDùng web_search của ECC Shin để tra cứu thông tin công khai mới; dùng gold_price và fuel_price để tra cứu giá từ nguồn chính thức đã cấu hình. Nếu công cụ báo lỗi, hãy nói rõ chưa lấy được dữ liệu và không lặp lại lời gọi lỗi. Khi người dùng yêu cầu ghi nhớ thông tin hữu ích, dùng memory_save; khi cần ngữ cảnh đã lưu, dùng memory_read. Chỉ lưu thông tin rõ ràng, có ích lâu dài và không lưu bí mật xác thực.";
-        }
-    }
-    cJSON* instruction_text = cJSON_GetObjectItemCaseSensitive(part, "text");
-    if (cJSON_IsString(instruction_text)) cJSON_SetValuestring(instruction_text, system_instruction_.c_str());
-    std::string msg = PrintJson(root); cJSON_Delete(root);
-    if (msg.empty()) return false;
-    std::lock_guard<std::mutex> lock(websocket_send_mutex_);
-    return websocket_ && websocket_->IsConnected() && websocket_->Send(msg);
+    // Keep setup fields aligned with the user-confirmed working standalone
+    // baseline; optional transcription config is not required for audio chat.
+    std::string msg = PrintJson(root); cJSON_Delete(root); return !msg.empty() && websocket_->Send(msg);
 }
 bool GeminiLiveProtocol::OpenAudioChannel() {
     WebAdminServer::AddGeminiDiagnosticLog("connect_start", "Bắt đầu mở kênh Gemini Live.");
@@ -230,23 +137,6 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     }
     if (model_.rfind("models/", 0) != 0) model_ = "models/" + model_;
     error_occurred_ = false; closing_ = false; listening_ = false; output_turn_started_ = false;
-    std::fill(session_resumption_handle_.begin(), session_resumption_handle_.end(), '\0');
-    session_resumption_handle_.clear();
-    const bool skip_resume = skip_session_resume_once_;
-    skip_session_resume_once_ = false;
-    if (!skip_resume && ecc_worker_task_ && ecc_shin_client_.IsConfigured()) {
-        // Avoid sharing the ECC HTTP client with a still-running worker from the previous session.
-        for (int wait = 0; ecc_worker_busy_ && wait < 180; ++wait) vTaskDelay(pdMS_TO_TICKS(50));
-        if (!ecc_worker_busy_ && (!ecc_work_queue_ || uxQueueMessagesWaiting(ecc_work_queue_) == 0)) {
-            std::lock_guard<std::mutex> ecc_lock(ecc_client_mutex_);
-            if (!ecc_shin_client_.LoadSessionHandle(session_resumption_handle_))
-                WebAdminServer::AddGeminiDiagnosticLog("session_resume_load_failed", "Không tải được session handle; sẽ mở phiên Gemini mới.");
-            else if (!session_resumption_handle_.empty())
-                WebAdminServer::AddGeminiDiagnosticLog("session_resume_loaded", "Đã tải session handle để khôi phục Gemini Live.");
-        } else {
-            WebAdminServer::AddGeminiDiagnosticLog("session_resume_skipped", "ECC worker còn xử lý yêu cầu trước; mở phiên Gemini mới để tránh truy cập đồng thời.");
-        }
-    }
     output_samples_received_ = output_samples_queued_ = 0; output_buffer_rejects_ = 0;
     output_buffer_warning_logged_ = audio_chunk_reject_logged_ = false;
     setup_complete_ = false; last_server_error_.clear();
@@ -261,10 +151,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     }
     auto socket = network->CreateWebSocket(1);
     if (!socket) { WebAdminServer::AddGeminiDiagnosticLog("websocket_create_failed", "Không tạo được WebSocket."); Fail("Failed to create Gemini Live WebSocket"); return false; }
-    {
-        std::lock_guard<std::mutex> lock(websocket_send_mutex_);
-        websocket_ = std::shared_ptr<WebSocket>(std::move(socket));
-    }
+    websocket_ = std::shared_ptr<WebSocket>(std::move(socket));
     // The Gemini Developer API raw WebSocket contract requires ?key= in the
     // handshake URL. patch_wifi_portal.py redacts query strings from transport logs.
     binary_frame_warning_logged_ = false;
@@ -363,7 +250,6 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         }
     });
     websocket_->OnDisconnected([this]() {
-        ecc_work_generation_.fetch_add(1);
         if (!setup_complete_) xEventGroupSetBits(event_group_, kSetupFailed);
         setup_complete_ = false; listening_ = false; audio_service_.EnablePcmBridge(false); audio_service_.EnablePcmPlaybackMode(false); audio_service_.ClearPcmPlayback();
         if (!closing_ && !error_occurred_) {
@@ -413,18 +299,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
                                                transport_connected ? "connected" : "disconnected",
                                                setup_failed ? "failed" : "timeout",
                                                "inactive", detail.substr(0, 240));
-        const bool attempted_session_resume = !session_resumption_handle_.empty();
         CloseAudioChannel(false);
-        if (attempted_session_resume && !skip_resume) {
-            WebAdminServer::AddGeminiDiagnosticLog("session_resume_rejected", "Gemini từ chối session handle; xóa handle cũ và thử mở phiên mới một lần.");
-            {
-                std::lock_guard<std::mutex> ecc_lock(ecc_client_mutex_);
-                ecc_shin_client_.ClearSessionHandle();
-            }
-            session_resumption_handle_.clear();
-            skip_session_resume_once_ = true;
-            return OpenAudioChannel();
-        }
         return false;
     }
     setup_complete_ = true;
@@ -441,22 +316,12 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
 }
 void GeminiLiveProtocol::CloseAudioChannel(bool send_goodbye) {
     (void)send_goodbye; closing_ = true; listening_ = false; setup_complete_ = false;
-    ecc_work_generation_.fetch_add(1);
-    std::fill(session_resumption_handle_.begin(), session_resumption_handle_.end(), '\0');
-    session_resumption_handle_.clear();
     audio_service_.EnablePcmBridge(false); audio_service_.EnablePcmPlaybackMode(false); audio_service_.ClearPcmPlayback();
     if (!error_occurred_) {
         WebAdminServer::SetGeminiRuntimeStatus("closed", "disconnected", "not_active", "inactive");
     }
-    const bool notify_closed = channel_open_notified_.exchange(false);
-    api_key_.clear();
-    std::shared_ptr<WebSocket> socket;
-    {
-        std::lock_guard<std::mutex> lock(websocket_send_mutex_);
-        socket = std::move(websocket_);
-    }
-    if (socket) socket->Close();
-    if (notify_closed && on_audio_channel_closed_) on_audio_channel_closed_();
+    if (channel_open_notified_.exchange(false) && on_audio_channel_closed_) on_audio_channel_closed_();
+    if (websocket_) { websocket_->Close(); websocket_.reset(); } api_key_.clear();
 }
 void GeminiLiveProtocol::SendStartListening(ListeningMode mode) {
     (void)mode;
@@ -469,15 +334,9 @@ void GeminiLiveProtocol::SendStartListening(ListeningMode mode) {
 void GeminiLiveProtocol::SendStopListening() {
     if (!IsAudioChannelOpened()) { listening_ = false; return; }
     ProcessPending(); listening_ = false; audio_service_.EnablePcmBridge(false); SendAudioStreamEnd();
-    WebAdminServer::SetGeminiRuntimeStatus("thinking", "connected", "complete", "active");
+    WebAdminServer::SetGeminiRuntimeStatus("ready", "connected", "complete", "active");
 }
-void GeminiLiveProtocol::SendAbortSpeaking(AbortReason reason) {
-    (void)reason;
-    audio_service_.ClearPcmPlayback();
-    if (IsAudioChannelOpened()) {
-        WebAdminServer::SetGeminiRuntimeStatus("ready", "connected", "complete", "active");
-    }
-}
+void GeminiLiveProtocol::SendAbortSpeaking(AbortReason reason) { (void)reason; audio_service_.ClearPcmPlayback(); }
 void GeminiLiveProtocol::SendWakeWordDetected(const std::string& word) { (void)word; }
 bool GeminiLiveProtocol::SendAudioChunk(const int16_t* samples, size_t count) {
     if (!samples || !count || !IsAudioChannelOpened()) return false;
@@ -485,7 +344,7 @@ bool GeminiLiveProtocol::SendAudioChunk(const int16_t* samples, size_t count) {
     cJSON* root = cJSON_CreateObject(); cJSON* realtime = cJSON_AddObjectToObject(root, "realtimeInput");
     cJSON* audio = cJSON_AddObjectToObject(realtime, "audio"); cJSON_AddStringToObject(audio, "mimeType", "audio/pcm;rate=16000");
     cJSON_AddStringToObject(audio, "data", b64.c_str()); std::string msg = PrintJson(root); cJSON_Delete(root);
-    return !msg.empty() && SendText(msg);
+    return !msg.empty() && websocket_->Send(msg);
 }
 bool GeminiLiveProtocol::SendAudioStreamEnd() {
     cJSON* root = cJSON_CreateObject(); cJSON* realtime = cJSON_AddObjectToObject(root, "realtimeInput"); cJSON_AddBoolToObject(realtime, "audioStreamEnd", true);
@@ -503,43 +362,6 @@ void GeminiLiveProtocol::ProcessPending() {
     }
 }
 void GeminiLiveProtocol::HandleServerMessage(const cJSON* root) {
-    const cJSON* tool_call = cJSON_GetObjectItem(root, "toolCall");
-    if (cJSON_IsObject(tool_call)) {
-        HandleToolCall(tool_call);
-        return;
-    }
-    if (cJSON_IsObject(cJSON_GetObjectItem(root, "toolCallCancellation"))) {
-        ecc_work_generation_.fetch_add(1);
-        WebAdminServer::AddGeminiDiagnosticLog("tool_call_cancelled", "Gemini cancelled pending ECC work; an in-flight HTTP request may continue until its bounded timeout.");
-        return;
-    }
-    const cJSON* resumption_update = cJSON_GetObjectItemCaseSensitive(root, "sessionResumptionUpdate");
-    if (cJSON_IsObject(resumption_update)) {
-        const cJSON* resumable = cJSON_GetObjectItemCaseSensitive(resumption_update, "resumable");
-        const cJSON* handle = cJSON_GetObjectItemCaseSensitive(resumption_update, "newHandle");
-        if (cJSON_IsTrue(resumable) && cJSON_IsString(handle) && handle->valuestring && handle->valuestring[0]) {
-            // Session persistence is an optional ECC feature. Gemini Live must not
-            // enqueue a backend write when the user has not provisioned ECC credentials.
-            bool ecc_configured = false;
-            {
-                std::lock_guard<std::mutex> ecc_lock(ecc_client_mutex_);
-                ecc_configured = ecc_shin_client_.IsConfigured();
-            }
-            if (!ecc_configured) {
-                WebAdminServer::AddGeminiDiagnosticLog(
-                    "session_resume_save_skipped",
-                    "ECC Shin chưa có cấu hình Backend URL/Device ID/Device Secret hợp lệ; bỏ qua lưu session, Gemini vẫn tiếp tục.");
-            } else if (!QueueSessionHandle(handle->valuestring)) {
-                WebAdminServer::AddGeminiDiagnosticLog(
-                    "session_resume_save_queue_full",
-                    "Không thể xếp hàng lưu session handle; sẽ tiếp tục phiên hiện tại.");
-            }
-            std::fill(handle->valuestring, handle->valuestring + std::strlen(handle->valuestring), '\0');
-        } else if (cJSON_IsFalse(resumable) && !QueueClearSessionHandle()) {
-            WebAdminServer::AddGeminiDiagnosticLog("session_resume_clear_queue_full", "Không thể xếp hàng xóa session handle không còn resumable.");
-        }
-        return;
-    }
     if (cJSON_IsObject(cJSON_GetObjectItem(root, "setupComplete"))) {
         WebAdminServer::SetGeminiRuntimeStatus("setup_complete", "connected", "complete", "inactive");
         xEventGroupSetBits(event_group_, kSetupComplete);
@@ -570,159 +392,6 @@ void GeminiLiveProtocol::HandleServerMessage(const cJSON* root) {
     }
     if (cJSON_IsObject(cJSON_GetObjectItem(root, "goAway"))) ESP_LOGW(TAG, "Gemini Live server requested session shutdown");
 }
-void GeminiLiveProtocol::HandleToolCall(const cJSON* tool_call) {
-    if (!ecc_work_queue_ || !ecc_worker_task_) {
-        Fail("ECC Shin worker is unavailable");
-        return;
-    }
-    std::string payload = PrintJson(const_cast<cJSON*>(tool_call));
-    if (payload.empty() || payload.size() > 32 * 1024) {
-        Fail("Gemini Live ECC function call exceeds the worker queue limit");
-        return;
-    }
-    auto* item = new (std::nothrow) EccWorkItem();
-    if (!item) { Fail("Not enough memory to queue ECC function call"); return; }
-    item->payload = std::move(payload);
-    item->generation = ecc_work_generation_.load();
-    if (xQueueSend(ecc_work_queue_, &item, 0) != pdTRUE) {
-        delete item;
-        ecc_work_generation_.fetch_add(1);
-        WebAdminServer::AddGeminiDiagnosticLog("ecc_worker_busy", "ECC worker queue is full; function call was rejected.");
-        Fail("ECC Shin worker queue is busy");
-    }
-}
-
-bool GeminiLiveProtocol::QueueClearSessionHandle() {
-    if (!ecc_work_queue_ || !ecc_worker_task_) return false;
-    auto* item = new (std::nothrow) EccWorkItem();
-    if (!item) return false;
-    item->generation = ecc_work_generation_.load();
-    item->clear_session_handle = true;
-    if (xQueueSend(ecc_work_queue_, &item, 0) != pdTRUE) { delete item; return false; }
-    return true;
-}
-
-bool GeminiLiveProtocol::QueueSessionHandle(const char* handle) {
-    if (!handle || !*handle || !ecc_work_queue_ || !ecc_worker_task_) return false;
-    const size_t length = std::strlen(handle);
-    if (length > 4096) return false;
-    auto* item = new (std::nothrow) EccWorkItem();
-    if (!item) return false;
-    item->payload.assign(handle, length);
-    item->generation = ecc_work_generation_.load();
-    item->save_session_handle = true;
-    if (xQueueSend(ecc_work_queue_, &item, 0) != pdTRUE) { delete item; return false; }
-    WebAdminServer::AddGeminiDiagnosticLog("session_resume_save_queued", "Đã xếp hàng lưu session handle an toàn.");
-    return true;
-}
-
-void GeminiLiveProtocol::EccWorkerTask(void* context) {
-    auto* self = static_cast<GeminiLiveProtocol*>(context);
-    for (;;) {
-        EccWorkItem* item = nullptr;
-        if (xQueueReceive(self->ecc_work_queue_, &item, portMAX_DELAY) != pdTRUE) continue;
-        if (!item) break;
-        self->ecc_worker_busy_ = true;
-        if (item->save_session_handle || item->clear_session_handle ||
-            (!self->closing_ && item->generation == self->ecc_work_generation_.load())) {
-            if (item->save_session_handle) {
-                bool saved = false;
-                std::string failure_reason;
-                {
-                    std::lock_guard<std::mutex> ecc_lock(self->ecc_client_mutex_);
-                    saved = self->ecc_shin_client_.SaveSessionHandle(item->payload, failure_reason);
-                }
-                if (!saved)
-                    WebAdminServer::AddGeminiDiagnosticLog("session_resume_save_failed", failure_reason.empty() ? "unknown_failure" : failure_reason);
-            } else if (item->clear_session_handle) {
-                bool cleared = false;
-                {
-                    std::lock_guard<std::mutex> ecc_lock(self->ecc_client_mutex_);
-                    cleared = self->ecc_shin_client_.ClearSessionHandle();
-                }
-                if (!cleared)
-                    WebAdminServer::AddGeminiDiagnosticLog("session_resume_clear_failed", "Backend chưa xóa được session handle cũ.");
-            } else {
-                self->ProcessToolCallJob(item->payload, item->generation);
-            }
-        }
-        if (item->save_session_handle)
-            std::fill(item->payload.begin(), item->payload.end(), '\0');
-        delete item;
-        self->ecc_worker_busy_ = false;
-    }
-    xEventGroupSetBits(self->event_group_, kEccWorkerStopped);
-    vTaskDelete(nullptr);
-}
-
-void GeminiLiveProtocol::ProcessToolCallJob(const std::string& payload, uint32_t generation) {
-    cJSON* tool_call = cJSON_ParseWithLength(payload.data(), payload.size());
-    const cJSON* calls = tool_call ? cJSON_GetObjectItemCaseSensitive(tool_call, "functionCalls") : nullptr;
-    if (!cJSON_IsArray(calls)) {
-        if (tool_call) cJSON_Delete(const_cast<cJSON*>(tool_call));
-        if (generation == ecc_work_generation_.load() && !closing_) Fail("Gemini Live sent a malformed toolCall event");
-        return;
-    }
-    cJSON* message = cJSON_CreateObject();
-    cJSON* tool_response = cJSON_AddObjectToObject(message, "toolResponse");
-    cJSON* responses = cJSON_AddArrayToObject(tool_response, "functionResponses");
-    size_t call_count = 0;
-    const cJSON* call = nullptr;
-    cJSON_ArrayForEach(call, calls) {
-        const cJSON* id = cJSON_GetObjectItemCaseSensitive(call, "id");
-        const cJSON* name = cJSON_GetObjectItemCaseSensitive(call, "name");
-        const cJSON* args = cJSON_GetObjectItemCaseSensitive(call, "args");
-        if (!cJSON_IsString(id) || !cJSON_IsString(name) || !id->valuestring || !name->valuestring) continue;
-        ++call_count;
-        const std::string tool_name(name->valuestring);
-        WebAdminServer::AddGeminiDiagnosticLog("tool_call", tool_name);
-        cJSON* function_response = cJSON_CreateObject();
-        cJSON_AddStringToObject(function_response, "id", id->valuestring);
-        cJSON_AddStringToObject(function_response, "name", name->valuestring);
-        cJSON* result = nullptr;
-        if (call_count > 8) {
-            result = cJSON_CreateObject();
-            cJSON_AddStringToObject(result, "status", "error");
-            cJSON_AddBoolToObject(result, "retryable", false);
-            cJSON_AddStringToObject(result, "message", "Too many function calls in one event.");
-        } else {
-            {
-                std::lock_guard<std::mutex> ecc_lock(ecc_client_mutex_);
-                result = ecc_shin_client_.ExecuteTool(tool_name, args);
-            }
-        }
-        if (!result) {
-            result = cJSON_CreateObject();
-            cJSON_AddStringToObject(result, "status", "error");
-            cJSON_AddBoolToObject(result, "retryable", false);
-            cJSON_AddStringToObject(result, "message", "The tool could not produce a response.");
-        }
-        cJSON_AddItemToObject(function_response, "response", result);
-        cJSON_AddItemToArray(responses, function_response);
-        if (generation != ecc_work_generation_.load() || closing_) break;
-    }
-    if (generation != ecc_work_generation_.load() || closing_) {
-        cJSON_Delete(message);
-        cJSON_Delete(const_cast<cJSON*>(tool_call));
-        WebAdminServer::AddGeminiDiagnosticLog("ecc_tool_cancelled", "Bỏ kết quả ECC đã bị Gemini hủy hoặc phiên đã đóng.");
-        return;
-    }
-    if (call_count == 0) {
-        cJSON_Delete(message);
-        cJSON_Delete(const_cast<cJSON*>(tool_call));
-        Fail("Gemini Live sent an empty or invalid functionCalls list");
-        return;
-    }
-    std::string encoded = PrintJson(message);
-    cJSON_Delete(message);
-    cJSON_Delete(const_cast<cJSON*>(tool_call));
-    if (encoded.empty() || !SendText(encoded)) {
-        if (!closing_) Fail("Could not send ECC Shin toolResponse to Gemini Live");
-        return;
-    }
-    WebAdminServer::AddGeminiDiagnosticLog("tool_response_sent", std::to_string(call_count) + " response(s)");
-}
-
 void GeminiLiveProtocol::HandleServerContent(const cJSON* content) {
     if (cJSON_IsTrue(cJSON_GetObjectItem(content, "interrupted"))) { audio_service_.ClearPcmPlayback(); EmitTtsStop(); }
     const cJSON* input = cJSON_GetObjectItem(content, "inputTranscription");
@@ -743,7 +412,6 @@ void GeminiLiveProtocol::HandleServerContent(const cJSON* content) {
         }
         audio_service_.CompletePcmPlaybackTurn();
         EmitTtsStop();
-        WebAdminServer::SetGeminiRuntimeStatus("ready", "connected", "complete", "active");
         output_samples_received_ = output_samples_queued_ = 0;
         output_buffer_rejects_ = 0;
         output_buffer_warning_logged_ = audio_chunk_reject_logged_ = false;
