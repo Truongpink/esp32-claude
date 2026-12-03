@@ -772,8 +772,7 @@ std::string ReadPromptFromSettings(Settings& settings,
     return settings.GetString(profile->key, fallback);
 }
 
-bool IsPromptFlashWriteBusy() {
-    if (IsOtaBusy()) return true;
+bool IsGeminiTransportBusy() {
     const GeminiRuntimeStatus status = WebAdminServer::GetGeminiRuntimeStatus();
     return status.transport == "connecting" || status.transport == "connected";
 }
@@ -865,8 +864,9 @@ esp_err_t PromptProfilePostHandler(httpd_req_t* req) {
     if (content.find('\0') != std::string::npos) {
         SendError(req, "400 Bad Request", "Prompt chứa ký tự NUL không hợp lệ."); return ESP_OK;
     }
-    if (IsPromptFlashWriteBusy()) {
-        SendError(req, "409 Conflict", "Không ghi Prompt khi Gemini đang kết nối hoặc OTA đang chạy. Hãy ngắt phiên Gemini rồi thử lại.");
+    std::unique_lock<std::mutex> prompt_operation_lock(ota_mutex, std::try_to_lock);
+    if (!prompt_operation_lock.owns_lock() || IsGeminiTransportBusy()) {
+        SendError(req, "409 Conflict", "Không ghi Prompt khi Gemini đang kết nối, OTA hoặc Bluetooth scan đang chạy. Hãy ngắt phiên Gemini và thử lại.");
         return ESP_OK;
     }
 
@@ -1539,10 +1539,12 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
         return ESP_OK;
     }
 
+    std::unique_lock<std::mutex> prompt_operation_lock;
     if (existing_prompt != prompt->valuestring) {
-        if (IsPromptFlashWriteBusy()) {
+        prompt_operation_lock = std::unique_lock<std::mutex>(ota_mutex, std::try_to_lock);
+        if (!prompt_operation_lock.owns_lock() || IsGeminiTransportBusy()) {
             cJSON_Delete(root);
-            SendError(req, "409 Conflict", "Không ghi Prompt khi Gemini đang kết nối hoặc OTA đang chạy. Hãy ngắt phiên Gemini rồi thử lại.");
+            SendError(req, "409 Conflict", "Không ghi Prompt khi Gemini đang kết nối, OTA hoặc Bluetooth scan đang chạy. Hãy ngắt phiên Gemini và thử lại.");
             return ESP_OK;
         }
         const esp_err_t prompt_result =
