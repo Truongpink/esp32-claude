@@ -6,6 +6,8 @@
 
 #include "settings.h"
 #include "board.h"
+#include "application.h"
+#include "device_state.h"
 #include "audio_codec.h"
 #include <esp_http_server.h>
 #include <esp_http_client.h>
@@ -777,6 +779,20 @@ bool IsGeminiTransportBusy() {
     return status.transport == "connecting" || status.transport == "connected";
 }
 
+bool IsXiaozhiAudioBusy() {
+    switch (Application::GetInstance().GetDeviceState()) {
+        case kDeviceStateConnecting:
+        case kDeviceStateListening:
+        case kDeviceStateSpeaking:
+        case kDeviceStateNotifying:
+        case kDeviceStateUpgrading:
+        case kDeviceStateAudioTesting:
+            return true;
+        default:
+            return false;
+    }
+}
+
 std::string ReadActivePrompt(nvs_handle_t handle, const std::string& fallback) {
     const std::string active = ReadNvsString(handle, "active_prompt", "main");
     const PromptProfileDefinition* profile = FindPromptProfile(active);
@@ -865,8 +881,8 @@ esp_err_t PromptProfilePostHandler(httpd_req_t* req) {
         SendError(req, "400 Bad Request", "Prompt chứa ký tự NUL không hợp lệ."); return ESP_OK;
     }
     std::unique_lock<std::mutex> prompt_operation_lock(ota_mutex, std::try_to_lock);
-    if (!prompt_operation_lock.owns_lock() || IsGeminiTransportBusy()) {
-        SendError(req, "409 Conflict", "Không ghi Prompt khi Gemini đang kết nối, OTA hoặc Bluetooth scan đang chạy. Hãy ngắt phiên Gemini và thử lại.");
+    if (!prompt_operation_lock.owns_lock() || IsGeminiTransportBusy() || IsXiaozhiAudioBusy()) {
+        SendError(req, "409 Conflict", "Không ghi Prompt khi XiaoZhi/Gemini đang hội thoại, OTA hoặc Bluetooth scan đang chạy. Hãy chờ thiết bị về trạng thái rảnh rồi thử lại.");
         return ESP_OK;
     }
 
