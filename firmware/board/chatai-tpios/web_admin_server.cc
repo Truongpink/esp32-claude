@@ -787,8 +787,6 @@ std::string ReadActivePrompt(nvs_handle_t handle, const std::string& fallback) {
         : std::string(profile->default_text);
     return ReadPromptProfile(handle, profile, profile_fallback);
 }
-size_t EstimateNvsStringEntries(size_t bytes) { return ((bytes + 1 + 31) / 32) + 3; }
-
 esp_err_t PromptProfileGetHandler(httpd_req_t* req) {
     if (!IsSameOrigin(req)) { SendError(req, "403 Forbidden", "Cross-origin request rejected"); return ESP_OK; }
     char profile_text[24] = {};
