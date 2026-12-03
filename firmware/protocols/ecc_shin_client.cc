@@ -11,6 +11,7 @@ namespace {
 constexpr size_t kMaxRequestBytes = 8192;
 constexpr size_t kMaxResponseBytes = 24 * 1024;
 constexpr int kHttpTimeoutMs = 8000;
+constexpr int kWebSearchTimeoutMs = 25000;
 struct HttpResponseContext { std::string body; bool oversized = false; };
 
 esp_err_t HttpEventHandler(esp_http_client_event_t* event) {
@@ -79,7 +80,7 @@ bool EccShinClient::IsConfigured() const {
 
 bool EccShinClient::RequestJson(const std::string& url, esp_http_client_method_t method,
                                 const std::string& body, const std::string& bearer,
-                                int& status, std::string& response, std::string* failure_reason) {
+                                int& status, std::string& response, std::string* failure_reason, int timeout_ms) {
     status = 0;
     response.clear();
     if (body.size() > kMaxRequestBytes) {
@@ -92,7 +93,7 @@ bool EccShinClient::RequestJson(const std::string& url, esp_http_client_method_t
     config.method = method;
     config.event_handler = HttpEventHandler;
     config.user_data = &context;
-    config.timeout_ms = kHttpTimeoutMs;
+    config.timeout_ms = timeout_ms;
     config.buffer_size = 2048;
     config.disable_auto_redirect = true;
     config.crt_bundle_attach = esp_crt_bundle_attach;
@@ -123,8 +124,8 @@ bool EccShinClient::RequestJson(const std::string& url, esp_http_client_method_t
     return true;
 }
 bool EccShinClient::PostJson(const std::string& url, const std::string& body,
-                             const std::string& bearer, int& status, std::string& response) {
-    return RequestJson(url, HTTP_METHOD_POST, body, bearer, status, response);
+                             const std::string& bearer, int& status, std::string& response, int timeout_ms) {
+    return RequestJson(url, HTTP_METHOD_POST, body, bearer, status, response, nullptr, timeout_ms);
 }
 
 bool EccShinClient::EnsureToken(const std::string& base_url, const std::string& device_id,
@@ -365,7 +366,8 @@ cJSON* EccShinClient::ExecuteTool(const std::string& tool, const cJSON* input) {
     cJSON_free(encoded);
     int status = 0;
     std::string response;
-    bool sent = PostJson(base_url + "/v1/tools/execute", body, access_token_, status, response);
+    const int tool_timeout_ms = tool == "web_search" ? kWebSearchTimeoutMs : kHttpTimeoutMs;
+    bool sent = PostJson(base_url + "/v1/tools/execute", body, access_token_, status, response, tool_timeout_ms);
     Wipe(body);
     if (sent && status == 401) {
         Reset();
@@ -383,7 +385,7 @@ cJSON* EccShinClient::ExecuteTool(const std::string& tool, const cJSON* input) {
             if (retry_encoded) {
                 std::string retry_body(retry_encoded);
                 cJSON_free(retry_encoded);
-                sent = PostJson(base_url + "/v1/tools/execute", retry_body, access_token_, status, response);
+                sent = PostJson(base_url + "/v1/tools/execute", retry_body, access_token_, status, response, tool_timeout_ms);
                 Wipe(retry_body);
             } else sent = false;
         } else sent = false;
