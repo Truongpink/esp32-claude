@@ -4,6 +4,7 @@
 #include <esp_flash.h>
 #include <esp_log.h>
 #include <esp_partition.h>
+#include <esp_heap_caps.h>
 
 #include <algorithm>
 #include <array>
@@ -113,10 +114,23 @@ bool FlashEncrypted() {
 
 esp_err_t ReadFlash(uint32_t address, void* output, size_t length) {
     if (length == 0) return ESP_OK;
-    if (FlashEncrypted()) {
-        return esp_flash_read_encrypted(nullptr, address, output, static_cast<uint32_t>(length));
+    auto* scratch = static_cast<uint8_t*>(
+        heap_caps_malloc(512, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    if (scratch == nullptr) return ESP_ERR_NO_MEM;
+
+    auto* destination = static_cast<uint8_t*>(output);
+    const bool encrypted = FlashEncrypted();
+    esp_err_t result = ESP_OK;
+    for (size_t offset = 0; offset < length; offset += 512) {
+        const size_t chunk = std::min<size_t>(512, length - offset);
+        result = encrypted
+            ? esp_flash_read_encrypted(nullptr, address + offset, scratch, static_cast<uint32_t>(chunk))
+            : esp_flash_read(nullptr, scratch, address + offset, static_cast<uint32_t>(chunk));
+        if (result != ESP_OK) break;
+        std::memcpy(destination + offset, scratch, chunk);
     }
-    return esp_flash_read(nullptr, output, address, static_cast<uint32_t>(length));
+    heap_caps_free(scratch);
+    return result;
 }
 
 esp_err_t WriteFlash(uint32_t address, const void* data, size_t length) {
@@ -124,10 +138,23 @@ esp_err_t WriteFlash(uint32_t address, const void* data, size_t length) {
     if ((address % kWriteAlignment) != 0 || (length % kWriteAlignment) != 0) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (FlashEncrypted()) {
-        return esp_flash_write_encrypted(nullptr, address, data, static_cast<uint32_t>(length));
+    auto* scratch = static_cast<uint8_t*>(
+        heap_caps_malloc(512, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    if (scratch == nullptr) return ESP_ERR_NO_MEM;
+
+    const auto* source = static_cast<const uint8_t*>(data);
+    const bool encrypted = FlashEncrypted();
+    esp_err_t result = ESP_OK;
+    for (size_t offset = 0; offset < length; offset += 512) {
+        const size_t chunk = std::min<size_t>(512, length - offset);
+        std::memcpy(scratch, source + offset, chunk);
+        result = encrypted
+            ? esp_flash_write_encrypted(nullptr, address + offset, scratch, static_cast<uint32_t>(chunk))
+            : esp_flash_write(nullptr, scratch, address + offset, static_cast<uint32_t>(chunk));
+        if (result != ESP_OK) break;
     }
-    return esp_flash_write(nullptr, data, address, static_cast<uint32_t>(length));
+    heap_caps_free(scratch);
+    return result;
 }
 
 esp_err_t EraseRange(uint32_t address, uint32_t length) {
