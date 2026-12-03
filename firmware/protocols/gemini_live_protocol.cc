@@ -125,7 +125,14 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         return false;
     }
     api_key_ = cfg.GetString("api_key"); model_ = cfg.GetString("model", kApiKeyModel);
-    system_instruction_ = cfg.GetString("system_prompt", "Bạn là trợ lý ChatAI TPIOS. Hãy giao tiếp tự nhiên, thân thiện và rõ ràng bằng tiếng Việt. Chỉ trả lời bằng giọng nói trong phiên hội thoại thời gian thực.");
+    const std::string active_prompt = cfg.GetString("active_prompt", "main");
+    const char* active_prompt_key = "prompt_main";
+    if (active_prompt == "english") active_prompt_key = "prompt_english";
+    else if (active_prompt == "chinese") active_prompt_key = "prompt_chinese";
+    else if (active_prompt == "custom") active_prompt_key = "prompt_custom";
+    const std::string legacy_prompt = cfg.GetString("system_prompt",
+        "Bạn là trợ lý ChatAI TPIOS. Hãy giao tiếp tự nhiên, thân thiện và rõ ràng bằng tiếng Việt. Chỉ trả lời bằng giọng nói trong phiên hội thoại thời gian thực.");
+    system_instruction_ = cfg.GetString(active_prompt_key, legacy_prompt);
     constexpr char kSpeechPacing[] = "\nKhi trả lời bằng giọng nói tiếng Việt, hãy nói chậm rãi, rõ từng từ, tốc độ vừa phải; ngắt nghỉ tự nhiên giữa các ý và không đọc dồn dập. Giữ nguyên giọng nói đã cấu hình."; 
     if (system_instruction_.find("nói chậm rãi") == std::string::npos) system_instruction_ += kSpeechPacing;
     if (api_key_.empty()) {
