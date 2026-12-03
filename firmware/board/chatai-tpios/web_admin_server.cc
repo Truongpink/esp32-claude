@@ -804,8 +804,16 @@ esp_err_t PromptProfilePostHandler(httpd_req_t* req) {
     if (result == ESP_OK) result = nvs_commit(handle);
     nvs_close(handle);
     if (result != ESP_OK) {
-        SendError(req, result == ESP_ERR_NVS_NOT_ENOUGH_SPACE ? "507 Insufficient Storage" : "500 Internal Server Error",
-                  esp_err_to_name(result)); return ESP_OK;
+        if (result == ESP_ERR_NVS_NOT_ENOUGH_SPACE) {
+            char message[128]{};
+            std::snprintf(message, sizeof(message),
+                          "NVS không đủ chỗ lưu Prompt (%u entry còn trống). Prompt cũ được giữ nguyên.",
+                          static_cast<unsigned>(stats.free_entries));
+            SendError(req, "507 Insufficient Storage", message);
+        } else {
+            SendError(req, "500 Internal Server Error", esp_err_to_name(result));
+        }
+        return ESP_OK;
     }
     nvs_handle_t verify{};
     result = nvs_open("gemini", NVS_READONLY, &verify);
