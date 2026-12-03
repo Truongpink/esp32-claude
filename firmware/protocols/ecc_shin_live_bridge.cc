@@ -37,14 +37,23 @@ bool EccShinLiveBridge::Start() {
     if (!client_.IsConfigured() || !send_callback_) return false;
 
     queue_ = xQueueCreate(kQueueDepth, sizeof(WorkItem*));
-    if (!queue_) return false;
+    stopped_event_ = xEventGroupCreate();
+    if (!queue_ || !stopped_event_) {
+        if (queue_) vQueueDelete(queue_);
+        if (stopped_event_) vEventGroupDelete(stopped_event_);
+        queue_ = nullptr;
+        stopped_event_ = nullptr;
+        return false;
+    }
 
     stopping_ = false;
     generation_ = 0;
     if (xTaskCreate(&EccShinLiveBridge::WorkerTask, "ecc_search", kWorkerStackBytes,
                     this, 3, &task_) != pdPASS) {
         vQueueDelete(queue_);
+        vEventGroupDelete(stopped_event_);
         queue_ = nullptr;
+        stopped_event_ = nullptr;
         task_ = nullptr;
         return false;
     }
@@ -91,13 +100,18 @@ void EccShinLiveBridge::Stop() {
     if (xQueueSend(queue_, &stop, portMAX_DELAY) == pdTRUE) {
         // The in-flight HTTPS request has an 8-second transport timeout. Wait
         // for the worker to finish before destroying its owner or callback.
-        while (task_) vTaskDelay(pdMS_TO_TICKS(10));
+        xEventGroupWaitBits(stopped_event_, kWorkerStopped, pdTRUE, pdTRUE, portMAX_DELAY);
     }
+    task_ = nullptr;
     if (queue_) {
         WorkItem* leftover = nullptr;
         while (xQueueReceive(queue_, &leftover, 0) == pdTRUE) delete leftover;
         vQueueDelete(queue_);
         queue_ = nullptr;
+    }
+    if (stopped_event_) {
+        vEventGroupDelete(stopped_event_);
+        stopped_event_ = nullptr;
     }
 }
 
@@ -115,7 +129,7 @@ void EccShinLiveBridge::WorkerTask(void* context) {
         delete item;
     }
 
-    self->task_ = nullptr;
+    xEventGroupSetBits(self->stopped_event_, kWorkerStopped);
     vTaskDelete(nullptr);
 }
 
@@ -200,6 +214,3 @@ void EccShinLiveBridge::ProcessToolCall(const std::string& payload, uint32_t gen
                                            "ECC Shin search result returned to Gemini Live.");
 }
 
-void EccShinLiveBridge::SendBusyResponse(const std::string& payload) {
-    (void)payload;
-}
