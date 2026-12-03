@@ -1503,7 +1503,7 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
                 main_matches = nvs_get_str(cleanup, "prompt_main", main_value.data(), &main_length) == ESP_OK &&
                                std::strcmp(main_value.data(), prompt->valuestring) == 0;
             }
-            const std::string active_id = Settings("gemini", false).GetString("active_prompt", "main");
+            const std::string active_id = ReadNvsString(cleanup, "active_prompt", "main");
             const PromptProfileDefinition* active_definition = FindPromptProfile(active_id);
             bool active_profile_preserved = active_definition != nullptr;
             if (active_definition && std::strcmp(active_definition->id, "main") != 0) {
