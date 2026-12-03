@@ -368,6 +368,35 @@ esp_err_t StatusHandler(httpd_req_t* req) {
         cJSON_AddNumberToObject(root, "nvs_namespace_count", nvs_stats.namespace_count);
     }
 
+    // Read-only partition diagnostics. These values describe the partition table
+    // actually running on the device; they do not modify flash or NVS.
+    auto add_partition_info = [root](const char* prefix, const esp_partition_t* partition) {
+        const std::string found_key = std::string(prefix) + "_found";
+        cJSON_AddBoolToObject(root, found_key.c_str(), partition != nullptr);
+        if (!partition) return;
+        const std::string label_key = std::string(prefix) + "_label";
+        const std::string address_key = std::string(prefix) + "_address";
+        const std::string size_key = std::string(prefix) + "_size";
+        cJSON_AddStringToObject(root, label_key.c_str(), partition->label);
+        cJSON_AddNumberToObject(root, address_key.c_str(), partition->address);
+        cJSON_AddNumberToObject(root, size_key.c_str(), partition->size);
+    };
+    add_partition_info("nvs_partition",
+        esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_NVS, "nvs"));
+    add_partition_info("phy_partition",
+        esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "phy_init"));
+    add_partition_info("otadata_partition",
+        esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_OTA, nullptr));
+    add_partition_info("ota0_partition",
+        esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, nullptr));
+    add_partition_info("ota1_partition",
+        esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, nullptr));
+#ifdef CONFIG_ESP_PHY_INIT_DATA_IN_PARTITION
+    cJSON_AddBoolToObject(root, "phy_init_data_in_partition", true);
+#else
+    cJSON_AddBoolToObject(root, "phy_init_data_in_partition", false);
+#endif
+
     // Bounded, read-only device diagnostics. No battery estimate or secret data.
     const uint64_t uptime_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
     cJSON_AddNumberToObject(root, "uptime_ms", static_cast<double>(uptime_ms));
