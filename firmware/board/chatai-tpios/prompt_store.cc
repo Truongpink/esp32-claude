@@ -81,6 +81,7 @@ static_assert(sizeof(CommitRecord) == 32, "Unexpected commit record size");
 std::mutex g_store_mutex;
 bool g_layout_checked = false;
 esp_err_t g_layout_result = ESP_ERR_INVALID_STATE;
+const esp_partition_t* g_prompt_partition = nullptr;
 
 size_t AlignWrite(size_t value) {
     return (value + kWriteAlignment - 1) & ~(kWriteAlignment - 1);
@@ -119,6 +120,10 @@ bool FlashEncrypted() {
 
 esp_err_t ReadFlash(uint32_t address, void* output, size_t length) {
     if (length == 0) return ESP_OK;
+    if (g_prompt_partition == nullptr || address < kRegionStart ||
+        static_cast<uint64_t>(address) + length > kRegionEnd) {
+        return ESP_ERR_INVALID_ARG;
+    }
     auto* scratch = static_cast<uint8_t*>(
         heap_caps_malloc(512, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
     if (scratch == nullptr) return ESP_ERR_NO_MEM;
@@ -130,7 +135,8 @@ esp_err_t ReadFlash(uint32_t address, void* output, size_t length) {
         const size_t chunk = std::min<size_t>(512, length - offset);
         result = encrypted
             ? esp_flash_read_encrypted(nullptr, address + offset, scratch, static_cast<uint32_t>(chunk))
-            : esp_flash_read(nullptr, scratch, address + offset, static_cast<uint32_t>(chunk));
+            : esp_partition_read(g_prompt_partition, address - kRegionStart + offset,
+                                 scratch, chunk);
         if (result != ESP_OK) break;
         std::memcpy(destination + offset, scratch, chunk);
     }
@@ -140,7 +146,9 @@ esp_err_t ReadFlash(uint32_t address, void* output, size_t length) {
 
 esp_err_t WriteFlash(uint32_t address, const void* data, size_t length) {
     if (length == 0) return ESP_OK;
-    if ((address % kWriteAlignment) != 0 || (length % kWriteAlignment) != 0) {
+    if (g_prompt_partition == nullptr || address < kRegionStart ||
+        static_cast<uint64_t>(address) + length > kRegionEnd ||
+        (address % kWriteAlignment) != 0 || (length % kWriteAlignment) != 0) {
         return ESP_ERR_INVALID_ARG;
     }
     auto* scratch = static_cast<uint8_t*>(
@@ -155,7 +163,8 @@ esp_err_t WriteFlash(uint32_t address, const void* data, size_t length) {
         std::memcpy(scratch, source + offset, chunk);
         result = encrypted
             ? esp_flash_write_encrypted(nullptr, address + offset, scratch, static_cast<uint32_t>(chunk))
-            : esp_flash_write(nullptr, scratch, address + offset, static_cast<uint32_t>(chunk));
+            : esp_partition_write(g_prompt_partition, address - kRegionStart + offset,
+                                  scratch, chunk);
         if (result != ESP_OK) break;
     }
     heap_caps_free(scratch);
@@ -166,8 +175,13 @@ esp_err_t EraseRange(uint32_t address, uint32_t length) {
     if ((address % kSectorSize) != 0 || (length % kSectorSize) != 0) {
         return ESP_ERR_INVALID_ARG;
     }
+    if (g_prompt_partition == nullptr || address < kRegionStart ||
+        static_cast<uint64_t>(address) + length > kRegionEnd) {
+        return ESP_ERR_INVALID_ARG;
+    }
     for (uint32_t offset = 0; offset < length; offset += kSectorSize) {
-        const esp_err_t result = esp_flash_erase_region(nullptr, address + offset, kSectorSize);
+        const esp_err_t result = esp_partition_erase_range(
+            g_prompt_partition, address - kRegionStart + offset, kSectorSize);
         if (result != ESP_OK) return result;
     }
     return ESP_OK;
@@ -204,12 +218,22 @@ esp_err_t ValidateLayout() {
         }
         iterator = esp_partition_next(iterator);
     }
+    esp_partition_iterator_release(iterator);
     if (!found_any_partition || !found_phy || !found_ota0) {
         ESP_LOGE(TAG, "Prompt Store disabled: expected partition boundaries were not found");
         return ESP_ERR_INVALID_STATE;
     }
 
-    ESP_LOGI(TAG, "Flash region 0x%08lx-0x%08lx validated; encryption=%s",
+    result = esp_partition_register_external(
+        nullptr, kRegionStart, kRegionEnd - kRegionStart, "chatai_prompt",
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_UNDEFINED, &g_prompt_partition);
+    if (result != ESP_OK || g_prompt_partition == nullptr) {
+        ESP_LOGE(TAG, "Prompt Store disabled: dynamic partition registration failed (%s)",
+                 esp_err_to_name(result));
+        return result == ESP_OK ? ESP_ERR_INVALID_STATE : result;
+    }
+
+    ESP_LOGI(TAG, "Flash region 0x%08lx-0x%08lx registered and validated; encryption=%s",
              static_cast<unsigned long>(kRegionStart),
              static_cast<unsigned long>(kRegionEnd),
              FlashEncrypted() ? "enabled" : "disabled");
