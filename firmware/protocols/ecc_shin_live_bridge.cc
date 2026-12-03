@@ -1,6 +1,7 @@
 #include "ecc_shin_live_bridge.h"
 #include "web_admin_server.h"
 #include <new>
+#include <cstring>
 #include <utility>
 
 namespace {
