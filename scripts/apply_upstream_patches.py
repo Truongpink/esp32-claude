@@ -191,8 +191,7 @@ replace_once(
     cmake,
     '            "protocols/websocket_protocol.cc"\n',
     '            "protocols/websocket_protocol.cc"\n'
-    '            "protocols/gemini_live_protocol.cc"\n'
-            '            "protocols/ecc_shin_client.cc"\n',
+    '            "protocols/gemini_live_protocol.cc"\n',
 )
 
 replace_once(
