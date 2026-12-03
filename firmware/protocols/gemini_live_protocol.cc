@@ -2,6 +2,7 @@
 #include "board.h"
 #include "settings.h"
 #include "web_admin_server.h"
+#include "prompt_store.h"
 #include <esp_log.h>
 #include <esp_heap_caps.h>
 #include <algorithm>
@@ -182,7 +183,13 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     else if (active_prompt == "custom") active_prompt_key = "prompt_custom";
     const std::string legacy_prompt = cfg.GetString("system_prompt",
         "Bạn là trợ lý ChatAI TPIOS. Hãy giao tiếp tự nhiên, thân thiện và rõ ràng bằng tiếng Việt. Chỉ trả lời bằng giọng nói trong phiên hội thoại thời gian thực.");
-    system_instruction_ = cfg.GetString(active_prompt_key, legacy_prompt);
+    std::string flash_prompt;
+    bool flash_prompt_found = false;
+    const esp_err_t prompt_read_result =
+        PromptStore::Read(active_prompt.c_str(), flash_prompt, flash_prompt_found);
+    system_instruction_ = prompt_read_result == ESP_OK && flash_prompt_found
+        ? std::move(flash_prompt)
+        : cfg.GetString(active_prompt_key, legacy_prompt);
     constexpr char kSpeechPacing[] = "\nKhi trả lời bằng giọng nói tiếng Việt, hãy nói chậm rãi, rõ từng từ, tốc độ vừa phải; ngắt nghỉ tự nhiên giữa các ý và không đọc dồn dập. Giữ nguyên giọng nói đã cấu hình."; 
     if (system_instruction_.find("nói chậm rãi") == std::string::npos) system_instruction_ += kSpeechPacing;
     if (api_key_.empty()) {
