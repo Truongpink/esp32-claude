@@ -19,6 +19,7 @@
 #include <esp_chip_info.h>
 #include <esp_timer.h>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <esp_log.h>
 #include <wifi_manager.h>
