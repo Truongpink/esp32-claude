@@ -978,9 +978,11 @@ esp_err_t ConfigGetHandler(httpd_req_t* req) {
         "Bạn là trợ lý ChatAI TPIOS. Hãy giao tiếp tự nhiên, thân thiện và rõ ràng bằng tiếng Việt. Chỉ trả lời bằng giọng nói trong phiên hội thoại thời gian thực.");
     const std::string active_profile = settings.GetString("active_prompt", "main");
     const PromptProfileDefinition* active_definition = FindPromptProfile(active_profile);
+    const std::string active_fallback = active_definition
+        ? (std::strcmp(active_definition->id, "main") == 0 ? legacy_prompt : active_definition->default_text)
+        : legacy_prompt;
     const std::string active_prompt = active_definition
-        ? settings.GetString(active_definition->key,
-            std::strcmp(active_definition->id, "main") == 0 ? legacy_prompt : active_definition->default_text)
+        ? ReadPromptFromSettings(settings, active_definition, active_fallback)
         : legacy_prompt;
     cJSON_AddStringToObject(root, "system_prompt", active_prompt.c_str());
     std::string api_key = settings.GetString("api_key");
@@ -1490,15 +1492,21 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
 
     std::string existing_key;
     std::string existing_prompt;
+    std::string previous_main_prompt;
     {
         Settings existing("gemini", false);
         existing_key = existing.GetString("api_key");
-        const std::string legacy_prompt = existing.GetString("system_prompt");
+        const std::string legacy_prompt = existing.GetString("system_prompt",
+            "Bạn là trợ lý ChatAI TPIOS. Hãy giao tiếp tự nhiên, thân thiện và rõ ràng bằng tiếng Việt. Chỉ trả lời bằng giọng nói trong phiên hội thoại thời gian thực.");
+        const PromptProfileDefinition* main_definition = FindPromptProfile("main");
+        previous_main_prompt = ReadPromptFromSettings(existing, main_definition, legacy_prompt);
         const std::string active_profile = existing.GetString("active_prompt", "main");
         const PromptProfileDefinition* active_definition = FindPromptProfile(active_profile);
+        const std::string active_fallback = active_definition
+            ? (std::strcmp(active_definition->id, "main") == 0 ? legacy_prompt : active_definition->default_text)
+            : legacy_prompt;
         existing_prompt = active_definition
-            ? existing.GetString(active_definition->key,
-                std::strcmp(active_definition->id, "main") == 0 ? legacy_prompt : active_definition->default_text)
+            ? ReadPromptFromSettings(existing, active_definition, active_fallback)
             : legacy_prompt;
     }
 
@@ -1526,18 +1534,22 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
     }
 
     if (existing_prompt != prompt->valuestring) {
-        nvs_stats_t prompt_stats{};
-        const esp_err_t stats_result = nvs_get_stats(nullptr, &prompt_stats);
-        if (stats_result != ESP_OK) {
+        if (IsPromptFlashWriteBusy()) {
             cJSON_Delete(root);
-            SendError(req, "503 Service Unavailable", esp_err_to_name(stats_result));
+            SendError(req, "409 Conflict", "Không ghi Prompt khi Gemini đang kết nối hoặc OTA đang chạy. Hãy ngắt phiên Gemini rồi thử lại.");
             return ESP_OK;
         }
-        const size_t required_entries = EstimateNvsStringEntries(std::strlen(prompt->valuestring)) + 8;
-        if (prompt_stats.free_entries < required_entries) {
+        const esp_err_t prompt_result =
+            PromptStore::Save("main", prompt->valuestring, previous_main_prompt, true);
+        if (prompt_result != ESP_OK) {
             cJSON_Delete(root);
-            SendError(req, "507 Insufficient Storage",
-                      "NVS không còn đủ entry trống để cập nhật System Prompt. Dữ liệu cũ được giữ nguyên.");
+            if (prompt_result == ESP_ERR_INVALID_SIZE) {
+                SendError(req, "413 Content Too Large", "Prompt vượt giới hạn 10.000 byte UTF-8.");
+            } else if (prompt_result == ESP_ERR_NO_MEM) {
+                SendError(req, "503 Service Unavailable", "Không đủ RAM nội bộ để ghi Prompt an toàn.");
+            } else {
+                SendError(req, "500 Internal Server Error", "Không lưu được Prompt vào Flash; dữ liệu Prompt cũ được giữ nếu giao dịch chưa hoàn tất.");
+            }
             return ESP_OK;
         }
     }
@@ -1559,10 +1571,8 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
         }
         settings.SetString("model", model->valuestring);
         if (existing_prompt != prompt->valuestring) {
-            // Keep the main profile as the single source of truth. Gemini reads
-            // the active profile key; duplicating the same 5 KB value in
-            // "system_prompt" needlessly consumes another half of the NVS.
-            settings.SetString("prompt_main", prompt->valuestring);
+            // Prompt content is stored transactionally in the dedicated Flash region.
+            // NVS keeps only the active profile pointer and legacy fallback values.
             settings.SetString("active_prompt", "main");
         }
         settings.SetBool("enabled", cJSON_IsTrue(enabled));
@@ -1580,51 +1590,25 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
         }
     }
 
-    // Verify the committed values by reopening NVS read-only. Never return or log the key.
+    // Verify NVS configuration and read the selected Prompt from Flash first,
+    // falling back to legacy NVS data only when no valid Flash profile exists.
     bool saved = false;
     {
         Settings verify("gemini", false);
-        const std::string legacy_prompt = verify.GetString("system_prompt");
+        const std::string legacy_prompt = verify.GetString("system_prompt",
+            "Bạn là trợ lý ChatAI TPIOS. Hãy giao tiếp tự nhiên, thân thiện và rõ ràng bằng tiếng Việt. Chỉ trả lời bằng giọng nói trong phiên hội thoại thời gian thực.");
         const std::string active_profile = verify.GetString("active_prompt", "main");
         const PromptProfileDefinition* active_definition = FindPromptProfile(active_profile);
+        const std::string active_fallback = active_definition
+            ? (std::strcmp(active_definition->id, "main") == 0 ? legacy_prompt : active_definition->default_text)
+            : legacy_prompt;
         const std::string verified_prompt = active_definition
-            ? verify.GetString(active_definition->key,
-                std::strcmp(active_definition->id, "main") == 0 ? legacy_prompt : active_definition->default_text)
+            ? ReadPromptFromSettings(verify, active_definition, active_fallback)
             : legacy_prompt;
         saved = verify.GetString("api_key") == expected_key &&
                 verify.GetString("model") == model->valuestring &&
                 verified_prompt == prompt->valuestring &&
                 verify.GetBool("enabled", false) == cJSON_IsTrue(enabled);
-    }
-    if (saved) {
-        // Delete the legacy duplicate only after the selected profile and the
-        // new main profile have both been verified.
-        nvs_handle_t cleanup{};
-        if (nvs_open("gemini", NVS_READWRITE, &cleanup) == ESP_OK) {
-            size_t main_length = 0;
-            const esp_err_t main_result = nvs_get_str(cleanup, "prompt_main", nullptr, &main_length);
-            bool main_matches = false;
-            if (main_result == ESP_OK && main_length == std::strlen(prompt->valuestring) + 1) {
-                std::vector<char> main_value(main_length, '\0');
-                main_matches = nvs_get_str(cleanup, "prompt_main", main_value.data(), &main_length) == ESP_OK &&
-                               std::strcmp(main_value.data(), prompt->valuestring) == 0;
-            }
-            const std::string active_id = ReadNvsString(cleanup, "active_prompt", "main");
-            const PromptProfileDefinition* active_definition = FindPromptProfile(active_id);
-            bool active_profile_preserved = active_definition != nullptr;
-            if (active_definition && std::strcmp(active_definition->id, "main") != 0) {
-                bool active_profile_found = false;
-                ReadNvsString(cleanup, active_definition->key, "", &active_profile_found);
-                active_profile_preserved = active_profile_found;
-            } else if (active_definition) {
-                active_profile_preserved = main_matches;
-            }
-            if (main_matches && active_profile_preserved) {
-                const esp_err_t erased = nvs_erase_key(cleanup, "system_prompt");
-                if (erased == ESP_OK || erased == ESP_ERR_NVS_NOT_FOUND) nvs_commit(cleanup);
-            }
-            nvs_close(cleanup);
-        }
     }
     bool ecc_saved = true;
     if (ecc_fields_present || clear_ecc_value) {
