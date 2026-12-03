@@ -772,6 +772,12 @@ std::string ReadPromptFromSettings(Settings& settings,
     return settings.GetString(profile->key, fallback);
 }
 
+bool IsPromptFlashWriteBusy() {
+    if (IsOtaBusy()) return true;
+    const GeminiRuntimeStatus status = WebAdminServer::GetGeminiRuntimeStatus();
+    return status.transport == "connecting" || status.transport == "connected";
+}
+
 std::string ReadActivePrompt(nvs_handle_t handle, const std::string& fallback) {
     const std::string active = ReadNvsString(handle, "active_prompt", "main");
     const PromptProfileDefinition* profile = FindPromptProfile(active);
@@ -802,7 +808,7 @@ esp_err_t PromptProfileGetHandler(httpd_req_t* req) {
     const std::string legacy_prompt = ReadNvsString(handle, "system_prompt",
         "Bạn là trợ lý ChatAI TPIOS. Hãy giao tiếp tự nhiên, thân thiện và rõ ràng bằng tiếng Việt. Chỉ trả lời bằng giọng nói trong phiên hội thoại thời gian thực.");
     const std::string active_prompt = ReadActivePrompt(handle, legacy_prompt);
-    const std::string content = ReadNvsString(handle, profile->key,
+    const std::string content = ReadPromptProfile(handle, profile,
         std::strcmp(profile->id, "main") == 0 ? legacy_prompt : profile->default_text);
     nvs_close(handle);
     cJSON* root = cJSON_CreateObject();
@@ -826,6 +832,7 @@ esp_err_t PromptProfilePostHandler(httpd_req_t* req) {
         httpd_query_key_value(query.data(), "action", action_text, sizeof(action_text)) != ESP_OK) {
         SendError(req, "400 Bad Request", "Invalid prompt profile query"); return ESP_OK;
     }
+
     const PromptProfileDefinition* profile = FindPromptProfile(profile_text);
     const bool activate = std::strcmp(action_text, "use") == 0;
     const bool reset_default = std::strcmp(action_text, "reset") == 0;
@@ -838,8 +845,9 @@ esp_err_t PromptProfilePostHandler(httpd_req_t* req) {
         return ESP_OK;
     }
     if (!reset_default && static_cast<size_t>(req->content_len) > kMaxPromptBytes) {
-        SendError(req, "413 Content Too Large", "Prompt tối đa 5.000 byte UTF-8."); return ESP_OK;
+        SendError(req, "413 Content Too Large", "Prompt tối đa 10.000 byte UTF-8."); return ESP_OK;
     }
+
     std::string content;
     if (reset_default) {
         content = profile->default_text;
@@ -853,128 +861,112 @@ esp_err_t PromptProfilePostHandler(httpd_req_t* req) {
         }
     }
     if (content.size() > kMaxPromptBytes) {
-        SendError(req, "500 Internal Server Error", "Prompt mặc định vượt giới hạn lưu trữ.");
+        SendError(req, "413 Content Too Large", "Prompt mặc định vượt giới hạn 10.000 byte.");
         return ESP_OK;
     }
     if (content.find('\0') != std::string::npos) {
         SendError(req, "400 Bad Request", "Prompt chứa ký tự NUL không hợp lệ."); return ESP_OK;
     }
-    nvs_stats_t stats{};
-    const esp_err_t stats_result = nvs_get_stats(nullptr, &stats);
-    if (stats_result != ESP_OK) { SendError(req, "503 Service Unavailable", esp_err_to_name(stats_result)); return ESP_OK; }
+    if (IsPromptFlashWriteBusy()) {
+        SendError(req, "409 Conflict", "Không ghi Prompt khi Gemini đang kết nối hoặc OTA đang chạy. Hãy ngắt phiên Gemini rồi thử lại.");
+        return ESP_OK;
+    }
+
     nvs_handle_t handle{};
     esp_err_t result = nvs_open("gemini", NVS_READWRITE, &handle);
     if (result != ESP_OK) { SendError(req, "503 Service Unavailable", esp_err_to_name(result)); return ESP_OK; }
-    bool main_exists = false;
-    const std::string previous_system_prompt = ReadNvsString(handle, "system_prompt", "");
-    ReadNvsString(handle, "prompt_main", "", &main_exists);
 
-    // Once prompt_main exists and has been read successfully, it is the
-    // canonical main-profile copy. The old system_prompt key is then only a
-    // legacy duplicate. Remove that duplicate BEFORE writing a replacement so
-    // NVS copy-on-write has room, while the verified prompt_main remains intact.
-    // Never erase system_prompt when it is the only remaining copy.
-    if (main_exists) {
-        const esp_err_t legacy_erase = nvs_erase_key(handle, "system_prompt");
-        if (legacy_erase == ESP_OK) {
-            result = nvs_commit(handle);
-            if (result != ESP_OK) {
-                nvs_close(handle);
-                SendError(req, "500 Internal Server Error",
-                          "Không thể dọn bản Prompt trùng lặp trong NVS; Prompt hiện tại vẫn được giữ.");
-                return ESP_OK;
+    const std::string legacy_prompt = ReadNvsString(handle, "system_prompt",
+        "Bạn là trợ lý ChatAI TPIOS. Hãy giao tiếp tự nhiên, thân thiện và rõ ràng bằng tiếng Việt. Chỉ trả lời bằng giọng nói trong phiên hội thoại thời gian thực.");
+    const std::string profile_fallback = std::strcmp(profile->id, "main") == 0
+        ? legacy_prompt : std::string(profile->default_text);
+    bool previous_exists = false;
+    const std::string previous_content =
+        ReadPromptProfile(handle, profile, profile_fallback, &previous_exists);
+
+    // Preserve a legacy main prompt in Flash before switching away from main.
+    // The legacy NVS copy is retained as a fallback until the new copy verifies.
+    if (activate && std::strcmp(profile->id, "main") != 0) {
+        std::string main_flash;
+        bool main_flash_found = false;
+        result = PromptStore::Read("main", main_flash, main_flash_found);
+        if (result == ESP_OK && !main_flash_found) {
+            const PromptProfileDefinition* main_profile = FindPromptProfile("main");
+            bool main_legacy_found = false;
+            const std::string main_legacy =
+                ReadPromptProfile(handle, main_profile, "", &main_legacy_found);
+            if (main_legacy_found) {
+                result = PromptStore::Save("main", main_legacy, main_legacy, true);
+                if (result != ESP_OK) {
+                    nvs_close(handle);
+                    SendError(req, "500 Internal Server Error",
+                              "Không thể sao lưu Prompt chính cũ vào Flash; dữ liệu NVS cũ vẫn được giữ.");
+                    return ESP_OK;
+                }
             }
-        } else if (legacy_erase != ESP_ERR_NVS_NOT_FOUND) {
+        } else if (result != ESP_OK) {
             nvs_close(handle);
-            SendError(req, "500 Internal Server Error",
-                      "Không thể xác minh bản Prompt cũ trong NVS; không thực hiện ghi đè.");
+            SendError(req, "503 Service Unavailable", "Không thể kiểm tra vùng lưu Prompt Flash.");
             return ESP_OK;
         }
     }
 
-    // Re-read capacity after safely removing the legacy duplicate. NVS free
-    // entry statistics are only a preflight estimate; nvs_set_str remains the
-    // authoritative result and the canonical old prompt is never erased first.
-    result = nvs_get_stats(nullptr, &stats);
+    result = PromptStore::Save(profile->id, content, previous_content, previous_exists);
     if (result != ESP_OK) {
         nvs_close(handle);
-        SendError(req, "503 Service Unavailable", esp_err_to_name(result));
-        return ESP_OK;
-    }
-    const size_t required_entries = EstimateNvsStringEntries(content.size()) +
-        ((!main_exists && activate && std::strcmp(profile->id, "main") != 0)
-            ? EstimateNvsStringEntries(previous_system_prompt.size()) : 0) + 8;
-    if (stats.free_entries < required_entries) {
-        nvs_close(handle);
-        SendError(req, "507 Insufficient Storage", "NVS không còn đủ entry trống để lưu Prompt an toàn. Dữ liệu cũ được giữ nguyên.");
-        return ESP_OK;
-    }
-    if (activate && !main_exists && std::strcmp(profile->id, "main") != 0)
-        result = nvs_set_str(handle, "prompt_main", previous_system_prompt.c_str());
-    if (result == ESP_OK) result = nvs_set_str(handle, profile->key, content.c_str());
-    if (result == ESP_OK && activate) result = nvs_set_str(handle, "active_prompt", profile->id);
-    if (result == ESP_OK) result = nvs_commit(handle);
-    nvs_close(handle);
-    if (result != ESP_OK) {
-        if (result == ESP_ERR_NVS_NOT_ENOUGH_SPACE) {
-            char message[128]{};
-            std::snprintf(message, sizeof(message),
-                          "NVS không đủ chỗ lưu Prompt (%u entry còn trống). Prompt cũ được giữ nguyên.",
-                          static_cast<unsigned>(stats.free_entries));
-            SendError(req, "507 Insufficient Storage", message);
+        if (result == ESP_ERR_INVALID_SIZE) {
+            SendError(req, "413 Content Too Large", "Prompt vượt giới hạn 10.000 byte UTF-8.");
+        } else if (result == ESP_ERR_NO_MEM) {
+            SendError(req, "503 Service Unavailable", "Không đủ RAM nội bộ để ghi Prompt an toàn.");
         } else {
-            SendError(req, "500 Internal Server Error", esp_err_to_name(result));
+            SendError(req, "500 Internal Server Error",
+                      "Không lưu được Prompt vào Flash. Bản Prompt cũ được giữ nếu giao dịch chưa hoàn tất.");
         }
         return ESP_OK;
     }
-    nvs_handle_t verify{};
-    result = nvs_open("gemini", NVS_READONLY, &verify);
-    bool saved = false;
-    if (result == ESP_OK) {
-        saved = ReadNvsString(verify, profile->key, "") == content;
-        if (activate) {
-            saved = saved && ReadNvsString(verify, "active_prompt", "") == profile->id;
-            if (std::strcmp(profile->id, "main") != 0 && !main_exists)
-                saved = saved && ReadNvsString(verify, "prompt_main", "") == previous_system_prompt;
-        }
-        nvs_close(verify);
-    }
-    if (!saved) { SendError(req, "500 Internal Server Error", "NVS không xác minh được Prompt sau khi lưu."); return ESP_OK; }
 
-    // Remove the obsolete duplicate only after the profile and active pointer
-    // have been read back successfully. Keep the legacy value if no main profile exists.
-    nvs_handle_t cleanup{};
-    if (nvs_open("gemini", NVS_READWRITE, &cleanup) == ESP_OK) {
-        bool preserved_main = false;
-        ReadNvsString(cleanup, "prompt_main", "", &preserved_main);
-        const std::string active_id = ReadNvsString(cleanup, "active_prompt", "main");
-        const PromptProfileDefinition* active_definition = FindPromptProfile(active_id);
-        bool active_profile_preserved = active_definition != nullptr;
-        if (active_definition && std::strcmp(active_definition->id, "main") != 0) {
-            bool active_profile_found = false;
-            ReadNvsString(cleanup, active_definition->key, "", &active_profile_found);
-            active_profile_preserved = active_profile_found;
-        } else if (active_definition) {
-            active_profile_preserved = preserved_main;
+    if (activate) {
+        result = nvs_set_str(handle, "active_prompt", profile->id);
+        if (result == ESP_OK) result = nvs_commit(handle);
+        if (result != ESP_OK) {
+            nvs_close(handle);
+            SendError(req, "500 Internal Server Error",
+                      "Prompt đã lưu vào Flash nhưng không cập nhật được hồ sơ đang dùng trong NVS.");
+            return ESP_OK;
         }
-        if (preserved_main && active_profile_preserved) {
-            const esp_err_t erased = nvs_erase_key(cleanup, "system_prompt");
-            if (erased == ESP_OK || erased == ESP_ERR_NVS_NOT_FOUND) nvs_commit(cleanup);
-        }
-        nvs_close(cleanup);
     }
+    nvs_close(handle);
+
+    std::string verified;
+    bool verified_found = false;
+    result = PromptStore::Read(profile->id, verified, verified_found);
+    if (result != ESP_OK || !verified_found || verified != content) {
+        SendError(req, "500 Internal Server Error", "Flash không xác minh được Prompt sau khi lưu.");
+        return ESP_OK;
+    }
+    if (activate) {
+        nvs_handle_t verify{};
+        result = nvs_open("gemini", NVS_READONLY, &verify);
+        const bool active_ok = result == ESP_OK &&
+            ReadNvsString(verify, "active_prompt", "") == profile->id;
+        if (result == ESP_OK) nvs_close(verify);
+        if (!active_ok) {
+            SendError(req, "500 Internal Server Error", "Không xác minh được hồ sơ Prompt đang hoạt động.");
+            return ESP_OK;
+        }
+    }
+
     cJSON* response = cJSON_CreateObject();
     cJSON_AddBoolToObject(response, "active", activate);
     cJSON_AddBoolToObject(response, "reset_default", reset_default);
     cJSON_AddStringToObject(response, "message", reset_default
-        ? "Đã khôi phục Prompt mặc định cài sẵn và xác minh lưu thành công."
+        ? "Đã khôi phục Prompt mặc định và xác minh lưu thành công vào Flash."
         : activate
-            ? "Đã lưu và chọn Prompt. Gemini áp dụng từ phiên kết nối tiếp theo; phiên đang chạy không bị ngắt."
-            : "Đã lưu Prompt vào NVS.");
+            ? "Đã lưu và chọn Prompt trong Flash. Gemini áp dụng từ phiên kết nối tiếp theo."
+            : "Đã lưu Prompt và xác minh thành công trong Flash.");
     SendJson(req, response);
     return ESP_OK;
 }
-
 esp_err_t ConfigGetHandler(httpd_req_t* req) {
     Settings settings("gemini", false);
     cJSON* root = cJSON_CreateObject();
