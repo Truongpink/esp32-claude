@@ -1473,10 +1473,21 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
     }
     if (saved) {
         // Delete the legacy duplicate only after the new main profile has
-        // been read back successfully.
-        Settings cleanup("gemini", true);
-        if (cleanup.GetString("prompt_main") == prompt->valuestring)
-            cleanup.EraseKey("system_prompt");
+        // been read back successfully. Commit the erase explicitly.
+        nvs_handle_t cleanup{};
+        if (nvs_open("gemini", NVS_READWRITE, &cleanup) == ESP_OK) {
+            size_t main_length = 0;
+            const esp_err_t main_result = nvs_get_str(cleanup, "prompt_main", nullptr, &main_length);
+            if (main_result == ESP_OK && main_length == std::strlen(prompt->valuestring) + 1) {
+                std::vector<char> main_value(main_length, '\\0');
+                if (nvs_get_str(cleanup, "prompt_main", main_value.data(), &main_length) == ESP_OK &&
+                    std::strcmp(main_value.data(), prompt->valuestring) == 0) {
+                    const esp_err_t erased = nvs_erase_key(cleanup, "system_prompt");
+                    if (erased == ESP_OK || erased == ESP_ERR_NVS_NOT_FOUND) nvs_commit(cleanup);
+                }
+            }
+            nvs_close(cleanup);
+        }
     }
     bool ecc_saved = true;
     if (ecc_fields_present || clear_ecc_value) {
