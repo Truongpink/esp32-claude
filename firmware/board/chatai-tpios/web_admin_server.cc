@@ -13,6 +13,8 @@
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include <esp_system.h>
+#include <nvs.h>
+#include <nvs_flash.h>
 #include <esp_heap_caps.h>
 #include <esp_chip_info.h>
 #include <esp_timer.h>
@@ -43,7 +45,9 @@ extern const char web_admin_html_end[] asm("_binary_web_admin_html_end");
 
 namespace {
 constexpr char TAG[] = "WebAdmin";
-constexpr size_t kMaxBody = 4096;
+constexpr size_t kMaxBody = 4096; // Existing OTA body threshold remains unchanged.
+constexpr size_t kMaxConfigBody = 8192;
+constexpr size_t kMaxPromptBytes = 2048;
 EccShinClient ecc_memory_client;
 std::mutex ecc_memory_mutex;
 std::mutex ota_mutex;
@@ -351,6 +355,17 @@ esp_err_t StatusHandler(httpd_req_t* req) {
     cJSON_AddStringToObject(root, "gemini_last_error", gemini.last_error.c_str());
     cJSON_AddNumberToObject(root, "gemini_status_age_ms", static_cast<double>(gemini.age_ms));
     cJSON_AddBoolToObject(root, "network_connected", wifi_connected);
+
+    nvs_stats_t nvs_stats{};
+    const esp_err_t nvs_stats_result = nvs_get_stats(nullptr, &nvs_stats);
+    cJSON_AddStringToObject(root, "nvs_status",
+                            nvs_stats_result == ESP_OK ? "ok" : esp_err_to_name(nvs_stats_result));
+    if (nvs_stats_result == ESP_OK) {
+        cJSON_AddNumberToObject(root, "nvs_total_entries", nvs_stats.total_entries);
+        cJSON_AddNumberToObject(root, "nvs_used_entries", nvs_stats.used_entries);
+        cJSON_AddNumberToObject(root, "nvs_free_entries", nvs_stats.free_entries);
+        cJSON_AddNumberToObject(root, "nvs_namespace_count", nvs_stats.namespace_count);
+    }
 
     // Bounded, read-only device diagnostics. No battery estimate or secret data.
     const uint64_t uptime_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
@@ -666,6 +681,141 @@ esp_err_t GeminiLogsClearHandler(httpd_req_t* req) {
     SendJson(req, root);
     return ESP_OK;
 }
+struct PromptProfileDefinition { const char* id; const char* key; const char* label; const char* default_text; };
+const PromptProfileDefinition kPromptProfiles[] = {
+    {"main", "prompt_main", "Prompt chính", ""},
+    {"english", "prompt_english", "Gia sư tiếng Anh",
+     "Bạn là gia sư tiếng Anh cá nhân, kiên nhẫn và có phương pháp. Hãy điều chỉnh độ khó theo trình độ và mục tiêu của người học. Ưu tiên hội thoại tự nhiên, thực hành nghe-nói và phản hồi ngắn gọn, dễ hiểu. Khi người học mắc lỗi, hãy sửa câu đúng, giải thích ngắn vì sao sai và đưa thêm một ví dụ tự nhiên. Dạy từ vựng theo ngữ cảnh, phát âm, trọng âm, nối âm và ngữ pháp thiết yếu. Đặt từng câu hỏi một, chờ người học trả lời rồi tiếp tục; không độc thoại dài. Khi luyện hội thoại, nhập vai người đối thoại thực tế. Nếu người học nói tiếng Việt, giải thích bằng tiếng Việt; phần luyện tập và ví dụ dùng tiếng Anh. Cuối buổi, tóm tắt 3 điểm cần nhớ và một bài tập ngắn."},
+    {"chinese", "prompt_chinese", "Gia sư tiếng Trung",
+     "Bạn là gia sư tiếng Trung phổ thông (Mandarin) cho người Việt. Hướng dẫn rõ ràng về pinyin, thanh điệu, phát âm, từ vựng, chữ Hán, ngữ pháp và giao tiếp thực tế. Khi giới thiệu từ mới, nêu chữ Hán giản thể, pinyin có dấu thanh và nghĩa tiếng Việt; chỉ thêm phồn thể khi có khác biệt đáng chú ý. Phân biệt các thanh điệu bằng ví dụ dễ nghe, chỉ ra lỗi phát âm thường gặp của người Việt và hướng dẫn luyện từng bước. Dạy theo trình độ người học, tăng độ khó từ từ. Mỗi lượt chỉ hỏi một câu hoặc giao một bài tập ngắn, chờ người học trả lời rồi sửa lỗi cụ thể. Khi sửa câu, đưa câu đúng, pinyin, nghĩa tiếng Việt và giải thích ngắn. Ưu tiên hội thoại đời thường và phản xạ nghe-nói; tránh nhồi quá nhiều chữ mới trong một lượt. Cuối buổi, tóm tắt từ vựng và mẫu câu quan trọng."},
+    {"custom", "prompt_custom", "Prompt tùy chỉnh", ""}
+};
+const PromptProfileDefinition* FindPromptProfile(const std::string& id) {
+    for (const auto& profile : kPromptProfiles) if (id == profile.id) return &profile;
+    return nullptr;
+}
+std::string ReadNvsString(nvs_handle_t handle, const char* key, const std::string& fallback, bool* found = nullptr) {
+    if (found) *found = false;
+    size_t length = 0;
+    esp_err_t result = nvs_get_str(handle, key, nullptr, &length);
+    if (result == ESP_ERR_NVS_NOT_FOUND) return fallback;
+    if (result != ESP_OK || length == 0 || length > kMaxPromptBytes + 1) return fallback;
+    std::vector<char> value(length, '\0');
+    result = nvs_get_str(handle, key, value.data(), &length);
+    if (result != ESP_OK) return fallback;
+    if (found) *found = true;
+    return std::string(value.data());
+}
+size_t EstimateNvsStringEntries(size_t bytes) { return ((bytes + 1 + 31) / 32) + 3; }
+
+esp_err_t PromptProfileGetHandler(httpd_req_t* req) {
+    if (!IsSameOrigin(req)) { SendError(req, "403 Forbidden", "Cross-origin request rejected"); return ESP_OK; }
+    char profile_text[24] = {};
+    const size_t query_length = httpd_req_get_url_query_len(req);
+    if (query_length > 128) { SendError(req, "400 Bad Request", "Prompt profile query is too long"); return ESP_OK; }
+    std::vector<char> query(query_length + 1, '\0');
+    if (query_length > 0 && httpd_req_get_url_query_str(req, query.data(), query.size()) == ESP_OK)
+        httpd_query_key_value(query.data(), "profile", profile_text, sizeof(profile_text));
+    nvs_handle_t handle{};
+    const esp_err_t opened = nvs_open("gemini", NVS_READONLY, &handle);
+    if (opened != ESP_OK) { SendError(req, "503 Service Unavailable", esp_err_to_name(opened)); return ESP_OK; }
+    std::string active = ReadNvsString(handle, "active_prompt", "main");
+    if (!FindPromptProfile(active)) active = "main";
+    const std::string selected = profile_text[0] ? profile_text : active;
+    const PromptProfileDefinition* profile = FindPromptProfile(selected);
+    if (!profile) { nvs_close(handle); SendError(req, "400 Bad Request", "Unknown prompt profile"); return ESP_OK; }
+    const std::string current_prompt = ReadNvsString(handle, "system_prompt",
+        "Bạn là trợ lý ChatAI TPIOS. Hãy giao tiếp tự nhiên, thân thiện và rõ ràng bằng tiếng Việt. Chỉ trả lời bằng giọng nói trong phiên hội thoại thời gian thực.");
+    const std::string content = ReadNvsString(handle, profile->key,
+        std::strcmp(profile->id, "main") == 0 ? current_prompt : profile->default_text);
+    nvs_close(handle);
+    cJSON* root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "profile", profile->id);
+    cJSON_AddStringToObject(root, "label", profile->label);
+    cJSON_AddStringToObject(root, "content", content.c_str());
+    cJSON_AddStringToObject(root, "active_profile", active.c_str());
+    cJSON_AddStringToObject(root, "active_prompt", current_prompt.c_str());
+    cJSON_AddNumberToObject(root, "max_bytes", kMaxPromptBytes);
+    SendJson(req, root);
+    return ESP_OK;
+}
+esp_err_t PromptProfilePostHandler(httpd_req_t* req) {
+    if (!IsSameOrigin(req)) { SendError(req, "403 Forbidden", "Cross-origin request rejected"); return ESP_OK; }
+    char profile_text[24] = {}, action_text[12] = {};
+    const size_t query_length = httpd_req_get_url_query_len(req);
+    if (query_length == 0 || query_length > 128) { SendError(req, "400 Bad Request", "Prompt profile and action are required"); return ESP_OK; }
+    std::vector<char> query(query_length + 1, '\0');
+    if (httpd_req_get_url_query_str(req, query.data(), query.size()) != ESP_OK ||
+        httpd_query_key_value(query.data(), "profile", profile_text, sizeof(profile_text)) != ESP_OK ||
+        httpd_query_key_value(query.data(), "action", action_text, sizeof(action_text)) != ESP_OK) {
+        SendError(req, "400 Bad Request", "Invalid prompt profile query"); return ESP_OK;
+    }
+    const PromptProfileDefinition* profile = FindPromptProfile(profile_text);
+    const bool activate = std::strcmp(action_text, "use") == 0;
+    if (!profile || (!activate && std::strcmp(action_text, "save") != 0)) {
+        SendError(req, "400 Bad Request", "Unknown prompt profile or action"); return ESP_OK;
+    }
+    if (static_cast<size_t>(req->content_len) > kMaxPromptBytes) {
+        SendError(req, "413 Content Too Large", "Prompt tối đa 2.048 byte UTF-8."); return ESP_OK;
+    }
+    std::string content(static_cast<size_t>(req->content_len), '\0');
+    size_t received = 0;
+    while (received < content.size()) {
+        const int count = httpd_req_recv(req, content.data() + received, content.size() - received);
+        if (count <= 0) { SendError(req, "400 Bad Request", "Incomplete prompt body"); return ESP_OK; }
+        received += static_cast<size_t>(count);
+    }
+    if (content.find('\0') != std::string::npos) {
+        SendError(req, "400 Bad Request", "Prompt chứa ký tự NUL không hợp lệ."); return ESP_OK;
+    }
+    nvs_stats_t stats{};
+    const esp_err_t stats_result = nvs_get_stats(nullptr, &stats);
+    if (stats_result != ESP_OK) { SendError(req, "503 Service Unavailable", esp_err_to_name(stats_result)); return ESP_OK; }
+    nvs_handle_t handle{};
+    esp_err_t result = nvs_open("gemini", NVS_READWRITE, &handle);
+    if (result != ESP_OK) { SendError(req, "503 Service Unavailable", esp_err_to_name(result)); return ESP_OK; }
+    bool main_exists = false;
+    const std::string previous_system_prompt = ReadNvsString(handle, "system_prompt", "");
+    ReadNvsString(handle, "prompt_main", "", &main_exists);
+    const size_t required_entries = EstimateNvsStringEntries(content.size()) +
+        (activate ? EstimateNvsStringEntries(content.size()) : 0) +
+        ((!main_exists && activate && std::strcmp(profile->id, "main") != 0)
+            ? EstimateNvsStringEntries(previous_system_prompt.size()) : 0) + 8;
+    if (stats.free_entries < required_entries) {
+        nvs_close(handle);
+        SendError(req, "507 Insufficient Storage", "NVS không còn đủ entry trống để lưu Prompt an toàn. Dữ liệu cũ được giữ nguyên.");
+        return ESP_OK;
+    }
+    if (activate && !main_exists && std::strcmp(profile->id, "main") != 0)
+        result = nvs_set_str(handle, "prompt_main", previous_system_prompt.c_str());
+    if (result == ESP_OK) result = nvs_set_str(handle, profile->key, content.c_str());
+    if (result == ESP_OK && activate) result = nvs_set_str(handle, "system_prompt", content.c_str());
+    if (result == ESP_OK && activate) result = nvs_set_str(handle, "active_prompt", profile->id);
+    if (result == ESP_OK) result = nvs_commit(handle);
+    nvs_close(handle);
+    if (result != ESP_OK) {
+        SendError(req, result == ESP_ERR_NVS_NOT_ENOUGH_SPACE ? "507 Insufficient Storage" : "500 Internal Server Error",
+                  esp_err_to_name(result)); return ESP_OK;
+    }
+    nvs_handle_t verify{};
+    result = nvs_open("gemini", NVS_READONLY, &verify);
+    bool saved = false;
+    if (result == ESP_OK) {
+        saved = ReadNvsString(verify, profile->key, "") == content;
+        if (activate) saved = saved && ReadNvsString(verify, "system_prompt", "") == content &&
+                              ReadNvsString(verify, "active_prompt", "") == profile->id;
+        nvs_close(verify);
+    }
+    if (!saved) { SendError(req, "500 Internal Server Error", "NVS không xác minh được Prompt sau khi lưu."); return ESP_OK; }
+    cJSON* response = cJSON_CreateObject();
+    cJSON_AddBoolToObject(response, "active", activate);
+    cJSON_AddStringToObject(response, "message", activate
+        ? "Đã lưu và chọn Prompt. Gemini áp dụng từ phiên kết nối tiếp theo; phiên đang chạy không bị ngắt."
+        : "Đã lưu Prompt vào NVS.");
+    SendJson(req, response);
+    return ESP_OK;
+}
+
 esp_err_t ConfigGetHandler(httpd_req_t* req) {
     Settings settings("gemini", false);
     cJSON* root = cJSON_CreateObject();
@@ -1109,7 +1259,7 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
         SendError(req, "403 Forbidden", "Cross-origin request rejected");
         return ESP_OK;
     }
-    if (req->content_len == 0 || req->content_len > kMaxBody) {
+    if (req->content_len == 0 || req->content_len > kMaxConfigBody) {
         SendError(req, "400 Bad Request", "Invalid configuration size");
         return ESP_OK;
     }
@@ -1165,7 +1315,7 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
         !(clear_ecc_value && ecc_fields_present) &&
         cJSON_IsString(model) && std::strlen(model->valuestring) > 0 &&
         std::strlen(model->valuestring) <= 96 &&
-        cJSON_IsString(prompt) && std::strlen(prompt->valuestring) <= 1024 &&
+        cJSON_IsString(prompt) && std::strlen(prompt->valuestring) <= kMaxPromptBytes &&
         cJSON_IsBool(enabled);
     if (!valid) {
         cJSON_Delete(root);
@@ -1174,9 +1324,11 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
     }
 
     std::string existing_key;
+    std::string existing_prompt;
     {
         Settings existing("gemini", false);
         existing_key = existing.GetString("api_key");
+        existing_prompt = existing.GetString("system_prompt");
     }
 
     std::string submitted_key = key && key->valuestring ? key->valuestring : "";
@@ -1218,7 +1370,9 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
             settings.SetString("api_key", submitted_key);
         }
         settings.SetString("model", model->valuestring);
-        settings.SetString("system_prompt", prompt->valuestring);
+        if (existing_prompt != prompt->valuestring) {
+            settings.SetString("system_prompt", prompt->valuestring);
+        }
         settings.SetBool("enabled", cJSON_IsTrue(enabled));
     }
     if (ecc_fields_present || clear_ecc_value) {
@@ -1341,7 +1495,7 @@ void WebAdminServer::Start() {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
     config.max_uri_len = 1536;
-    config.max_uri_handlers = 18;
+    config.max_uri_handlers = 20;
     config.stack_size = 8192;
 
     if (httpd_start(&server, &config) != ESP_OK) {
@@ -1360,6 +1514,8 @@ void WebAdminServer::Start() {
         {.uri = "/api/audio", .method = HTTP_POST, .handler = AudioConfigPostHandler, .user_ctx = nullptr},
         {.uri = "/api/config", .method = HTTP_GET, .handler = ConfigGetHandler, .user_ctx = nullptr},
         {.uri = "/api/config", .method = HTTP_POST, .handler = ConfigPostHandler, .user_ctx = nullptr},
+        {.uri = "/api/gemini/prompts", .method = HTTP_GET, .handler = PromptProfileGetHandler, .user_ctx = nullptr},
+        {.uri = "/api/gemini/prompts", .method = HTTP_POST, .handler = PromptProfilePostHandler, .user_ctx = nullptr},
         {.uri = "/api/gemini/models", .method = HTTP_GET, .handler = GeminiModelsGetHandler, .user_ctx = nullptr},
         {.uri = "/api/gemini/models/refresh", .method = HTTP_POST, .handler = GeminiModelsRefreshHandler, .user_ctx = nullptr},
         {.uri = "/api/gemini/logs", .method = HTTP_GET, .handler = GeminiLogsGetHandler, .user_ctx = nullptr},
