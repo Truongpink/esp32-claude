@@ -848,10 +848,16 @@ esp_err_t ConfigGetHandler(httpd_req_t* req) {
     std::string model = settings.GetString("model", "gemini-3.8-live");
     if (model.rfind("models/", 0) == 0) model.erase(0, 7);
     cJSON_AddStringToObject(root, "model", model.c_str());
-    cJSON_AddStringToObject(root, "system_prompt", settings.GetString(
+    const std::string legacy_prompt = settings.GetString(
         "system_prompt",
-        "Bạn là trợ lý ChatAI TPIOS. Hãy giao tiếp tự nhiên, thân thiện và rõ ràng bằng tiếng Việt. Chỉ trả lời bằng giọng nói trong phiên hội thoại thời gian thực."
-    ).c_str());
+        "Bạn là trợ lý ChatAI TPIOS. Hãy giao tiếp tự nhiên, thân thiện và rõ ràng bằng tiếng Việt. Chỉ trả lời bằng giọng nói trong phiên hội thoại thời gian thực.");
+    const std::string active_profile = settings.GetString("active_prompt", "main");
+    const PromptProfileDefinition* active_definition = FindPromptProfile(active_profile);
+    const std::string active_prompt = active_definition
+        ? settings.GetString(active_definition->key,
+            std::strcmp(active_definition->id, "main") == 0 ? legacy_prompt : active_definition->default_text)
+        : legacy_prompt;
+    cJSON_AddStringToObject(root, "system_prompt", active_prompt.c_str());
     std::string api_key = settings.GetString("api_key");
     const bool key_configured = !api_key.empty();
     const std::string key_hint = api_key.size() > 6
