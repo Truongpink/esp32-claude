@@ -36,6 +36,21 @@ Restore `firmware/protocols/gemini_live_protocol.cc` and `firmware/protocols/gem
 
 Google Search is intentionally detached from the core setup for this recovery. Do not reinsert `googleSearch` into the stable setup as an unreviewed patch. Design and validate it as an independent opt-in integration after the restored audio conversation path is verified on the device.
 
+## Follow-up integration: ECC Shin Google Search for Gemini Live
+
+The current firmware integration deliberately uses one tool family in the Gemini Live setup:
+
+- When the selected model is exactly `models/gemini-3.8-live` and ECC Shin device credentials are configured, the setup declares only the custom `web_search` function.
+- It does not declare native `googleSearch` in the same Gemini Live setup. Google's Live API documentation explicitly disallows combining search tools such as `googleSearch` with non-search tools such as function calling in one setup request.
+- The `web_search` function is executed by `EccShinLiveBridge`, a separate bounded FreeRTOS worker component. The WebSocket receive callback only validates/queues the tool-call envelope; it does not perform HTTPS or wait for Google Search.
+- The worker calls the existing authenticated ECC Shin device endpoint. The ECC backend's `web-search.ts` uses Gemini API Google Search grounding and returns an answer plus grounding source URLs.
+- The ESP32 tool HTTP timeout is 25 seconds for `web_search`, matching the backend's 20-second provider timeout with transport margin. Other ECC calls retain the 8-second timeout.
+- The worker queue depth is two, but each tool event is limited to one search. Tool cancellation/session close invalidates the pending generation; an in-flight HTTP request may finish up to its bounded timeout, but its stale result is discarded.
+- WebSocket writes from microphone/audio and the ECC worker are serialized with a short send mutex. The audio setup modalities, voice and existing Prompt-profile selection remain unchanged.
+- No session-resumption, context-window-compression, native `googleSearch` setup field, or unrelated ECC memory tools were reintroduced into Gemini Live Core.
+
+This is source-level integration only. It has not been built or validated on the physical ESP32. Verify the ECC backend is deployed/configured, then test normal voice turns, a fresh-information question, search cancellation, backend timeout and an unconfigured ECC device after the user runs the firmware workflow.
+
 ## Review checklist for future feature additions
 
 - Does the baseline path remain byte-for-byte/configuration-equivalent when the feature is disabled?
