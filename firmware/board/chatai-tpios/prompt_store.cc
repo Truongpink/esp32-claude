@@ -520,9 +520,15 @@ esp_err_t PromptStore::Save(const char* profile,
     } else if (result == ESP_OK && previous_exists) {
         old_value = previous_value;
         old_valid = true;
+    } else if (result == ESP_ERR_INVALID_CRC) {
+        // A corrupt slot has no trustworthy current value. Use the legacy
+        // fallback as the rollback copy when available; otherwise recover to
+        // an empty slot so the explicitly submitted replacement can proceed.
+        if (previous_exists) {
+            old_value = previous_value;
+            old_valid = true;
+        }
     } else if (result != ESP_OK) {
-        // Do not replace a profile after an unreadable/corrupt Flash copy:
-        // legacy NVS may be an older duplicate, not the latest saved value.
         return result;
     }
 
