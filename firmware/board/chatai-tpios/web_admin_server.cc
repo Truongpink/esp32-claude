@@ -1368,7 +1368,13 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
     {
         Settings existing("gemini", false);
         existing_key = existing.GetString("api_key");
-        existing_prompt = existing.GetString("system_prompt");
+        const std::string legacy_prompt = existing.GetString("system_prompt");
+        const std::string active_profile = existing.GetString("active_prompt", "main");
+        const PromptProfileDefinition* active_definition = FindPromptProfile(active_profile);
+        existing_prompt = active_definition
+            ? existing.GetString(active_definition->key,
+                std::strcmp(active_definition->id, "main") == 0 ? legacy_prompt : active_definition->default_text)
+            : legacy_prompt;
     }
 
     std::string submitted_key = key && key->valuestring ? key->valuestring : "";
@@ -1428,7 +1434,11 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
         }
         settings.SetString("model", model->valuestring);
         if (existing_prompt != prompt->valuestring) {
-            settings.SetString("system_prompt", prompt->valuestring);
+            // Keep the main profile as the single source of truth. Gemini reads
+            // the active profile key; duplicating the same 5 KB value in
+            // "system_prompt" needlessly consumes another half of the NVS.
+            settings.SetString("prompt_main", prompt->valuestring);
+            settings.SetString("active_prompt", "main");
         }
         settings.SetBool("enabled", cJSON_IsTrue(enabled));
     }
@@ -1449,10 +1459,24 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
     bool saved = false;
     {
         Settings verify("gemini", false);
+        const std::string legacy_prompt = verify.GetString("system_prompt");
+        const std::string active_profile = verify.GetString("active_prompt", "main");
+        const PromptProfileDefinition* active_definition = FindPromptProfile(active_profile);
+        const std::string verified_prompt = active_definition
+            ? verify.GetString(active_definition->key,
+                std::strcmp(active_definition->id, "main") == 0 ? legacy_prompt : active_definition->default_text)
+            : legacy_prompt;
         saved = verify.GetString("api_key") == expected_key &&
                 verify.GetString("model") == model->valuestring &&
-                verify.GetString("system_prompt") == prompt->valuestring &&
+                verified_prompt == prompt->valuestring &&
                 verify.GetBool("enabled", false) == cJSON_IsTrue(enabled);
+    }
+    if (saved) {
+        // Delete the legacy duplicate only after the new main profile has
+        // been read back successfully.
+        Settings cleanup("gemini", true);
+        if (cleanup.GetString("prompt_main") == prompt->valuestring)
+            cleanup.EraseKey("system_prompt");
     }
     bool ecc_saved = true;
     if (ecc_fields_present || clear_ecc_value) {
