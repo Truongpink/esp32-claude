@@ -186,13 +186,13 @@ esp_err_t ValidateLayout() {
             const uint64_t start = partition->address;
             const uint64_t end = start + partition->size;
             if (start < kRegionEnd && end > kRegionStart) {
-                esp_partition_iterator_release(iterator);
                 ESP_LOGE(TAG, "Prompt Store disabled: partition %s overlaps reserved region",
                          partition->label);
+                esp_partition_iterator_release(iterator);
                 return ESP_ERR_INVALID_STATE;
             }
             if (std::strcmp(partition->label, "phy_init") == 0) {
-                found_phy = end == kRegionStart;
+                found_phy = start == 0xF000 && end == kRegionStart;
             } else if (std::strcmp(partition->label, "ota_0") == 0) {
                 found_ota0 = start == kRegionEnd;
             }
@@ -428,6 +428,7 @@ esp_err_t RecoverLocked() {
         bool current_found = false;
         result = ReadSlotAt(kSlotAddresses[transaction.profile], kSlotMagic,
                             transaction.profile, current, current_found);
+        if (result != ESP_OK && result != ESP_ERR_INVALID_CRC) return result;
         if (result == ESP_OK && current_found &&
             current.size() == transaction.new_length &&
             Crc32(current.data(), current.size()) == transaction.new_crc) {
@@ -480,10 +481,9 @@ esp_err_t PromptStore::Save(const char* profile,
     } else if (result == ESP_OK && previous_exists) {
         old_value = previous_value;
         old_valid = true;
-    } else if (result != ESP_OK && previous_exists) {
-        old_value = previous_value;
-        old_valid = true;
     } else if (result != ESP_OK) {
+        // Do not replace a profile after an unreadable/corrupt Flash copy:
+        // legacy NVS may be an older duplicate, not the latest saved value.
         return result;
     }
 
