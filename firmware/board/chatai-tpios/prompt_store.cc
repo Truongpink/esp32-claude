@@ -4,6 +4,7 @@
 #include <esp_flash.h>
 #include <esp_log.h>
 #include <esp_partition.h>
+#include "sdkconfig.h"
 #include <esp_heap_caps.h>
 
 #include <algorithm>
@@ -11,6 +12,10 @@
 #include <cstring>
 #include <mutex>
 #include <vector>
+
+#if CONFIG_PARTITION_TABLE_OFFSET != 0x8000
+#error "Prompt Store requires the approved partition table offset 0x8000"
+#endif
 
 namespace {
 constexpr char TAG[] = "PromptStore";
