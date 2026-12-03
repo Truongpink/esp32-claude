@@ -1558,9 +1558,9 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
     std::unique_lock<std::mutex> prompt_operation_lock;
     if (existing_prompt != prompt->valuestring) {
         prompt_operation_lock = std::unique_lock<std::mutex>(ota_mutex, std::try_to_lock);
-        if (!prompt_operation_lock.owns_lock() || IsGeminiTransportBusy()) {
+        if (!prompt_operation_lock.owns_lock() || IsGeminiTransportBusy() || IsXiaozhiAudioBusy()) {
             cJSON_Delete(root);
-            SendError(req, "409 Conflict", "Không ghi Prompt khi Gemini đang kết nối, OTA hoặc Bluetooth scan đang chạy. Hãy ngắt phiên Gemini và thử lại.");
+            SendError(req, "409 Conflict", "Không ghi Prompt khi XiaoZhi/Gemini đang hội thoại, OTA hoặc Bluetooth scan đang chạy. Hãy chờ thiết bị về trạng thái rảnh rồi thử lại.");
             return ESP_OK;
         }
         const esp_err_t prompt_result =
