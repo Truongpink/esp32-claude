@@ -5,7 +5,7 @@
 #include <utility>
 
 namespace {
-constexpr size_t kMaxCallsPerEvent = 2;
+constexpr size_t kMaxCallsPerEvent = 1;
 
 cJSON* MakeToolError(const char* message, const char* code) {
     cJSON* result = cJSON_CreateObject();
@@ -99,7 +99,7 @@ void EccShinLiveBridge::Stop() {
     CancelPending();
     WorkItem* stop = nullptr;
     if (xQueueSend(queue_, &stop, portMAX_DELAY) == pdTRUE) {
-        // The in-flight HTTPS request has an 8-second transport timeout. Wait
+        // The search HTTP request has a 25-second timeout (token authentication is separately bounded). Wait
         // for the worker to finish before destroying its owner or callback.
         xEventGroupWaitBits(stopped_event_, kWorkerStopped, pdTRUE, pdTRUE, portMAX_DELAY);
     }
@@ -163,7 +163,7 @@ void EccShinLiveBridge::ProcessToolCall(const std::string& payload, uint32_t gen
 
         cJSON* result = nullptr;
         if (call_count > kMaxCallsPerEvent) {
-            result = MakeToolError("Only two ECC searches are allowed in one tool event.", "call_limit");
+            result = MakeToolError("Only one ECC search is allowed in one tool event.", "call_limit");
         } else if (std::string(name->valuestring) != "web_search") {
             result = MakeToolError("This ECC Shin session only enables web_search.", "unsupported_tool");
         } else {
