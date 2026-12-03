@@ -152,7 +152,7 @@ bool GeminiLiveProtocol::SendSetup() {
     }
     cJSON* instruction = cJSON_AddObjectToObject(setup, "systemInstruction");
     cJSON* parts = cJSON_AddArrayToObject(instruction, "parts"); cJSON* part = cJSON_CreateObject();
-    cJSON_AddStringToObject(part, "text", system_instruction_.c_str()); cJSON_AddItemToArray(parts, part);
+    cJSON_AddStringToObject(part, "text", setup_instruction.c_str()); cJSON_AddItemToArray(parts, part);
     // Keep audio setup unchanged. ECC search is a separate function-declaration
     // tool family; native googleSearch is intentionally not mixed into this setup.
     std::string msg = PrintJson(root);
@@ -391,10 +391,12 @@ void GeminiLiveProtocol::CloseAudioChannel(bool send_goodbye) {
         WebAdminServer::SetGeminiRuntimeStatus("closed", "disconnected", "not_active", "inactive");
     }
     if (channel_open_notified_.exchange(false) && on_audio_channel_closed_) on_audio_channel_closed_();
+    std::shared_ptr<WebSocket> socket;
     {
         std::lock_guard<std::mutex> lock(websocket_send_mutex_);
-        if (websocket_) { websocket_->Close(); websocket_.reset(); }
+        socket = std::move(websocket_);
     }
+    if (socket) socket->Close();
     api_key_.clear();
 }
 void GeminiLiveProtocol::SendStartListening(ListeningMode mode) {
@@ -626,6 +628,7 @@ void GeminiLiveProtocol::EmitTtsStop() {
 }
 void GeminiLiveProtocol::Fail(const std::string& message) {
     if (error_occurred_) return;
+    ecc_search_bridge_.CancelPending();
     WebAdminServer::AddGeminiDiagnosticLog("protocol_failure", message.substr(0, 180));
     error_occurred_ = true;
     listening_ = false;
