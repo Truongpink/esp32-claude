@@ -558,6 +558,16 @@ esp_err_t PromptStore::Save(const char* profile,
     result = WriteFlash(kMetadataAddress, &transaction, sizeof(transaction));
     if (result != ESP_OK) return result;
 
+    // Never erase the live profile until the PREPARED record is readable and
+    // CRC-valid. This closes the recovery gap if a flash write is incomplete.
+    TransactionRecord prepared_check{};
+    bool prepared_found = false;
+    result = ReadTransaction(prepared_check, prepared_found);
+    if (result != ESP_OK || !prepared_found ||
+        prepared_check.record_crc != transaction.record_crc) {
+        return result == ESP_OK ? ESP_ERR_INVALID_CRC : result;
+    }
+
     result = WriteSlotAt(kSlotAddresses[index], kSlotMagic,
                          static_cast<uint8_t>(index), value);
     if (result != ESP_OK) {
