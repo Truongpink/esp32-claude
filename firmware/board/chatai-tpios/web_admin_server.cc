@@ -1499,7 +1499,7 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
             const esp_err_t main_result = nvs_get_str(cleanup, "prompt_main", nullptr, &main_length);
             bool main_matches = false;
             if (main_result == ESP_OK && main_length == std::strlen(prompt->valuestring) + 1) {
-                std::vector<char> main_value(main_length, '\\0');
+                std::vector<char> main_value(main_length, '\0');
                 main_matches = nvs_get_str(cleanup, "prompt_main", main_value.data(), &main_length) == ESP_OK &&
                                std::strcmp(main_value.data(), prompt->valuestring) == 0;
             }
