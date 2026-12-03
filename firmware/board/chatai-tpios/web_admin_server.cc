@@ -706,6 +706,15 @@ std::string ReadNvsString(nvs_handle_t handle, const char* key, const std::strin
     if (found) *found = true;
     return std::string(value.data());
 }
+std::string ReadActivePrompt(nvs_handle_t handle, const std::string& fallback) {
+    const std::string active = ReadNvsString(handle, "active_prompt", "main");
+    const PromptProfileDefinition* profile = FindPromptProfile(active);
+    if (!profile) return ReadNvsString(handle, "system_prompt", fallback);
+    const std::string profile_fallback = std::strcmp(profile->id, "main") == 0
+        ? ReadNvsString(handle, "system_prompt", fallback)
+        : std::string(profile->default_text);
+    return ReadNvsString(handle, profile->key, profile_fallback);
+}
 size_t EstimateNvsStringEntries(size_t bytes) { return ((bytes + 1 + 31) / 32) + 3; }
 
 esp_err_t PromptProfileGetHandler(httpd_req_t* req) {
@@ -724,17 +733,18 @@ esp_err_t PromptProfileGetHandler(httpd_req_t* req) {
     const std::string selected = profile_text[0] ? profile_text : active;
     const PromptProfileDefinition* profile = FindPromptProfile(selected);
     if (!profile) { nvs_close(handle); SendError(req, "400 Bad Request", "Unknown prompt profile"); return ESP_OK; }
-    const std::string current_prompt = ReadNvsString(handle, "system_prompt",
+    const std::string legacy_prompt = ReadNvsString(handle, "system_prompt",
         "Bạn là trợ lý ChatAI TPIOS. Hãy giao tiếp tự nhiên, thân thiện và rõ ràng bằng tiếng Việt. Chỉ trả lời bằng giọng nói trong phiên hội thoại thời gian thực.");
+    const std::string active_prompt = ReadActivePrompt(handle, legacy_prompt);
     const std::string content = ReadNvsString(handle, profile->key,
-        std::strcmp(profile->id, "main") == 0 ? current_prompt : profile->default_text);
+        std::strcmp(profile->id, "main") == 0 ? legacy_prompt : profile->default_text);
     nvs_close(handle);
     cJSON* root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "profile", profile->id);
     cJSON_AddStringToObject(root, "label", profile->label);
     cJSON_AddStringToObject(root, "content", content.c_str());
     cJSON_AddStringToObject(root, "active_profile", active.c_str());
-    cJSON_AddStringToObject(root, "active_prompt", current_prompt.c_str());
+    cJSON_AddStringToObject(root, "active_prompt", active_prompt.c_str());
     cJSON_AddNumberToObject(root, "max_bytes", kMaxPromptBytes);
     SendJson(req, root);
     return ESP_OK;
@@ -777,8 +787,9 @@ esp_err_t PromptProfilePostHandler(httpd_req_t* req) {
     bool main_exists = false;
     const std::string previous_system_prompt = ReadNvsString(handle, "system_prompt", "");
     ReadNvsString(handle, "prompt_main", "", &main_exists);
+    // Store each profile once. Gemini reads the selected profile directly;
+    // duplicating the full prompt into "system_prompt" wastes a second set of NVS pages.
     const size_t required_entries = EstimateNvsStringEntries(content.size()) +
-        (activate ? EstimateNvsStringEntries(content.size()) : 0) +
         ((!main_exists && activate && std::strcmp(profile->id, "main") != 0)
             ? EstimateNvsStringEntries(previous_system_prompt.size()) : 0) + 8;
     if (stats.free_entries < required_entries) {
@@ -789,7 +800,6 @@ esp_err_t PromptProfilePostHandler(httpd_req_t* req) {
     if (activate && !main_exists && std::strcmp(profile->id, "main") != 0)
         result = nvs_set_str(handle, "prompt_main", previous_system_prompt.c_str());
     if (result == ESP_OK) result = nvs_set_str(handle, profile->key, content.c_str());
-    if (result == ESP_OK && activate) result = nvs_set_str(handle, "system_prompt", content.c_str());
     if (result == ESP_OK && activate) result = nvs_set_str(handle, "active_prompt", profile->id);
     if (result == ESP_OK) result = nvs_commit(handle);
     nvs_close(handle);
@@ -802,11 +812,27 @@ esp_err_t PromptProfilePostHandler(httpd_req_t* req) {
     bool saved = false;
     if (result == ESP_OK) {
         saved = ReadNvsString(verify, profile->key, "") == content;
-        if (activate) saved = saved && ReadNvsString(verify, "system_prompt", "") == content &&
-                              ReadNvsString(verify, "active_prompt", "") == profile->id;
+        if (activate) {
+            saved = saved && ReadNvsString(verify, "active_prompt", "") == profile->id;
+            if (std::strcmp(profile->id, "main") != 0 && !main_exists)
+                saved = saved && ReadNvsString(verify, "prompt_main", "") == previous_system_prompt;
+        }
         nvs_close(verify);
     }
     if (!saved) { SendError(req, "500 Internal Server Error", "NVS không xác minh được Prompt sau khi lưu."); return ESP_OK; }
+
+    // Remove the obsolete duplicate only after the profile and active pointer
+    // have been read back successfully. Keep the legacy value if no main profile exists.
+    nvs_handle_t cleanup{};
+    if (nvs_open("gemini", NVS_READWRITE, &cleanup) == ESP_OK) {
+        bool preserved_main = false;
+        ReadNvsString(cleanup, "prompt_main", "", &preserved_main);
+        if (preserved_main) {
+            const esp_err_t erased = nvs_erase_key(cleanup, "system_prompt");
+            if (erased == ESP_OK || erased == ESP_ERR_NVS_NOT_FOUND) nvs_commit(cleanup);
+        }
+        nvs_close(cleanup);
+    }
     cJSON* response = cJSON_CreateObject();
     cJSON_AddBoolToObject(response, "active", activate);
     cJSON_AddStringToObject(response, "message", activate
