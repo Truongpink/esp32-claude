@@ -833,7 +833,7 @@ esp_err_t ConfigGetHandler(httpd_req_t* req) {
         : (key_configured ? "••••••" : "");
     cJSON_AddBoolToObject(root, "key_configured", key_configured);
     cJSON_AddStringToObject(root, "api_key_hint", key_hint.c_str());
-    std::fill(api_key.begin(), api_key.end(), '\\0');
+    std::fill(api_key.begin(), api_key.end(), '\0');
     cJSON_AddBoolToObject(root, "enabled", settings.GetBool("enabled", false));
     Settings ecc("ecc_shin", false);
     cJSON_AddStringToObject(root, "ecc_backend_url", ecc.GetString("backend_url").c_str());
