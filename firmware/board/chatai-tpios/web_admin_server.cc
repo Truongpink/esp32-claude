@@ -46,7 +46,7 @@ extern const char web_admin_html_end[] asm("_binary_web_admin_html_end");
 namespace {
 constexpr char TAG[] = "WebAdmin";
 constexpr size_t kMaxBody = 4096; // Existing OTA body threshold remains unchanged.
-constexpr size_t kMaxConfigBody = 8192;
+constexpr size_t kMaxConfigBody = 16384; // Allows JSON escaping overhead for a 5,000-byte UTF-8 prompt.
 constexpr size_t kMaxPromptBytes = 5000;
 EccShinClient ecc_memory_client;
 std::mutex ecc_memory_mutex;
