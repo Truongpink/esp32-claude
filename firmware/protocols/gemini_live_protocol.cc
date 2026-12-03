@@ -142,11 +142,26 @@ bool GeminiLiveProtocol::SendSetup() {
     cJSON* instruction = cJSON_AddObjectToObject(setup, "systemInstruction");
     cJSON* parts = cJSON_AddArrayToObject(instruction, "parts"); cJSON* part = cJSON_CreateObject();
     cJSON_AddStringToObject(part, "text", system_instruction_.c_str()); cJSON_AddItemToArray(parts, part);
-    // Preserve the established audio setup. Add Function Calling only for compatible models.
-    if (ecc_worker_task_ && ecc_shin_client_.IsConfigured() && model_ == "models/gemini-3.8-live") {
+    const bool supports_google_search =
+        model_ == "models/gemini-3.8-live" ||
+        model_ == "models/gemini-3.8-live-extended-thinking" ||
+        model_ == "models/gemini-3.1-flash-live-preview";
+    const bool ecc_tools_enabled =
+        ecc_worker_task_ && ecc_shin_client_.IsConfigured() && model_ == "models/gemini-3.8-live";
+    if (supports_google_search || ecc_tools_enabled) {
         cJSON* tools = cJSON_AddArrayToObject(setup, "tools");
-        cJSON* tool = cJSON_CreateObject();
-        cJSON* declarations = cJSON_AddArrayToObject(tool, "functionDeclarations");
+        if (supports_google_search) {
+            cJSON* search_tool = cJSON_CreateObject();
+            cJSON_AddObjectToObject(search_tool, "googleSearch");
+            cJSON_AddItemToArray(tools, search_tool);
+            system_instruction_ +=
+                "\nKhi câu hỏi cần thông tin mới hoặc dữ liệu thay đổi theo thời gian, hãy chủ động sử dụng Google Search tích hợp. "
+                "Ưu tiên nguồn chính thức tại Việt Nam cho giá vàng SJC, vàng nhẫn và giá xăng dầu; nêu giá, đơn vị, thời điểm cập nhật và nguồn. "
+                "Không bịa giá, nguồn hoặc thời điểm. Nếu tìm kiếm không có kết quả mới hay không xác minh được nguồn, hãy nói rõ chưa lấy được dữ liệu hiện tại.";
+        }
+        if (ecc_tools_enabled) {
+            cJSON* tool = cJSON_CreateObject();
+            cJSON* declarations = cJSON_AddArrayToObject(tool, "functionDeclarations");
         auto add_tool = [declarations](const char* name, const char* description, const char* field,
                                        const char* field_description, bool required) {
             cJSON* declaration = cJSON_CreateObject();
@@ -176,7 +191,9 @@ bool GeminiLiveProtocol::SendSetup() {
         add_tool("memory_save", "Lưu thông tin hữu ích do người dùng cung cấp vào bộ nhớ dài hạn.", "content",
                  "Thông tin ngắn gọn cần lưu, tối đa 2000 ký tự.", true);
         cJSON_AddItemToArray(tools, tool);
-        system_instruction_ += "\nKhi cần thông tin Internet, giá vàng hoặc giá nhiên liệu, hãy gọi đúng công cụ ECC Shin. Không tự suy đoán dữ liệu hiện tại. Nếu công cụ báo lỗi, hãy nói rõ chưa lấy được dữ liệu và không lặp lại lời gọi lỗi. Khi người dùng yêu cầu ghi nhớ thông tin hữu ích, dùng memory_save; khi cần ngữ cảnh đã lưu, dùng memory_read. Chỉ lưu thông tin rõ ràng, có ích lâu dài và không lưu bí mật xác thực.";
+            system_instruction_ +=
+                "\nKhi cần thông tin Internet, giá vàng hoặc giá nhiên liệu, hãy gọi đúng công cụ ECC Shin. Không tự suy đoán dữ liệu hiện tại. Nếu công cụ báo lỗi, hãy nói rõ chưa lấy được dữ liệu và không lặp lại lời gọi lỗi. Khi người dùng yêu cầu ghi nhớ thông tin hữu ích, dùng memory_save; khi cần ngữ cảnh đã lưu, dùng memory_read. Chỉ lưu thông tin rõ ràng, có ích lâu dài và không lưu bí mật xác thực.";
+        }
     }
     cJSON* instruction_text = cJSON_GetObjectItemCaseSensitive(part, "text");
     if (cJSON_IsString(instruction_text)) cJSON_SetValuestring(instruction_text, system_instruction_.c_str());
