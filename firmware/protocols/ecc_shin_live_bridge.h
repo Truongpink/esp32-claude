@@ -7,6 +7,7 @@
 #include <freertos/event_groups.h>
 #include <atomic>
 #include <functional>
+#include <mutex>
 #include <string>
 
 class EccShinLiveBridge {
@@ -41,6 +42,7 @@ private:
 
     EccShinClient client_;
     SendCallback send_callback_;
+    mutable std::mutex queue_mutex_;
     QueueHandle_t queue_ = nullptr;
     TaskHandle_t task_ = nullptr;
     EventGroupHandle_t stopped_event_ = nullptr;
