@@ -64,12 +64,14 @@ bool EccShinLiveBridge::Start() {
 }
 
 bool EccShinLiveBridge::IsRunning() const {
+    std::lock_guard<std::mutex> lock(queue_mutex_);
     return task_ != nullptr && queue_ != nullptr && !stopping_;
 }
 
 bool EccShinLiveBridge::Submit(const std::string& tool_call_json) {
-    if (!IsRunning() || tool_call_json.empty() || tool_call_json.size() > kMaxToolCallBytes)
-        return false;
+    if (tool_call_json.empty() || tool_call_json.size() > kMaxToolCallBytes) return false;
+    std::lock_guard<std::mutex> lock(queue_mutex_);
+    if (!task_ || !queue_ || stopping_) return false;
 
     auto* item = new (std::nothrow) WorkItem();
     if (!item) return false;
@@ -87,22 +89,33 @@ void EccShinLiveBridge::CancelPending() {
 }
 
 void EccShinLiveBridge::Stop() {
-    if (!task_) {
-        if (queue_) {
-            vQueueDelete(queue_);
-            queue_ = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(queue_mutex_);
+        if (!task_) {
+            if (queue_) {
+                WorkItem* leftover = nullptr;
+                while (xQueueReceive(queue_, &leftover, 0) == pdTRUE) delete leftover;
+                vQueueDelete(queue_);
+                queue_ = nullptr;
+            }
+            if (stopped_event_) {
+                vEventGroupDelete(stopped_event_);
+                stopped_event_ = nullptr;
+            }
+            return;
         }
-        return;
+
+        stopping_ = true;
+        CancelPending();
+        WorkItem* stop = nullptr;
+        xQueueSend(queue_, &stop, portMAX_DELAY);
     }
 
-    stopping_ = true;
-    CancelPending();
-    WorkItem* stop = nullptr;
-    if (xQueueSend(queue_, &stop, portMAX_DELAY) == pdTRUE) {
-        // The search HTTP request has a 25-second timeout (token authentication is separately bounded). Wait
-        // for the worker to finish before destroying its owner or callback.
-        xEventGroupWaitBits(stopped_event_, kWorkerStopped, pdTRUE, pdTRUE, portMAX_DELAY);
-    }
+    // Wait until the bounded HTTPS request and the worker callback have ended
+    // before destroying the owner or its WebSocket send callback.
+    xEventGroupWaitBits(stopped_event_, kWorkerStopped, pdTRUE, pdTRUE, portMAX_DELAY);
+
+    std::lock_guard<std::mutex> lock(queue_mutex_);
     task_ = nullptr;
     if (queue_) {
         WorkItem* leftover = nullptr;
