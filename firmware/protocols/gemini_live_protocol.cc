@@ -192,7 +192,7 @@ bool GeminiLiveProtocol::SendSetup() {
                      "Thông tin ngắn gọn cần lưu, tối đa 2000 ký tự.", true);
             cJSON_AddItemToArray(tools, tool);
             system_instruction_ +=
-                "\nKhi cần thông tin Internet, giá vàng hoặc giá nhiên liệu, hãy gọi đúng công cụ ECC Shin. Không tự suy đoán dữ liệu hiện tại. Nếu công cụ báo lỗi, hãy nói rõ chưa lấy được dữ liệu và không lặp lại lời gọi lỗi. Khi người dùng yêu cầu ghi nhớ thông tin hữu ích, dùng memory_save; khi cần ngữ cảnh đã lưu, dùng memory_read. Chỉ lưu thông tin rõ ràng, có ích lâu dài và không lưu bí mật xác thực.";
+                "\nVới thông tin công khai mới, giá vàng và giá nhiên liệu, ưu tiên Google Search tích hợp. Chỉ gọi web_search, gold_price hoặc fuel_price của ECC Shin khi Google Search không khả dụng hoặc người dùng yêu cầu nguồn ECC. Nếu công cụ báo lỗi, hãy nói rõ chưa lấy được dữ liệu và không lặp lại lời gọi lỗi. Khi người dùng yêu cầu ghi nhớ thông tin hữu ích, dùng memory_save; khi cần ngữ cảnh đã lưu, dùng memory_read. Chỉ lưu thông tin rõ ràng, có ích lâu dài và không lưu bí mật xác thực.";
         }
     }
     cJSON* instruction_text = cJSON_GetObjectItemCaseSensitive(part, "text");
