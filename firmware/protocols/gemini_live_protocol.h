@@ -2,11 +2,13 @@
 #define CHATAI_GEMINI_LIVE_PROTOCOL_H
 #include "protocol.h"
 #include "audio_service.h"
+#include "ecc_shin_live_bridge.h"
 #include <web_socket.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/event_groups.h>
 #include <atomic>
 #include <memory>
+#include <mutex>
 class GeminiLiveProtocol final : public Protocol {
 public:
     explicit GeminiLiveProtocol(AudioService& audio_service);
@@ -26,7 +28,9 @@ private:
     static constexpr EventBits_t kSetupFailed = BIT1;
     static constexpr size_t kInputChunkSamples = 320;
     AudioService& audio_service_;
+    EccShinLiveBridge ecc_search_bridge_;
     std::shared_ptr<WebSocket> websocket_;
+    mutable std::mutex websocket_send_mutex_;
     EventGroupHandle_t event_group_ = nullptr;
     std::atomic<bool> setup_complete_{false}, listening_{false}, closing_{false};
     std::atomic<bool> channel_open_notified_{false};
@@ -44,6 +48,8 @@ private:
     bool SendAudioChunk(const int16_t* samples, size_t count);
     bool SendAudioStreamEnd();
     void HandleServerMessage(const cJSON* root);
+    void HandleToolCall(const cJSON* tool_call);
+    void SendToolCallUnavailable(const cJSON* tool_call);
     void HandleServerContent(const cJSON* content);
     void HandleAudioPart(const cJSON* part);
     void EmitTranscript(const char* type, const char* state, const char* text);
