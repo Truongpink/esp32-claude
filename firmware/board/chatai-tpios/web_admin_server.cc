@@ -780,6 +780,7 @@ bool IsGeminiTransportBusy() {
 }
 
 bool IsXiaozhiAudioBusy() {
+    if (chatai::bluetooth::IsScanning()) return true;
     switch (Application::GetInstance().GetDeviceState()) {
         case kDeviceStateConnecting:
         case kDeviceStateListening:
