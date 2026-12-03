@@ -763,18 +763,33 @@ esp_err_t PromptProfilePostHandler(httpd_req_t* req) {
     }
     const PromptProfileDefinition* profile = FindPromptProfile(profile_text);
     const bool activate = std::strcmp(action_text, "use") == 0;
-    if (!profile || (!activate && std::strcmp(action_text, "save") != 0)) {
+    const bool reset_default = std::strcmp(action_text, "reset") == 0;
+    if (!profile || (!activate && !reset_default && std::strcmp(action_text, "save") != 0)) {
         SendError(req, "400 Bad Request", "Unknown prompt profile or action"); return ESP_OK;
     }
-    if (static_cast<size_t>(req->content_len) > kMaxPromptBytes) {
+    if (reset_default && std::strcmp(profile->id, "english") != 0 &&
+        std::strcmp(profile->id, "chinese") != 0) {
+        SendError(req, "400 Bad Request", "Chỉ hỗ trợ khôi phục mặc định cho hồ sơ tiếng Anh và tiếng Trung.");
+        return ESP_OK;
+    }
+    if (!reset_default && static_cast<size_t>(req->content_len) > kMaxPromptBytes) {
         SendError(req, "413 Content Too Large", "Prompt tối đa 5.000 byte UTF-8."); return ESP_OK;
     }
-    std::string content(static_cast<size_t>(req->content_len), '\0');
-    size_t received = 0;
-    while (received < content.size()) {
-        const int count = httpd_req_recv(req, content.data() + received, content.size() - received);
-        if (count <= 0) { SendError(req, "400 Bad Request", "Incomplete prompt body"); return ESP_OK; }
-        received += static_cast<size_t>(count);
+    std::string content;
+    if (reset_default) {
+        content = profile->default_text;
+    } else {
+        content.assign(static_cast<size_t>(req->content_len), '\0');
+        size_t received = 0;
+        while (received < content.size()) {
+            const int count = httpd_req_recv(req, content.data() + received, content.size() - received);
+            if (count <= 0) { SendError(req, "400 Bad Request", "Incomplete prompt body"); return ESP_OK; }
+            received += static_cast<size_t>(count);
+        }
+    }
+    if (content.size() > kMaxPromptBytes) {
+        SendError(req, "500 Internal Server Error", "Prompt mặc định vượt giới hạn lưu trữ.");
+        return ESP_OK;
     }
     if (content.find('\0') != std::string::npos) {
         SendError(req, "400 Bad Request", "Prompt chứa ký tự NUL không hợp lệ."); return ESP_OK;
@@ -885,9 +900,12 @@ esp_err_t PromptProfilePostHandler(httpd_req_t* req) {
     }
     cJSON* response = cJSON_CreateObject();
     cJSON_AddBoolToObject(response, "active", activate);
-    cJSON_AddStringToObject(response, "message", activate
-        ? "Đã lưu và chọn Prompt. Gemini áp dụng từ phiên kết nối tiếp theo; phiên đang chạy không bị ngắt."
-        : "Đã lưu Prompt vào NVS.");
+    cJSON_AddBoolToObject(response, "reset_default", reset_default);
+    cJSON_AddStringToObject(response, "message", reset_default
+        ? "Đã khôi phục Prompt mặc định cài sẵn và xác minh lưu thành công."
+        : activate
+            ? "Đã lưu và chọn Prompt. Gemini áp dụng từ phiên kết nối tiếp theo; phiên đang chạy không bị ngắt."
+            : "Đã lưu Prompt vào NVS.");
     SendJson(req, response);
     return ESP_OK;
 }
