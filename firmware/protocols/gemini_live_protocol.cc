@@ -148,9 +148,12 @@ bool GeminiLiveProtocol::SendSetup() {
         model_ == "models/gemini-3.1-flash-live-preview";
     const bool ecc_tools_enabled =
         ecc_worker_task_ && ecc_shin_client_.IsConfigured() && model_ == "models/gemini-3.8-live";
-    if (supports_google_search || ecc_tools_enabled) {
+    // Gemini Live rejects setup.tools when googleSearch and functionDeclarations
+    // are mixed in the same request. Keep one tool family per session.
+    const bool use_google_search = supports_google_search && !ecc_tools_enabled;
+    if (use_google_search || ecc_tools_enabled) {
         cJSON* tools = cJSON_AddArrayToObject(setup, "tools");
-        if (supports_google_search) {
+        if (use_google_search) {
             cJSON* search_tool = cJSON_CreateObject();
             cJSON_AddObjectToObject(search_tool, "googleSearch");
             cJSON_AddItemToArray(tools, search_tool);
@@ -192,7 +195,7 @@ bool GeminiLiveProtocol::SendSetup() {
                      "Thông tin ngắn gọn cần lưu, tối đa 2000 ký tự.", true);
             cJSON_AddItemToArray(tools, tool);
             system_instruction_ +=
-                "\nVới thông tin công khai mới, giá vàng và giá nhiên liệu, ưu tiên Google Search tích hợp. Chỉ gọi web_search, gold_price hoặc fuel_price của ECC Shin khi Google Search không khả dụng hoặc người dùng yêu cầu nguồn ECC. Nếu công cụ báo lỗi, hãy nói rõ chưa lấy được dữ liệu và không lặp lại lời gọi lỗi. Khi người dùng yêu cầu ghi nhớ thông tin hữu ích, dùng memory_save; khi cần ngữ cảnh đã lưu, dùng memory_read. Chỉ lưu thông tin rõ ràng, có ích lâu dài và không lưu bí mật xác thực.";
+                "\nDùng web_search của ECC Shin để tra cứu thông tin công khai mới; dùng gold_price và fuel_price để tra cứu giá từ nguồn chính thức đã cấu hình. Nếu công cụ báo lỗi, hãy nói rõ chưa lấy được dữ liệu và không lặp lại lời gọi lỗi. Khi người dùng yêu cầu ghi nhớ thông tin hữu ích, dùng memory_save; khi cần ngữ cảnh đã lưu, dùng memory_read. Chỉ lưu thông tin rõ ràng, có ích lâu dài và không lưu bí mật xác thực.";
         }
     }
     cJSON* instruction_text = cJSON_GetObjectItemCaseSensitive(part, "text");
