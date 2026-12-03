@@ -1,5 +1,6 @@
 #include "web_admin_server.h"
 #include "bluetooth_manager.h"
+#include "prompt_store.h"
 #include "music_player.h"
 #include "../../protocols/ecc_shin_client.h"
 
@@ -47,8 +48,8 @@ extern const char web_admin_html_end[] asm("_binary_web_admin_html_end");
 namespace {
 constexpr char TAG[] = "WebAdmin";
 constexpr size_t kMaxBody = 4096; // Existing OTA body threshold remains unchanged.
-constexpr size_t kMaxConfigBody = 16384; // Allows JSON escaping overhead for a 5,000-byte UTF-8 prompt.
-constexpr size_t kMaxPromptBytes = 5000;
+constexpr size_t kMaxConfigBody = 32768; // Bounded JSON body for a 10,000-byte UTF-8 prompt.
+constexpr size_t kMaxPromptBytes = PromptStore::kMaxPromptBytes;
 EccShinClient ecc_memory_client;
 std::mutex ecc_memory_mutex;
 std::mutex ota_mutex;
@@ -736,6 +737,41 @@ std::string ReadNvsString(nvs_handle_t handle, const char* key, const std::strin
     if (found) *found = true;
     return std::string(value.data());
 }
+std::string ReadPromptProfile(nvs_handle_t handle,
+                                const PromptProfileDefinition* profile,
+                                const std::string& fallback,
+                                bool* found = nullptr) {
+    if (found) *found = false;
+    if (profile == nullptr) return fallback;
+
+    std::string flash_value;
+    bool flash_found = false;
+    if (PromptStore::Read(profile->id, flash_value, flash_found) == ESP_OK && flash_found) {
+        if (found) *found = true;
+        return flash_value;
+    }
+
+    bool nvs_found = false;
+    std::string value = ReadNvsString(handle, profile->key, fallback, &nvs_found);
+    if (!nvs_found && std::strcmp(profile->id, "main") == 0) {
+        value = ReadNvsString(handle, "system_prompt", fallback, &nvs_found);
+    }
+    if (found) *found = nvs_found;
+    return value;
+}
+
+std::string ReadPromptFromSettings(Settings& settings,
+                                   const PromptProfileDefinition* profile,
+                                   const std::string& fallback) {
+    if (profile == nullptr) return fallback;
+    std::string flash_value;
+    bool flash_found = false;
+    if (PromptStore::Read(profile->id, flash_value, flash_found) == ESP_OK && flash_found) {
+        return flash_value;
+    }
+    return settings.GetString(profile->key, fallback);
+}
+
 std::string ReadActivePrompt(nvs_handle_t handle, const std::string& fallback) {
     const std::string active = ReadNvsString(handle, "active_prompt", "main");
     const PromptProfileDefinition* profile = FindPromptProfile(active);
@@ -743,7 +779,7 @@ std::string ReadActivePrompt(nvs_handle_t handle, const std::string& fallback) {
     const std::string profile_fallback = std::strcmp(profile->id, "main") == 0
         ? ReadNvsString(handle, "system_prompt", fallback)
         : std::string(profile->default_text);
-    return ReadNvsString(handle, profile->key, profile_fallback);
+    return ReadPromptProfile(handle, profile, profile_fallback);
 }
 size_t EstimateNvsStringEntries(size_t bytes) { return ((bytes + 1 + 31) / 32) + 3; }
 
