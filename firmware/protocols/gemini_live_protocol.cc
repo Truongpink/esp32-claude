@@ -162,35 +162,35 @@ bool GeminiLiveProtocol::SendSetup() {
         if (ecc_tools_enabled) {
             cJSON* tool = cJSON_CreateObject();
             cJSON* declarations = cJSON_AddArrayToObject(tool, "functionDeclarations");
-        auto add_tool = [declarations](const char* name, const char* description, const char* field,
-                                       const char* field_description, bool required) {
-            cJSON* declaration = cJSON_CreateObject();
-            cJSON_AddStringToObject(declaration, "name", name);
-            cJSON_AddStringToObject(declaration, "description", description);
-            cJSON_AddStringToObject(declaration, "behavior", "BLOCKING");
-            cJSON* parameters = cJSON_AddObjectToObject(declaration, "parameters");
-            cJSON_AddStringToObject(parameters, "type", "OBJECT");
-            cJSON* properties = cJSON_AddObjectToObject(parameters, "properties");
-            cJSON* property = cJSON_AddObjectToObject(properties, field);
-            cJSON_AddStringToObject(property, "type", "STRING");
-            cJSON_AddStringToObject(property, "description", field_description);
-            if (required) {
-                cJSON* required_fields = cJSON_AddArrayToObject(parameters, "required");
-                cJSON_AddItemToArray(required_fields, cJSON_CreateString(field));
-            }
-            cJSON_AddItemToArray(declarations, declaration);
-        };
-        add_tool("web_search", "Tìm kiếm thông tin mới trên Internet.", "query",
-                 "Câu truy vấn tìm kiếm, tối đa 400 ký tự.", true);
-        add_tool("gold_price", "Tra cứu giá vàng từ nguồn chính thức đã cấu hình.", "product",
-                 "Tên sản phẩm vàng, mặc định SJC.", false);
-        add_tool("fuel_price", "Tra cứu giá nhiên liệu từ nguồn chính thức đã cấu hình.", "product",
-                 "Loại nhiên liệu, mặc định RON95-III.", false);
-        add_tool("memory_read", "Đọc thông tin đã lưu lâu dài về người dùng và dự án.", "memory_type",
-                 "Loại bộ nhớ: long_term, user_preferences, project_knowledge hoặc session.", false);
-        add_tool("memory_save", "Lưu thông tin hữu ích do người dùng cung cấp vào bộ nhớ dài hạn.", "content",
-                 "Thông tin ngắn gọn cần lưu, tối đa 2000 ký tự.", true);
-        cJSON_AddItemToArray(tools, tool);
+            auto add_tool = [declarations](const char* name, const char* description, const char* field,
+                                           const char* field_description, bool required) {
+                cJSON* declaration = cJSON_CreateObject();
+                cJSON_AddStringToObject(declaration, "name", name);
+                cJSON_AddStringToObject(declaration, "description", description);
+                cJSON_AddStringToObject(declaration, "behavior", "BLOCKING");
+                cJSON* parameters = cJSON_AddObjectToObject(declaration, "parameters");
+                cJSON_AddStringToObject(parameters, "type", "OBJECT");
+                cJSON* properties = cJSON_AddObjectToObject(parameters, "properties");
+                cJSON* property = cJSON_AddObjectToObject(properties, field);
+                cJSON_AddStringToObject(property, "type", "STRING");
+                cJSON_AddStringToObject(property, "description", field_description);
+                if (required) {
+                    cJSON* required_fields = cJSON_AddArrayToObject(parameters, "required");
+                    cJSON_AddItemToArray(required_fields, cJSON_CreateString(field));
+                }
+                cJSON_AddItemToArray(declarations, declaration);
+            };
+            add_tool("web_search", "Tìm kiếm thông tin mới trên Internet.", "query",
+                     "Câu truy vấn tìm kiếm, tối đa 400 ký tự.", true);
+            add_tool("gold_price", "Tra cứu giá vàng từ nguồn chính thức đã cấu hình.", "product",
+                     "Tên sản phẩm vàng, mặc định SJC.", false);
+            add_tool("fuel_price", "Tra cứu giá nhiên liệu từ nguồn chính thức đã cấu hình.", "product",
+                     "Loại nhiên liệu, mặc định RON95-III.", false);
+            add_tool("memory_read", "Đọc thông tin đã lưu lâu dài về người dùng và dự án.", "memory_type",
+                     "Loại bộ nhớ: long_term, user_preferences, project_knowledge hoặc session.", false);
+            add_tool("memory_save", "Lưu thông tin hữu ích do người dùng cung cấp vào bộ nhớ dài hạn.", "content",
+                     "Thông tin ngắn gọn cần lưu, tối đa 2000 ký tự.", true);
+            cJSON_AddItemToArray(tools, tool);
             system_instruction_ +=
                 "\nKhi cần thông tin Internet, giá vàng hoặc giá nhiên liệu, hãy gọi đúng công cụ ECC Shin. Không tự suy đoán dữ liệu hiện tại. Nếu công cụ báo lỗi, hãy nói rõ chưa lấy được dữ liệu và không lặp lại lời gọi lỗi. Khi người dùng yêu cầu ghi nhớ thông tin hữu ích, dùng memory_save; khi cần ngữ cảnh đã lưu, dùng memory_read. Chỉ lưu thông tin rõ ràng, có ích lâu dài và không lưu bí mật xác thực.";
         }
