@@ -788,8 +788,39 @@ esp_err_t PromptProfilePostHandler(httpd_req_t* req) {
     bool main_exists = false;
     const std::string previous_system_prompt = ReadNvsString(handle, "system_prompt", "");
     ReadNvsString(handle, "prompt_main", "", &main_exists);
-    // Store each profile once. Gemini reads the selected profile directly;
-    // duplicating the full prompt into "system_prompt" wastes a second set of NVS pages.
+
+    // Once prompt_main exists and has been read successfully, it is the
+    // canonical main-profile copy. The old system_prompt key is then only a
+    // legacy duplicate. Remove that duplicate BEFORE writing a replacement so
+    // NVS copy-on-write has room, while the verified prompt_main remains intact.
+    // Never erase system_prompt when it is the only remaining copy.
+    if (main_exists) {
+        const esp_err_t legacy_erase = nvs_erase_key(handle, "system_prompt");
+        if (legacy_erase == ESP_OK) {
+            result = nvs_commit(handle);
+            if (result != ESP_OK) {
+                nvs_close(handle);
+                SendError(req, "500 Internal Server Error",
+                          "Không thể dọn bản Prompt trùng lặp trong NVS; Prompt hiện tại vẫn được giữ.");
+                return ESP_OK;
+            }
+        } else if (legacy_erase != ESP_ERR_NVS_NOT_FOUND) {
+            nvs_close(handle);
+            SendError(req, "500 Internal Server Error",
+                      "Không thể xác minh bản Prompt cũ trong NVS; không thực hiện ghi đè.");
+            return ESP_OK;
+        }
+    }
+
+    // Re-read capacity after safely removing the legacy duplicate. NVS free
+    // entry statistics are only a preflight estimate; nvs_set_str remains the
+    // authoritative result and the canonical old prompt is never erased first.
+    result = nvs_get_stats(nullptr, &stats);
+    if (result != ESP_OK) {
+        nvs_close(handle);
+        SendError(req, "503 Service Unavailable", esp_err_to_name(result));
+        return ESP_OK;
+    }
     const size_t required_entries = EstimateNvsStringEntries(content.size()) +
         ((!main_exists && activate && std::strcmp(profile->id, "main") != 0)
             ? EstimateNvsStringEntries(previous_system_prompt.size()) : 0) + 8;
