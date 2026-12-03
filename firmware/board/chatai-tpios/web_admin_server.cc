@@ -836,7 +836,17 @@ esp_err_t PromptProfilePostHandler(httpd_req_t* req) {
     if (nvs_open("gemini", NVS_READWRITE, &cleanup) == ESP_OK) {
         bool preserved_main = false;
         ReadNvsString(cleanup, "prompt_main", "", &preserved_main);
-        if (preserved_main) {
+        const std::string active_id = ReadNvsString(cleanup, "active_prompt", "main");
+        const PromptProfileDefinition* active_definition = FindPromptProfile(active_id);
+        bool active_profile_preserved = active_definition != nullptr;
+        if (active_definition && std::strcmp(active_definition->id, "main") != 0) {
+            bool active_profile_found = false;
+            ReadNvsString(cleanup, active_definition->key, "", &active_profile_found);
+            active_profile_preserved = active_profile_found;
+        } else if (active_definition) {
+            active_profile_preserved = preserved_main;
+        }
+        if (preserved_main && active_profile_preserved) {
             const esp_err_t erased = nvs_erase_key(cleanup, "system_prompt");
             if (erased == ESP_OK || erased == ESP_ERR_NVS_NOT_FOUND) nvs_commit(cleanup);
         }
@@ -1481,19 +1491,31 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
                 verify.GetBool("enabled", false) == cJSON_IsTrue(enabled);
     }
     if (saved) {
-        // Delete the legacy duplicate only after the new main profile has
-        // been read back successfully. Commit the erase explicitly.
+        // Delete the legacy duplicate only after the selected profile and the
+        // new main profile have both been verified.
         nvs_handle_t cleanup{};
         if (nvs_open("gemini", NVS_READWRITE, &cleanup) == ESP_OK) {
             size_t main_length = 0;
             const esp_err_t main_result = nvs_get_str(cleanup, "prompt_main", nullptr, &main_length);
+            bool main_matches = false;
             if (main_result == ESP_OK && main_length == std::strlen(prompt->valuestring) + 1) {
                 std::vector<char> main_value(main_length, '\\0');
-                if (nvs_get_str(cleanup, "prompt_main", main_value.data(), &main_length) == ESP_OK &&
-                    std::strcmp(main_value.data(), prompt->valuestring) == 0) {
-                    const esp_err_t erased = nvs_erase_key(cleanup, "system_prompt");
-                    if (erased == ESP_OK || erased == ESP_ERR_NVS_NOT_FOUND) nvs_commit(cleanup);
-                }
+                main_matches = nvs_get_str(cleanup, "prompt_main", main_value.data(), &main_length) == ESP_OK &&
+                               std::strcmp(main_value.data(), prompt->valuestring) == 0;
+            }
+            const std::string active_id = Settings("gemini", false).GetString("active_prompt", "main");
+            const PromptProfileDefinition* active_definition = FindPromptProfile(active_id);
+            bool active_profile_preserved = active_definition != nullptr;
+            if (active_definition && std::strcmp(active_definition->id, "main") != 0) {
+                bool active_profile_found = false;
+                ReadNvsString(cleanup, active_definition->key, "", &active_profile_found);
+                active_profile_preserved = active_profile_found;
+            } else if (active_definition) {
+                active_profile_preserved = main_matches;
+            }
+            if (main_matches && active_profile_preserved) {
+                const esp_err_t erased = nvs_erase_key(cleanup, "system_prompt");
+                if (erased == ESP_OK || erased == ESP_ERR_NVS_NOT_FOUND) nvs_commit(cleanup);
             }
             nvs_close(cleanup);
         }
