@@ -25,9 +25,11 @@ private:
     bool RequestJson(const std::string& url, esp_http_client_method_t method,
                      const std::string& body, const std::string& bearer,
                      int& status, std::string& response,
-                     std::string* failure_reason = nullptr);
+                     std::string* failure_reason = nullptr,
+                     int timeout_ms = 8000);
     bool PostJson(const std::string& url, const std::string& body,
-                  const std::string& bearer, int& status, std::string& response);
+                  const std::string& bearer, int& status, std::string& response,
+                  int timeout_ms = 8000);
     bool SessionRequest(esp_http_client_method_t method, const std::string& body,
                         int& status, std::string& response,
                         std::string* failure_reason = nullptr);
