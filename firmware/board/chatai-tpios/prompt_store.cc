@@ -266,7 +266,11 @@ esp_err_t ReadSlotAt(uint32_t address, uint32_t magic, uint8_t profile,
     if (Crc32(payload.data(), header.length) != header.payload_crc) {
         return ESP_ERR_INVALID_CRC;
     }
-    value.assign(reinterpret_cast<const char*>(payload.data()), header.length);
+    if (header.length == 0) {
+        value.clear();
+    } else {
+        value.assign(reinterpret_cast<const char*>(payload.data()), header.length);
+    }
     found = true;
     return ESP_OK;
 }
