@@ -82,6 +82,19 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 .music-lock-note{font-size:12px;color:var(--muted);margin-top:10px}
 @media(max-width:520px){.music-grid{grid-template-columns:1fr}.music-player{padding:14px}.music-art{max-width:160px}}
 
+
+.gemini-live-card{margin:8px 0 22px;padding:18px;border:1px solid rgba(119,217,255,.28);border-radius:20px;background:linear-gradient(135deg,rgba(43,43,105,.55),rgba(14,49,75,.55));text-align:center}
+.gemini-bot-icon{width:76px;height:76px;margin:0 auto 14px;border-radius:24px;display:grid;place-items:center;font-size:42px;background:linear-gradient(145deg,rgba(119,217,255,.22),rgba(165,107,255,.25));box-shadow:0 0 28px rgba(119,217,255,.18)}
+.gemini-live-status{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+.gemini-state{opacity:.42;filter:saturate(.5);border:1px solid rgba(174,185,220,.35);background:rgba(8,14,32,.6);color:#dce8ff}
+.gemini-state:disabled{opacity:.42;cursor:default}
+.gemini-state.active:disabled{opacity:1}
+.gemini-state.active{opacity:1;filter:none;border-color:#51e6ff;background:rgba(25,119,151,.35);color:#fff;box-shadow:0 0 18px rgba(81,230,255,.2)}
+#geminiSpeaking.active{border-color:#a56bff;background:rgba(105,61,160,.4);box-shadow:0 0 18px rgba(165,107,255,.2)}
+.nvs-diagnostics{margin:18px 0;padding:14px;border:1px solid rgba(150,181,255,.22);border-radius:16px;background:rgba(7,13,31,.42)}
+.nvs-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
+#nvsStats{white-space:pre-line;overflow-wrap:anywhere;color:#dce8ff;font-size:13px;line-height:1.65}
+#promptEditor{min-height:190px;resize:vertical;line-height:1.5}
 </style>
 </head>
 <body>
@@ -148,6 +161,18 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 
 <section id="geminiSection" class="hidden">
 <h2>Gemini Live</h2>
+<div class="gemini-live-card" aria-live="polite">
+ <div class="gemini-bot-icon" aria-hidden="true">🤖</div>
+ <div class="gemini-live-status">
+  <button id="geminiListening" class="gemini-state" type="button" disabled>🎙 ĐANG NGHE</button>
+  <button id="geminiSpeaking" class="gemini-state" type="button" disabled>🔊 ĐANG NÓI</button>
+ </div>
+ <div id="geminiRuntimeLabel" class="muted">Đang đọc trạng thái thực từ ESP32...</div>
+</div>
+<div class="nvs-diagnostics">
+ <div class="nvs-heading"><strong>Chẩn đoán bộ nhớ NVS</strong><button id="refreshNvsStats" type="button" class="secondary">↻ Làm mới</button></div>
+ <div id="nvsStats" aria-live="polite">Đang đọc thống kê NVS...</div>
+</div>
 <form id="config">
 <label for="key">Gemini API key</label>
 <input id="key" type="password" autocomplete="off" placeholder="Để trống nếu muốn giữ key đã lưu">
@@ -159,8 +184,22 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 </select>
 <div class="actions"><button type="button" id="refreshModels" class="secondary">↻ Cập nhật danh sách model</button></div>
 <small id="modelStatus" aria-live="polite">Danh sách được đối chiếu với Google Models API và bảng giá Free Tier chính thức. Quota tùy tài khoản.</small>
-<label for="prompt">System prompt</label>
-<textarea id="prompt" maxlength="1024"></textarea>
+<label for="promptProfileSelect">Chọn Prompt Gemini</label>
+<select id="promptProfileSelect">
+ <option value="main">Prompt chính</option>
+ <option value="english">Gia sư tiếng Anh</option>
+ <option value="chinese">Gia sư tiếng Trung</option>
+ <option value="custom">Prompt tùy chỉnh</option>
+</select>
+<small id="promptProfileActive" aria-live="polite">Đang tải Prompt đang sử dụng...</small>
+<label for="promptEditor">Nội dung Prompt đang chọn</label>
+<textarea id="promptEditor" rows="10" placeholder="Nhập nội dung Prompt..."></textarea>
+<div class="actions">
+ <button id="savePromptProfile" type="button" class="secondary">Lưu Prompt</button>
+ <button id="usePromptProfile" type="button">Dùng Prompt này</button>
+</div>
+<small id="promptProfileResult" role="status" aria-live="polite">Mỗi Prompt tối đa 2.048 byte UTF-8. Dung lượng NVS thực tế có thể thấp hơn.</small>
+<textarea id="prompt" style="display:none" aria-hidden="true"></textarea>
 
 <label class="inline"><input id="enabled" type="checkbox"> Bật Gemini Live</label>
 <button type="submit">Lưu cấu hình</button>
@@ -675,6 +714,24 @@ const transportLabels={
 };
 const setupLabels={not_started:'Chưa gửi',waiting:'Đang chờ xác nhận',complete:'Hoàn tất',failed:'Thất bại',timeout:'Hết thời gian chờ',disconnected:'Đã ngắt',not_active:'Không hoạt động'};
 const sessionLabels={inactive:'Không hoạt động',active:'Đang mở',listening:'Đang nghe',speaking:'Đang phát âm thanh'};
+function renderGeminiLiveStatus(status){
+ const session=String(status.gemini_session||'inactive');
+ const listening=session==='listening',speaking=session==='speaking';
+ $('geminiListening').classList.toggle('active',listening);
+ $('geminiSpeaking').classList.toggle('active',speaking);
+ $('geminiRuntimeLabel').textContent=listening?'ESP32 đang nhận âm thanh từ microphone.':
+  speaking?'ESP32 đang phát âm thanh trả lời.':
+  session==='active'?'Phiên Gemini đang mở; hiện không ở trạng thái nghe hoặc phát.':
+  'ESP32 hiện không ở trạng thái nghe hoặc phát âm thanh.';
+}
+function renderNvsStats(status){
+ const n=Number(status.nvs_total_entries),u=Number(status.nvs_used_entries),f=Number(status.nvs_free_entries);
+ $('nvsStats').textContent=status.nvs_status==='ok'
+  ?'Trạng thái: Đọc thành công'+
+   '\nTổng entry: '+n+' · Đã dùng: '+u+' · Còn trống: '+f+
+   '\nNamespace: '+Number(status.nvs_namespace_count||0)
+  :'Trạng thái: Không đọc được NVS ('+(status.nvs_status||'unknown')+')';
+}
 function renderWifiStatus(status){
  const connected=status.wifi_connected===true;
  const lines=[
@@ -1012,6 +1069,8 @@ async function loadAdmin(loadConfig=false){
   '\nLỗi gần nhất: '+(status.gemini_last_error||'Không có')+
   '\nLần đổi trạng thái Gemini: '+eventAge+
   '\nWeb Admin cập nhật: '+new Date().toLocaleTimeString();
+ renderGeminiLiveStatus(status);
+ renderNvsStats(status);
  syncAudioControls(status);
  lastStatusText=$('status').textContent;
  if(loadConfig&&!otaInProgress&&!otaRestartPending){
@@ -1020,15 +1079,66 @@ async function loadAdmin(loadConfig=false){
    if(!r.ok)throw Error('HTTP '+r.status);
    const cfg=await r.json();
    $('model').value=cfg.model;$('prompt').value=cfg.system_prompt;$('enabled').checked=cfg.enabled;
+   await loadPromptProfile();
    await loadGeminiModels(false);
   }catch(e){$('result').textContent='Không tải được cấu hình Gemini: '+e.message;}
  }
 }
+let promptProfileDirty=false,promptProfileActive='main',promptProfileSelected='main',promptProfileLoading=false;
+async function loadPromptProfile(profile){
+ const selected=profile||'';
+ const response=await fetch('/api/gemini/prompts'+(selected?'?profile='+encodeURIComponent(selected):''),{cache:'no-store'});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok)throw Error(data.error||'HTTP '+response.status);
+ promptProfileLoading=true;
+ $('promptProfileSelect').value=data.profile||selected||'main';
+ $('promptEditor').value=data.content||'';
+ promptProfileActive=data.active_profile||'main';
+ promptProfileSelected=data.profile||selected||'main';
+ $('prompt').value=data.active_prompt||$('prompt').value;
+ $('promptProfileActive').textContent='Đang dùng: '+({main:'Prompt chính',english:'Gia sư tiếng Anh',chinese:'Gia sư tiếng Trung',custom:'Prompt tùy chỉnh'}[promptProfileActive]||promptProfileActive);
+ $('promptProfileResult').textContent='Đã tải Prompt. Giới hạn '+Number(data.max_bytes||2048)+' byte UTF-8.';
+ promptProfileDirty=false;promptProfileLoading=false;
+}
+async function savePromptProfile(action){
+ const profile=$('promptProfileSelect').value,content=$('promptEditor').value;
+ const bytes=new TextEncoder().encode(content).length;
+ if(bytes>2048){$('promptProfileResult').textContent='Prompt đang dài '+bytes+' byte; giới hạn là 2.048 byte UTF-8.';return;}
+ const save=$('savePromptProfile'),use=$('usePromptProfile');save.disabled=true;use.disabled=true;
+ $('promptProfileResult').textContent=action==='use'?'Đang lưu và chuyển Prompt đang dùng...':'Đang lưu Prompt...';
+ try{
+  const response=await fetch('/api/gemini/prompts?profile='+encodeURIComponent(profile)+'&action='+action,{
+   method:'POST',headers:{'Content-Type':'text/plain; charset=utf-8'},body:content,cache:'no-store'
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||'HTTP '+response.status);
+  promptProfileDirty=false;
+  if(action==='use'){
+   promptProfileActive=profile;$('prompt').value=content;
+   $('promptProfileActive').textContent='Đang dùng: '+({main:'Prompt chính',english:'Gia sư tiếng Anh',chinese:'Gia sư tiếng Trung',custom:'Prompt tùy chỉnh'}[profile]||profile);
+  }
+  $('promptProfileResult').textContent=data.message||'Đã lưu Prompt.';
+  await loadAdmin(false);
+ }catch(error){$('promptProfileResult').textContent='Không lưu được Prompt: '+error.message;}
+ finally{save.disabled=false;use.disabled=false;}
+}
+$('promptEditor').addEventListener('input',()=>{if(!promptProfileLoading)promptProfileDirty=true;});
+$('promptProfileSelect').addEventListener('change',async()=>{
+ const next=$('promptProfileSelect').value;
+ if(promptProfileDirty&&!confirm('Prompt đang sửa chưa được lưu. Bỏ thay đổi và chuyển Prompt khác?')){
+  $('promptProfileSelect').value=promptProfileSelected;return;
+ }
+ try{await loadPromptProfile(next);}
+ catch(error){$('promptProfileSelect').value=promptProfileSelected;$('promptProfileResult').textContent='Không tải được Prompt: '+error.message;}
+});
+$('savePromptProfile').addEventListener('click',()=>savePromptProfile('save'));
+$('usePromptProfile').addEventListener('click',()=>savePromptProfile('use'));
+$('refreshNvsStats').addEventListener('click',()=>loadAdmin(false));
 $('config').addEventListener('submit',async e=>{
  e.preventDefault();$('result').textContent='Đang lưu...';
  const body={model:$('model').value,system_prompt:$('prompt').value,enabled:$('enabled').checked};
  const promptBytes=new TextEncoder().encode(body.system_prompt).length;
- if(promptBytes>1024){$('result').textContent='System prompt vượt giới hạn 1024 byte UTF-8. Hãy rút gọn nội dung.';return;}
+ if(promptBytes>2048){$('result').textContent='System prompt vượt giới hạn 2.048 byte UTF-8.';return;}
  if($('clearKey').checked){
   if($('key').value){$('result').textContent='Hãy xóa nội dung ô API Key mới trước khi yêu cầu xóa key đã lưu.';return;}
   if(!confirm('Xóa API Key Gemini đang lưu trên ESP32? Gemini sẽ không thể kết nối cho đến khi nhập key mới.'))return;
@@ -1058,6 +1168,7 @@ $('config').addEventListener('submit',async e=>{
  if(location.hash==='#eccMemorySection')await loadEccMemory(true);
  $('wifiSection').classList.remove('hidden');
  await loadGeminiLogs();
+ window.setInterval(()=>{if(!otaInProgress&&!otaRestartPending)loadAdmin(false);},1500);
  if($('wifiSection').classList.contains('hidden')&&$('adminSection').classList.contains('hidden')){
   $('adminSection').classList.remove('hidden');$('status').textContent='Không thể tải thông tin thiết bị. Hãy kiểm tra kết nối và mở lại trang.';
  }
