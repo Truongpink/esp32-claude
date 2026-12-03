@@ -200,7 +200,8 @@ replace_once(
     cmake,
     '            "protocols/gemini_live_protocol.cc"\n',
     '            "protocols/gemini_live_protocol.cc"\n'
-    '            "protocols/ecc_shin_client.cc"\n',
+    '            "protocols/ecc_shin_client.cc"\n'
+    '            "protocols/ecc_shin_live_bridge.cc"\n',
 )
 
 replace_once(
