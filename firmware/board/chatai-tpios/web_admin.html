@@ -200,7 +200,7 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
  <button id="usePromptProfile" type="button">Dùng Prompt này</button>
  <button id="resetPromptDefault" type="button" class="secondary hidden">↺ Trở về mặc định</button>
 </div>
-<small id="promptProfileResult" role="status" aria-live="polite">Mỗi Prompt tối đa 5.000 byte UTF-8. Dung lượng NVS thực tế có thể thấp hơn.</small>
+<small id="promptProfileResult" role="status" aria-live="polite">Mỗi Prompt tối đa 10.000 byte UTF-8.</small>
 <textarea id="prompt" style="display:none" aria-hidden="true"></textarea>
 
 <label class="inline"><input id="enabled" type="checkbox"> Bật Gemini Live</label>
@@ -1100,14 +1100,14 @@ async function loadPromptProfile(profile){
  promptProfileSelected=data.profile||selected||'main';
  $('prompt').value=data.active_prompt||$('prompt').value;
  $('promptProfileActive').textContent='Đang dùng: '+({main:'Prompt chính',english:'Gia sư tiếng Anh',chinese:'Gia sư tiếng Trung',custom:'Prompt tùy chỉnh'}[promptProfileActive]||promptProfileActive);
- $('promptProfileResult').textContent='Đã tải Prompt. Giới hạn '+Number(data.max_bytes||5000)+' byte UTF-8.';
+ $('promptProfileResult').textContent='Đã tải Prompt. Giới hạn '+Number(data.max_bytes||10000)+' byte UTF-8.';
  promptProfileDirty=false;promptProfileLoading=false;
  $('resetPromptDefault').classList.toggle('hidden',!['english','chinese'].includes(promptProfileSelected));
 }
 async function savePromptProfile(action){
  const profile=$('promptProfileSelect').value,content=$('promptEditor').value;
  const bytes=new TextEncoder().encode(content).length;
- if(bytes>5000){$('promptProfileResult').textContent='Prompt đang dài '+bytes+' byte; giới hạn là 5.000 byte UTF-8.';return;}
+ if(bytes>10000){$('promptProfileResult').textContent='Prompt đang dài '+bytes+' byte; giới hạn là 10.000 byte UTF-8.';return;}
  const save=$('savePromptProfile'),use=$('usePromptProfile');save.disabled=true;use.disabled=true;
  $('promptProfileResult').textContent=action==='use'?'Đang lưu và chuyển Prompt đang dùng...':'Đang lưu Prompt...';
  try{
@@ -1162,7 +1162,7 @@ $('config').addEventListener('submit',async e=>{
  e.preventDefault();$('result').textContent='Đang lưu...';
  const body={model:$('model').value,system_prompt:$('prompt').value,enabled:$('enabled').checked};
  const promptBytes=new TextEncoder().encode(body.system_prompt).length;
- if(promptBytes>5000){$('result').textContent='System prompt vượt giới hạn 5.000 byte UTF-8.';return;}
+ if(promptBytes>10000){$('result').textContent='System prompt vượt giới hạn 10.000 byte UTF-8.';return;}
  if($('clearKey').checked){
   if($('key').value){$('result').textContent='Hãy xóa nội dung ô API Key mới trước khi yêu cầu xóa key đã lưu.';return;}
   if(!confirm('Xóa API Key Gemini đang lưu trên ESP32? Gemini sẽ không thể kết nối cho đến khi nhập key mới.'))return;
