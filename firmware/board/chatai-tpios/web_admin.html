@@ -176,7 +176,8 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 <form id="config">
 <label for="key">Gemini API key</label>
 <input id="key" type="password" autocomplete="off" placeholder="Để trống nếu muốn giữ key đã lưu">
-<small>API key được lưu trong bộ nhớ thiết bị và không hiển thị lại.</small>
+<small>API Key được lưu trên ESP32. Key hiện tại chỉ hiển thị dạng che thông tin.</small>
+<small id="apiKeyStatus" role="status" aria-live="polite">Đang kiểm tra API Key đã lưu...</small>
 <label class="inline"><input id="clearKey" type="checkbox"> Xóa API Key đã lưu</label>
 <label for="model">Model Gemini Live</label>
 <select id="model">
@@ -198,7 +199,7 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
  <button id="savePromptProfile" type="button" class="secondary">Lưu Prompt</button>
  <button id="usePromptProfile" type="button">Dùng Prompt này</button>
 </div>
-<small id="promptProfileResult" role="status" aria-live="polite">Mỗi Prompt tối đa 2.048 byte UTF-8. Dung lượng NVS thực tế có thể thấp hơn.</small>
+<small id="promptProfileResult" role="status" aria-live="polite">Mỗi Prompt tối đa 5.000 byte UTF-8. Dung lượng NVS thực tế có thể thấp hơn.</small>
 <textarea id="prompt" style="display:none" aria-hidden="true"></textarea>
 
 <label class="inline"><input id="enabled" type="checkbox"> Bật Gemini Live</label>
@@ -1079,6 +1080,7 @@ async function loadAdmin(loadConfig=false){
    if(!r.ok)throw Error('HTTP '+r.status);
    const cfg=await r.json();
    $('model').value=cfg.model;$('prompt').value=cfg.system_prompt;$('enabled').checked=cfg.enabled;
+   $('apiKeyStatus').textContent=cfg.key_configured?'API Key đang lưu: '+(cfg.api_key_hint||'••••••'):'Chưa lưu Gemini API Key.';
    await loadPromptProfile();
    await loadGeminiModels(false);
   }catch(e){$('result').textContent='Không tải được cấu hình Gemini: '+e.message;}
@@ -1097,13 +1099,13 @@ async function loadPromptProfile(profile){
  promptProfileSelected=data.profile||selected||'main';
  $('prompt').value=data.active_prompt||$('prompt').value;
  $('promptProfileActive').textContent='Đang dùng: '+({main:'Prompt chính',english:'Gia sư tiếng Anh',chinese:'Gia sư tiếng Trung',custom:'Prompt tùy chỉnh'}[promptProfileActive]||promptProfileActive);
- $('promptProfileResult').textContent='Đã tải Prompt. Giới hạn '+Number(data.max_bytes||2048)+' byte UTF-8.';
+ $('promptProfileResult').textContent='Đã tải Prompt. Giới hạn '+Number(data.max_bytes||5000)+' byte UTF-8.';
  promptProfileDirty=false;promptProfileLoading=false;
 }
 async function savePromptProfile(action){
  const profile=$('promptProfileSelect').value,content=$('promptEditor').value;
  const bytes=new TextEncoder().encode(content).length;
- if(bytes>2048){$('promptProfileResult').textContent='Prompt đang dài '+bytes+' byte; giới hạn là 2.048 byte UTF-8.';return;}
+ if(bytes>5000){$('promptProfileResult').textContent='Prompt đang dài '+bytes+' byte; giới hạn là 5.000 byte UTF-8.';return;}
  const save=$('savePromptProfile'),use=$('usePromptProfile');save.disabled=true;use.disabled=true;
  $('promptProfileResult').textContent=action==='use'?'Đang lưu và chuyển Prompt đang dùng...':'Đang lưu Prompt...';
  try{
@@ -1138,7 +1140,7 @@ $('config').addEventListener('submit',async e=>{
  e.preventDefault();$('result').textContent='Đang lưu...';
  const body={model:$('model').value,system_prompt:$('prompt').value,enabled:$('enabled').checked};
  const promptBytes=new TextEncoder().encode(body.system_prompt).length;
- if(promptBytes>2048){$('result').textContent='System prompt vượt giới hạn 2.048 byte UTF-8.';return;}
+ if(promptBytes>5000){$('result').textContent='System prompt vượt giới hạn 5.000 byte UTF-8.';return;}
  if($('clearKey').checked){
   if($('key').value){$('result').textContent='Hãy xóa nội dung ô API Key mới trước khi yêu cầu xóa key đã lưu.';return;}
   if(!confirm('Xóa API Key Gemini đang lưu trên ESP32? Gemini sẽ không thể kết nối cho đến khi nhập key mới.'))return;
@@ -1150,7 +1152,7 @@ $('config').addEventListener('submit',async e=>{
   $('key').value='';$('clearKey').checked=false;
   $('result').textContent=data.message;
   await loadGeminiModels(true);
-  await loadAdmin(false);
+  await loadAdmin(true);
  }catch(e){$('result').textContent=e.message;}
 });
 (async()=>{
