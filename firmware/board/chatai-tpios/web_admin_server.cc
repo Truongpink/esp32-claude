@@ -1533,6 +1533,14 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
         return ESP_OK;
     }
 
+    const std::string expected_key = clear_api_key ? "" :
+        (submitted_key.empty() ? existing_key : submitted_key);
+    if (cJSON_IsTrue(enabled) && expected_key.empty()) {
+        cJSON_Delete(root);
+        SendError(req, "400 Bad Request", "Enter an API key before enabling Gemini Live");
+        return ESP_OK;
+    }
+
     if (existing_prompt != prompt->valuestring) {
         if (IsPromptFlashWriteBusy()) {
             cJSON_Delete(root);
@@ -1552,14 +1560,6 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
             }
             return ESP_OK;
         }
-    }
-
-    const std::string expected_key = clear_api_key ? "" :
-        (submitted_key.empty() ? existing_key : submitted_key);
-    if (cJSON_IsTrue(enabled) && expected_key.empty()) {
-        cJSON_Delete(root);
-        SendError(req, "400 Bad Request", "Enter an API key before enabling Gemini Live");
-        return ESP_OK;
     }
 
     {
