@@ -1201,13 +1201,13 @@ $('config').addEventListener('submit',async e=>{
   const backendUrl=$('eccBackendUrl').value.trim().replace(/\/+$/,'');
   const deviceId=$('eccDeviceId').value.trim();
   const deviceSecret=$('eccDeviceSecret').value;
-  if(!/^https:\/\//i.test(backendUrl)||backendUrl.length<12||backendUrl.length>200||/[\\s@?#]/.test(backendUrl)){
+  if(!/^https:\/\//i.test(backendUrl)||backendUrl.length<12||backendUrl.length>200||/[\s@?#]/.test(backendUrl)){
    $('eccConfigStatus').textContent='Backend URL phải là HTTPS hợp lệ, không chứa userinfo, query hoặc fragment.';return;
   }
-  if(!deviceId||deviceId.length>128||/\\s/.test(deviceId)){
+  if(!deviceId||deviceId.length>128||/\s/.test(deviceId)){
    $('eccConfigStatus').textContent='Device ID không hợp lệ (1–128 ký tự, không có khoảng trắng).';return;
   }
-  if(deviceSecret.length<32||deviceSecret.length>256||/\\s/.test(deviceSecret)){
+  if(deviceSecret.length<32||deviceSecret.length>256||/\s/.test(deviceSecret)){
    $('eccConfigStatus').textContent='Device Secret phải dài 32–256 ký tự và không có khoảng trắng.';return;
   }
   body.ecc_backend_url=backendUrl;
