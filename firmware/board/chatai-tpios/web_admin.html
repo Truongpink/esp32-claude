@@ -939,6 +939,8 @@ $('saveAudio').addEventListener('click',async()=>{
   audioDraftDirty=true;
   $('audioResult').textContent='Không lưu được cấu hình âm thanh: '+error.message+' Giá trị anh vừa chọn vẫn được giữ trên thanh kéo để thử lại.';
  }finally{
+  // Invalidate status polls that started while the save request was in flight.
+  audioControlRevision++;
   audioSaveInFlight=false;button.disabled=false;
  }
 });
