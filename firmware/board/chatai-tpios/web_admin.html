@@ -46,12 +46,12 @@ button.secondary{background:linear-gradient(120deg,rgba(86,78,155,.8),rgba(35,89
 .hidden{display:none!important}.network{padding:10px 0;border-bottom:1px solid rgba(154,183,242,.16)}
 .actions{display:flex;flex-wrap:wrap;gap:8px}
 .bluetooth-device{padding:10px 0;border-bottom:1px solid rgba(154,183,242,.16);overflow-wrap:anywhere}.bluetooth-device strong{display:block;color:#eef5ff}.bluetooth-device small{display:block;color:var(--muted);margin-top:3px}.wifi-status{padding:14px;border:1px solid var(--line);border-radius:15px;background:rgba(5,12,30,.48);white-space:pre-wrap;line-height:1.7;overflow-wrap:anywhere}.bluetooth-meta{display:block;color:var(--muted);font-size:12px;line-height:1.55;margin-top:5px}
-.dock{position:fixed;z-index:20;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(650px,calc(100% - 28px));display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;padding:9px 9px;border:1px solid rgba(171,202,255,.4);border-radius:25px;background:linear-gradient(115deg,rgba(26,27,72,.83),rgba(17,45,77,.78),rgba(49,24,84,.82));backdrop-filter:blur(28px) saturate(155%);-webkit-backdrop-filter:blur(28px) saturate(155%);box-shadow:0 0 0 1px rgba(133,100,255,.16),0 0 26px rgba(78,118,255,.26),0 16px 48px rgba(0,0,0,.5),inset 0 1px rgba(255,255,255,.2)}
+.dock{position:fixed;z-index:20;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(650px,calc(100% - 28px));display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:9px 9px;border:1px solid rgba(171,202,255,.4);border-radius:25px;background:linear-gradient(115deg,rgba(26,27,72,.83),rgba(17,45,77,.78),rgba(49,24,84,.82));backdrop-filter:blur(28px) saturate(155%);-webkit-backdrop-filter:blur(28px) saturate(155%);box-shadow:0 0 0 1px rgba(133,100,255,.16),0 0 26px rgba(78,118,255,.26),0 16px 48px rgba(0,0,0,.5),inset 0 1px rgba(255,255,255,.2)}
 .dock:before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1px;background:linear-gradient(100deg,#53dfff,#9672ff,#e58cff,#54e5ef);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;opacity:.8}
 .dock a{position:relative;min-width:0;min-height:55px;border-radius:17px;color:#c5d4f5;text-decoration:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:10px;font-weight:700;transition:background .18s,transform .18s,color .18s;text-shadow:0 1px 8px rgba(0,0,0,.3)}
 .dock a:active{transform:scale(.94);background:rgba(132,161,255,.2)}
 .dock .dock-icon{font-size:21px;line-height:1;text-shadow:0 0 12px rgba(103,215,255,.75)}
-body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .dock a[href="#wifiSection"],body:has(#geminiSection:target) .dock a[href="#geminiSection"],body:has(#otaSection:target) .dock a[href="#otaSection"],body:has(#geminiLogSection:target) .dock a[href="#geminiLogSection"],body:has(#musicSection:target) .dock a[href="#musicSection"]{color:#fff;background:linear-gradient(145deg,rgba(123,86,255,.55),rgba(40,172,228,.35));box-shadow:0 0 18px rgba(94,150,255,.34),inset 0 1px rgba(255,255,255,.2)}
+body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .dock a[href="#wifiSection"],body:has(#geminiSection:target) .dock a[href="#geminiSection"],body:has(#otaSection:target) .dock a[href="#otaSection"],body:has(#musicSection:target) .dock a[href="#musicSection"]{color:#fff;background:linear-gradient(145deg,rgba(123,86,255,.55),rgba(40,172,228,.35));box-shadow:0 0 18px rgba(94,150,255,.34),inset 0 1px rgba(255,255,255,.2)}
 @media(min-width:760px){body{padding-top:30px}section{padding:24px;margin:17px 0}.dock{bottom:16px}}
 @media(max-width:520px){body{padding:12px 12px calc(100px + env(safe-area-inset-bottom))}header{padding:20px;border-radius:23px}header:after{right:17px;top:13px;font-size:37px}section{padding:16px;border-radius:19px;margin:12px 0}.dock{width:calc(100% - 20px);bottom:calc(7px + env(safe-area-inset-bottom));padding:7px 6px;border-radius:21px}.dock a{min-height:51px;font-size:9px}.dock .dock-icon{font-size:19px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition:none!important}}
@@ -106,10 +106,10 @@ button{background:linear-gradient(110deg,#b51f2b,#ef4b16 68%,#ff8a24);box-shadow
 #status{background:rgba(73,20,22,.45);border-color:rgba(255,106,0,.3);box-shadow:inset 0 0 24px rgba(198,40,40,.07)}
 .dock{border-color:rgba(255,106,0,.35);background:linear-gradient(115deg,rgba(43,17,21,.96),rgba(24,19,18,.96),rgba(54,25,13,.96));box-shadow:0 0 24px rgba(198,40,40,.18),0 16px 48px rgba(0,0,0,.55),inset 0 1px rgba(255,255,255,.12)}
 .dock:before{background:linear-gradient(100deg,#c62828,#ff6a00,#ffb15c)}.dock a{color:#d8c9c5}.dock .dock-icon{text-shadow:0 0 12px rgba(255,106,0,.55)}
-body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .dock a[href="#wifiSection"],body:has(#geminiSection:target) .dock a[href="#geminiSection"],body:has(#otaSection:target) .dock a[href="#otaSection"],body:has(#geminiLogSection:target) .dock a[href="#geminiLogSection"],body:has(#musicSection:target) .dock a[href="#musicSection"]{background:linear-gradient(145deg,rgba(198,40,40,.52),rgba(255,106,0,.28));box-shadow:0 0 18px rgba(255,106,0,.18),inset 0 1px rgba(255,255,255,.14)}
+body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .dock a[href="#wifiSection"],body:has(#geminiSection:target) .dock a[href="#geminiSection"],body:has(#otaSection:target) .dock a[href="#otaSection"],body:has(#musicSection:target) .dock a[href="#musicSection"]{background:linear-gradient(145deg,rgba(198,40,40,.52),rgba(255,106,0,.28));box-shadow:0 0 18px rgba(255,106,0,.18),inset 0 1px rgba(255,255,255,.14)}
 .gemini-live-card{border-color:rgba(255,106,0,.28);background:linear-gradient(135deg,rgba(70,24,27,.62),rgba(37,22,17,.7))}.gemini-bot-icon{background:linear-gradient(145deg,rgba(198,40,40,.28),rgba(255,106,0,.22));box-shadow:0 0 28px rgba(255,106,0,.12)}.gemini-state.active{border-color:#ff6a00;background:rgba(165,54,24,.34);box-shadow:0 0 18px rgba(255,106,0,.17)}#geminiSpeaking.active{border-color:#ffb15c;background:rgba(145,72,27,.35);box-shadow:0 0 18px rgba(255,177,92,.15)}
 /* Tổng quan thiết bị */
-.brand-title{font-size:clamp(34px,7vw,48px);letter-spacing:.02em;margin:0;color:#fff;text-shadow:0 0 25px rgba(255,106,0,.25)}.hero-sub{color:#e4c9bd;font-size:14px;letter-spacing:.04em}
+.brand-title{font-size:clamp(25px,5vw,32px);letter-spacing:.02em;margin:0;color:#fff;text-shadow:0 0 25px rgba(255,106,0,.25)}.hero-sub{color:#e4c9bd;font-size:14px;letter-spacing:.04em}
 .overview-heading{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;margin:0 0 16px}.overview-heading h2{margin:0 0 5px;font-size:23px}.overview-lead{margin:0;font-size:12px}.overview-refresh{display:flex;align-items:center;gap:7px;color:#ffb15c;font-size:11px;white-space:nowrap;padding-bottom:4px}.live-dot{width:8px;height:8px;border-radius:50%;background:#ff6a00;box-shadow:0 0 12px rgba(255,106,0,.8)}
 .overview-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.overview-card{min-width:0;padding:16px;border:1px solid rgba(255,106,0,.2);border-radius:18px;background:linear-gradient(145deg,rgba(43,27,28,.9),rgba(20,17,18,.96));box-shadow:0 10px 26px rgba(0,0,0,.24),inset 0 1px rgba(255,255,255,.035)}.overview-card-wide{grid-column:1/-1}.overview-card-title{display:flex;align-items:center;gap:11px;margin-bottom:13px}.overview-card-title h3{margin:0;color:#fff;font-size:15px}.overview-card-title small{display:block;margin-top:3px;font-size:11px}.overview-icon{width:38px;height:38px;flex:0 0 38px;border-radius:12px;display:grid;place-items:center;font-size:20px;color:#fff}.icon-red{background:linear-gradient(145deg,#9f1e2a,#d33b26);box-shadow:0 5px 14px rgba(198,40,40,.2)}.icon-orange{background:linear-gradient(145deg,#d84a12,#ff8a24);box-shadow:0 5px 14px rgba(255,106,0,.18)}
 .overview-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.overview-metric{min-width:0;padding:10px 11px;border:1px solid rgba(255,255,255,.055);border-radius:12px;background:rgba(8,8,10,.34)}.overview-metric-label{display:block;color:#b9a9a4;font-size:10px;margin-bottom:5px}.overview-metric-value{display:block;color:#fff;font-size:13px;font-weight:750;overflow-wrap:anywhere}.overview-metric-detail{display:block;color:#a99a95;font-size:10px;margin-top:4px;overflow-wrap:anywhere}.metric-good{color:#ffb15c}.metric-bad{color:#ff7777}
@@ -141,10 +141,55 @@ section{border-color:rgba(255,116,48,.42);box-shadow:0 15px 38px rgba(0,0,0,.34)
 .wifi-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.wifi-metrics .overview-metric{background:rgba(8,8,10,.42);border-color:rgba(255,140,85,.16)}.wifi-metrics .overview-metric:first-child{grid-column:1/-1}.wifi-empty{grid-column:1/-1;color:#b8a9a5;font-size:12px}.wifi-description{margin:0 0 12px;font-size:12px}.wifi-scan-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.wifi-scan-button,.wifi-stop-button,.wifi-connect-button{margin:0;min-height:43px;border-radius:12px;padding:10px 14px}.wifi-scan-button{display:inline-flex;align-items:center;gap:7px;background:linear-gradient(110deg,#a91f2b,#f06a17);border:1px solid rgba(255,177,92,.42)}.wifi-scan-button span{font-size:18px}.wifi-stop-button{background:linear-gradient(120deg,#392426,#5a3028);border:1px solid rgba(255,140,95,.3)}.wifi-inline-hint{font-size:11px;color:#c5aaa0}.wifi-connect-button{margin-top:14px;min-width:160px}.wifi-help{border-color:rgba(255,177,92,.42);background:linear-gradient(145deg,rgba(52,31,21,.92),rgba(23,18,17,.96))}.wifi-help p,.wifi-help li{font-size:12px;line-height:1.65}.wifi-help ol{padding-left:20px;margin:8px 0 12px}.wifi-help li{margin:5px 0}.wifi-help strong{color:#ffb15c}.wifi-help>small{display:block;border-top:1px solid rgba(255,177,92,.18);padding-top:9px}.wifi-panel label{margin-top:12px}.wifi-panel select,.wifi-panel input{border-color:rgba(255,132,75,.35);background:rgba(10,9,10,.88)}#wifiResult{font-size:12px;overflow-wrap:anywhere}.bluetooth-panel{border-color:rgba(198,40,40,.5)}.bluetooth-status{margin-top:12px;padding:11px 12px;border-radius:12px;background:rgba(9,9,11,.48);border:1px solid rgba(255,130,75,.2);color:#ffcfb4;font-size:12px;line-height:1.55}.bluetooth-devices{margin-top:10px}.bluetooth-device{padding:11px 2px;border-bottom:1px solid rgba(255,132,75,.19)}.bluetooth-device strong{color:#fff;font-size:13px}.bluetooth-device small{font-size:11px}.bluetooth-meta{overflow-wrap:anywhere}.wifi-scan-button:disabled,.wifi-stop-button:disabled{opacity:.5;filter:saturate(.5)}
 @media(max-width:520px){.brand-title{font-size:27px}header{padding-top:17px;padding-bottom:15px}.wifi-panel{padding:13px}.wifi-metrics{gap:7px}.wifi-metrics .overview-metric{padding:9px}.wifi-metrics .overview-metric-value{font-size:12px}.wifi-heading h2{font-size:20px}.wifi-scan-row{align-items:stretch}.wifi-scan-button,.wifi-stop-button{flex:1;justify-content:center}.wifi-inline-hint{width:100%}}
 
+
+.brand-title{font-size:clamp(25px,5vw,32px);letter-spacing:.025em;margin:0;color:#fff}
+header{padding:18px 20px 17px}
+.tpios-led-track{position:absolute;inset:0;z-index:3;pointer-events:none}
+.tpios-led-dot{position:absolute;width:7px;height:7px;border-radius:50%;opacity:.16;transform:scale(.72);animation:tpios-led-chase 1.4s ease-in-out infinite;animation-delay:calc(var(--led-index)*.2s)}
+.tpios-led-dot:nth-child(1){left:12%;top:7%;background:#35e8ff;box-shadow:0 0 7px #35e8ff,0 0 15px #35e8ff}
+.tpios-led-dot:nth-child(2){left:50%;top:7%;background:#438dff;box-shadow:0 0 7px #438dff,0 0 15px #438dff}
+.tpios-led-dot:nth-child(3){right:12%;top:7%;background:#b17aff;box-shadow:0 0 7px #b17aff,0 0 15px #b17aff}
+.tpios-led-dot:nth-child(4){right:7px;top:50%;background:#ff68b7;box-shadow:0 0 7px #ff68b7,0 0 15px #ff68b7}
+.tpios-led-dot:nth-child(5){right:17%;bottom:7%;background:#ff9b42;box-shadow:0 0 7px #ff9b42,0 0 15px #ff9b42}
+.tpios-led-dot:nth-child(6){left:42%;bottom:7%;background:#70ec83;box-shadow:0 0 7px #70ec83,0 0 15px #70ec83}
+.tpios-led-dot:nth-child(7){left:7px;top:50%;background:#ffe36b;box-shadow:0 0 7px #ffe36b,0 0 15px #ffe36b}
+@keyframes tpios-led-chase{0%,100%{opacity:.12;transform:scale(.68)}12%,24%{opacity:1;transform:scale(1.18)}38%{opacity:.22;transform:scale(.8)}}
+.dock{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;padding:8px}
+.dock a{min-height:58px;gap:5px;font-size:10px;border:1px solid transparent}
+.dock .dock-icon{font-size:21px}
+.dock a:nth-child(1) .dock-icon{color:#5ce7ff;text-shadow:0 0 12px rgba(92,231,255,.8)}
+.dock a:nth-child(2) .dock-icon{color:#59a8ff;text-shadow:0 0 12px rgba(89,168,255,.8)}
+.dock a:nth-child(3) .dock-icon{color:#c18aff;text-shadow:0 0 12px rgba(193,138,255,.8)}
+.dock a:nth-child(4) .dock-icon{color:#ff78ba;text-shadow:0 0 12px rgba(255,120,186,.8)}
+.dock a:nth-child(5) .dock-icon{color:#ffad55;text-shadow:0 0 12px rgba(255,173,85,.8)}
+.dock a:nth-child(1){color:#c9f8ff}.dock a:nth-child(2){color:#cfe3ff}.dock a:nth-child(3){color:#eadbff}.dock a:nth-child(4){color:#ffe0ef}.dock a:nth-child(5){color:#ffe3c5}
+.dock a:hover{filter:brightness(1.18)}
+body:not(:has(section:target)) .dock a[href="#"]{background:rgba(92,231,255,.13);border-color:rgba(92,231,255,.42);box-shadow:0 0 16px rgba(92,231,255,.2)}
+body:has(#wifiSection:target) .dock a[href="#wifiSection"]{background:rgba(89,168,255,.14);border-color:rgba(89,168,255,.48);box-shadow:0 0 16px rgba(89,168,255,.22)}
+body:has(#geminiSection:target) .dock a[href="#geminiSection"]{background:rgba(193,138,255,.14);border-color:rgba(193,138,255,.48);box-shadow:0 0 16px rgba(193,138,255,.22)}
+body:has(#musicSection:target) .dock a[href="#musicSection"]{background:rgba(255,120,186,.13);border-color:rgba(255,120,186,.48);box-shadow:0 0 16px rgba(255,120,186,.2)}
+body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173,85,.14);border-color:rgba(255,173,85,.5);box-shadow:0 0 16px rgba(255,173,85,.22)}
+.ota-heading{margin-bottom:16px}.ota-heading h2{margin-bottom:7px}.ota-lead{margin:0}
+.ota-card{margin:13px 0;padding:16px;border:1px solid rgba(255,106,0,.22);border-radius:18px;background:linear-gradient(145deg,rgba(43,27,28,.88),rgba(20,17,18,.96));box-shadow:0 10px 26px rgba(0,0,0,.2),inset 0 1px rgba(255,255,255,.035)}
+.ota-card .overview-card-title{margin-bottom:13px}
+.ota-data-note,.ota-install-guide{font-size:12px;line-height:1.6;color:#b8a9a5}.ota-data-note{margin:13px 0 0}
+.ota-install-guide{padding:12px 14px;border:1px solid rgba(255,173,85,.18);border-radius:13px;background:rgba(255,106,0,.055)}
+.ota-install-guide strong{color:#ffd0a1}.ota-install-guide ol{margin:8px 0 0;padding-left:20px}.ota-install-guide li{margin:5px 0}
+.ota-log-details{margin:16px 0 6px;border:1px solid rgba(255,106,0,.28);border-radius:17px;background:rgba(28,19,19,.86);overflow:hidden}
+.ota-log-details summary{position:relative;display:flex;flex-direction:column;gap:4px;padding:15px 42px 15px 16px;cursor:pointer;list-style:none;color:#fff;font-weight:800}
+.ota-log-details summary::-webkit-details-marker{display:none}.ota-log-details summary:after{content:"＋";position:absolute;right:18px;top:12px;color:#ffb15c;font-size:19px}
+.ota-log-details[open] summary:after{content:"−"}.ota-log-details summary small{font-size:11px;font-weight:500;color:#b8a9a5}
+.ota-log-content{padding:0 15px 15px;border-top:1px solid rgba(255,106,0,.15)}
+.ota-device-actions{margin-top:20px;padding-top:15px;border-top:1px solid rgba(255,106,0,.18)}
+@media(max-width:520px){header{padding:17px 16px 16px}.tpios-led-dot{width:6px;height:6px}.dock{width:calc(100% - 16px);bottom:calc(7px + env(safe-area-inset-bottom));padding:7px 5px;gap:3px}.dock a{min-height:54px;font-size:9px;gap:4px}.dock .dock-icon{font-size:19px}.ota-card{padding:13px}.ota-log-details summary{padding:14px 40px 14px 14px}}
+@media(prefers-reduced-motion:reduce){.tpios-led-dot{animation:none!important;opacity:.75;transform:none}.dock a{transition:none!important}}
 </style>
 </head>
 <body>
 <header>
+<div class="tpios-led-track" aria-hidden="true">
+ <span class="tpios-led-dot" style="--led-index:0"></span><span class="tpios-led-dot" style="--led-index:1"></span><span class="tpios-led-dot" style="--led-index:2"></span><span class="tpios-led-dot" style="--led-index:3"></span><span class="tpios-led-dot" style="--led-index:4"></span><span class="tpios-led-dot" style="--led-index:5"></span><span class="tpios-led-dot" style="--led-index:6"></span>
+</div>
 <div class="eyebrow">ESP32-S3 · BẢNG ĐIỀU KHIỂN</div>
 <h1 class="brand-title">Tpios</h1>
 <p class="hero-sub">design by Trương Phong</p>
@@ -216,22 +261,41 @@ section{border-color:rgba(255,116,48,.42);box-shadow:0 15px 38px rgba(0,0,0,.34)
    <a href="#wifiSection" class="overview-action action-red"><span>⌁</span>Wi-Fi</a>
    <a href="#geminiSection" class="overview-action action-orange"><span>✧</span>Gemini</a>
    <a href="#otaSection" class="overview-action action-dark"><span>↥</span>Cập nhật</a>
-   <a href="#geminiLogSection" class="overview-action action-red"><span>≋</span>Nhật ký</a>
+   <a href="#otaSection" class="overview-action action-red"><span>↥</span>OTA & Nhật ký</a>
   </div>
  </article>
 </div>
 </section>
 
 <section id="otaSection" class="hidden">
-<h2>Cập nhật firmware (OTA)</h2>
-<p>Chọn ZIP OTA tải trực tiếp từ mục Releases. ZIP chỉ chứa một file BIN ứng dụng; không dùng file USB-FLASH.</p>
-<label for="otaFile">Gói firmware OTA (.zip hoặc BIN tương thích)</label>
-<input id="otaFile" type="file" accept=".bin,.zip,application/octet-stream,application/zip">
-<div id="otaFileInfo" class="muted"></div>
-<button id="otaUpload" type="button">Nạp firmware</button>
-<progress id="otaProgress" max="100" value="0"></progress>
-<small class="muted">Phần trăm hiển thị là dữ liệu đã truyền từ trình duyệt, không phải xác nhận tiến độ ghi flash. Web Admin sẽ tạm dừng kiểm tra trạng thái trong lúc OTA để tránh nghẽn HTTP server.</small>
-<div id="otaResult" role="status" aria-live="polite"></div>
+<div class="ota-heading"><div class="eyebrow">QUẢN LÝ PHẦN MỀM</div><h2>Firmware & OTA</h2><p class="ota-lead">Thông tin firmware đang chạy, phân vùng cài đặt và cập nhật phần mềm cho ESP32-S3.</p></div>
+<div class="ota-card">
+ <div class="overview-card-title"><span class="overview-icon icon-orange">▣</span><div><h3>Firmware đang cài đặt</h3><small>Dữ liệu đọc trực tiếp từ ESP32 · chỉ đọc</small></div></div>
+ <div id="otaFirmwareInfo" class="overview-metrics"><div class="overview-metric"><span class="overview-metric-label">Trạng thái</span><strong class="overview-metric-value">Đang tải thông tin...</strong></div></div>
+ <p class="ota-data-note">Tên firmware hiển thị là định danh được tạo từ phiên bản firmware trong chương trình; API hiện tại không lưu tên file ZIP/BIN gốc đã tải lên. Dung lượng từng phân vùng được đọc từ partition table thực tế.</p>
+</div>
+<div class="ota-card">
+ <div class="overview-card-title"><span class="overview-icon icon-red">↥</span><div><h3>Cài đặt firmware mới</h3><small>OTA qua Wi-Fi · không cần cắm USB</small></div></div>
+ <div class="ota-install-guide"><strong>Quy trình cài đặt</strong><ol><li>Chọn file OTA có đuôi <strong>.bin</strong> hoặc <strong>.zip</strong>.</li><li>Web Admin kiểm tra định dạng và giải nén BIN trong ZIP nếu cần.</li><li>Nhấn <strong>Nạp firmware</strong> và giữ kết nối Wi-Fi trong lúc truyền.</li><li>ESP32 xác thực ảnh firmware, ghi vào phân vùng OTA còn trống rồi tự khởi động lại.</li><li>Kết nối lại Web Admin để xác nhận phiên bản và phân vùng đang chạy.</li></ol></div>
+ <label for="otaFile">Chọn gói firmware OTA (.bin hoặc .zip)</label>
+ <input id="otaFile" type="file" accept=".bin,.zip,application/octet-stream,application/zip">
+ <div id="otaFileInfo" class="muted"></div><button id="otaUpload" type="button">Nạp firmware</button>
+ <progress id="otaProgress" max="100" value="0"></progress>
+ <small class="muted">Phần trăm là dữ liệu đã truyền từ trình duyệt, không phải tiến độ ghi Flash. Chỉ dùng BIN ứng dụng ESP-IDF dành cho OTA; không dùng USB-FLASH hoặc merged-binary. ZIP cần chứa đúng một BIN OTA hợp lệ.</small>
+ <div id="otaResult" role="status" aria-live="polite"></div>
+</div>
+<details id="otaLogDetails" class="ota-log-details">
+ <summary><span>Nhật ký chẩn đoán</span><small>Tối đa 32 sự kiện Gemini gần nhất · lưu trong RAM</small></summary>
+ <div class="ota-log-content">
+  <p>Nhật ký này là sự kiện chẩn đoán Gemini mà firmware hiện cung cấp qua API; không phải toàn bộ log khởi động UART. Dữ liệu mất khi ESP32 khởi động lại.</p>
+  <div class="actions"><button id="refreshGeminiLogs" class="secondary" type="button">Làm mới</button><button id="copyGeminiLogs" class="secondary" type="button">Sao chép tất cả</button><button id="clearGeminiLogs" class="secondary" type="button">Xóa nhật ký</button></div>
+  <small id="geminiCopyStatus" aria-live="polite"></small><div id="geminiLogs" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:12px">Chưa có nhật ký.</div>
+  <div class="ota-device-actions"><h3>Điều khiển thiết bị</h3><p>Tải lại trang để đồng bộ trạng thái hoặc khởi động lại ESP32 khi cần.</p>
+   <div class="actions"><button id="reloadAdminPage" type="button">↻ Tải lại trang</button><button id="restartEsp32" class="secondary" type="button">⏻ Khởi động lại ESP32</button></div>
+   <small id="deviceControlStatus" role="status" aria-live="polite"></small>
+  </div>
+ </div>
+</details>
 </section>
 
 <section id="geminiSection" class="hidden">
@@ -290,23 +354,6 @@ section{border-color:rgba(255,116,48,.42);box-shadow:0 15px 38px rgba(0,0,0,.34)
 <div id="result"></div>
 </form>
 <p><small>Cấu hình đã lưu được đọc ở lần kết nối Gemini tiếp theo; không cần khởi động lại thiết bị.</small></p>
-</section>
-
-<section id="geminiLogSection" class="hidden">
-<h2>Nhật ký chẩn đoán Gemini</h2>
-<p>Nhật ký gần nhất lưu trong RAM (tối đa 32 sự kiện). Nhật ký chỉ được tải khi mở trang hoặc khi anh chủ động bấm làm mới; nhật ký mất khi ESP32 khởi động lại.</p>
-<div class="inline"><button id="refreshGeminiLogs" class="secondary" type="button">Làm mới</button><button id="copyGeminiLogs" class="secondary" type="button">Sao chép tất cả</button><button id="clearGeminiLogs" class="secondary" type="button">Xóa nhật ký</button></div>
-<small id="geminiCopyStatus" aria-live="polite"></small>
-<div id="geminiLogs" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:12px">Chưa có nhật ký.</div>
-<div style="margin-top:22px;padding-top:16px;border-top:1px solid rgba(154,183,242,.18)">
- <h3>Điều khiển thiết bị</h3>
- <p>Tải lại trang để lấy trạng thái mới hoặc khởi động lại ESP32 khi cần.</p>
- <div class="actions">
-  <button id="reloadAdminPage" type="button">↻ Tải lại trang</button>
-  <button id="restartEsp32" class="secondary" type="button">⏻ Khởi động lại ESP32</button>
- </div>
- <small id="deviceControlStatus" role="status" aria-live="polite"></small>
-</div>
 </section>
 
 <section id="musicSection" class="hidden">
@@ -411,7 +458,6 @@ section{border-color:rgba(255,116,48,.42);box-shadow:0 15px 38px rgba(0,0,0,.34)
 <a href="#geminiSection"><span class="dock-icon" aria-hidden="true">✧</span><span>Gemini</span></a>
  <a href="#musicSection"><span class="dock-icon" aria-hidden="true">♫</span><span>Âm nhạc</span></a>
 <a href="#otaSection"><span class="dock-icon" aria-hidden="true">↥</span><span>OTA</span></a>
-<a href="#geminiLogSection"><span class="dock-icon" aria-hidden="true">≋</span><span>Nhật ký</span></a>
 </nav>
 
 <script>
@@ -893,6 +939,19 @@ function renderOverview(status){
  ].join('');
  $('overviewUpdated').textContent='Cập nhật '+new Date().toLocaleTimeString('vi-VN');
 }
+function renderOtaFirmwareInfo(status){
+ const address=value=>Number.isFinite(Number(value))&&Number(value)>=0?'0x'+Number(value).toString(16).toUpperCase():'—';
+ $('otaFirmwareInfo').innerHTML=[
+  overviewMetric('Phiên bản firmware',status.firmware_version||'Chưa có dữ liệu'),
+  overviewMetric('Tên định danh firmware',status.firmware_file||'Chưa có dữ liệu','Tên được tạo từ firmware_version'),
+  overviewMetric('Phân vùng đang chạy',status.running_partition||'Chưa xác định'),
+  overviewMetric('Phân vùng khởi động',status.boot_partition||'Chưa xác định'),
+  overviewMetric('Trạng thái OTA',status.ota_state||'Chưa có dữ liệu'),
+  overviewMetric('OTA 0 · dung lượng',formatBytes(status.ota0_partition_size),'Địa chỉ '+address(status.ota0_partition_address)),
+  overviewMetric('OTA 1 · dung lượng',formatBytes(status.ota1_partition_size),'Địa chỉ '+address(status.ota1_partition_address)),
+  overviewMetric('OTA Data · dung lượng',formatBytes(status.otadata_partition_size),'Địa chỉ '+address(status.otadata_partition_address))
+ ].join('');
+}
 let audioControlRevision=0,audioDraftDirty=false,audioSaveInFlight=false;
 function renderAudioControlValues(volume,gain){
  $('speakerVolume').value=volume;$('speakerVolumeValue').textContent=volume+'%';
@@ -993,6 +1052,7 @@ async function loadGeminiLogs(){
  finally{geminiLogsRequestInFlight=false;}
 }
 $('refreshGeminiLogs').addEventListener('click',loadGeminiLogs);
+$('otaLogDetails').addEventListener('toggle',()=>{if($('otaLogDetails').open)loadGeminiLogs();});
 $('reloadAdminPage').addEventListener('click',()=>{
  const button=$('reloadAdminPage');
  button.disabled=true;
@@ -1118,7 +1178,7 @@ async function loadAdmin(loadConfig=false){
   else{$('wifiStatusPanel').classList.remove('hidden');$('wifiLiveStatus').textContent='Không nhận được dữ liệu Wi-Fi mới từ ESP32: '+e.message;}
   return;
  }
- $('adminSection').classList.remove('hidden');$('geminiSection').classList.remove('hidden');$('geminiLogSection').classList.remove('hidden');$('helpSection').classList.remove('hidden');$('otaSection').classList.remove('hidden');$('musicSection').classList.remove('hidden');
+ $('adminSection').classList.remove('hidden');$('geminiSection').classList.remove('hidden');$('helpSection').classList.remove('hidden');$('otaSection').classList.remove('hidden');$('musicSection').classList.remove('hidden');
  renderWifiStatus(status);
  $('wifiSection').classList.remove('hidden');
  const dnsTls=status.gemini_transport==='connected'?'DNS/TCP/TLS và WebSocket handshake: Thành công':
@@ -1130,6 +1190,7 @@ async function loadAdmin(loadConfig=false){
  const age=Number(status.gemini_status_age_ms||0);
  const eventAge=status.gemini_phase==='not_started'?'Chưa có lần thử kết nối':(age<1000?'vừa cập nhật':Math.floor(age/1000)+' giây trước');
  renderOverview(status);
+ renderOtaFirmwareInfo(status);
  $('status').classList.add('hidden');
  renderGeminiLiveStatus(status);
  syncAudioControls(status,audioRevisionAtRequest);
@@ -1268,7 +1329,6 @@ $('config').addEventListener('submit',async e=>{
  if(bleAvailable)$('wifiSection').classList.remove('hidden');
  await loadAdmin(true);
  $('wifiSection').classList.remove('hidden');
- await loadGeminiLogs();
  window.setInterval(()=>{if(!otaInProgress&&!otaRestartPending){loadAdmin(false);if(bluetoothAvailable&&bluetoothScanning)refreshBluetooth();}},1500);
  if($('wifiSection').classList.contains('hidden')&&$('adminSection').classList.contains('hidden')){
   $('adminSection').classList.remove('hidden');$('status').textContent='Không thể tải thông tin thiết bị. Hãy kiểm tra kết nối và mở lại trang.';
