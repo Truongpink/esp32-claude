@@ -412,7 +412,7 @@ async function scanWifi(){
  $('wifiScanHint').textContent='Đang quét mạng gần thiết bị...';
  try{
   const endpoint=wifiStationModeAvailable?'/api/wifi/scan':'/scan';
-  const r=await fetch(endpoint,{cache:'no-store'});
+  const r=await fetch(endpoint,{method:wifiStationModeAvailable?'POST':'GET',cache:'no-store'});
   const data=await r.json().catch(()=>({}));
   if(!r.ok)throw Error(data.error||'Không quét được Wi-Fi (HTTP '+r.status+').');
   const list=$('networks');list.replaceChildren();
@@ -1193,7 +1193,7 @@ $('config').addEventListener('submit',async e=>{
  }catch(e){
   wifiProvisioningAvailable=false;
   try{
-   const response=await fetch('/api/wifi/scan?probe=1',{cache:'no-store'});
+   const response=await fetch('/api/wifi/scan?probe=1',{method:'POST',cache:'no-store'});
    const data=await response.json().catch(()=>({}));
    if(!response.ok||!data.available)throw Error(data.error||'Station Wi-Fi API is unavailable.');
    wifiStationModeAvailable=true;
