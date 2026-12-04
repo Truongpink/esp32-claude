@@ -2,7 +2,6 @@
 #define CHATAI_GEMINI_LIVE_PROTOCOL_H
 #include "protocol.h"
 #include "audio_service.h"
-#include "ecc_shin_live_bridge.h"
 #include <web_socket.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/event_groups.h>
@@ -28,7 +27,6 @@ private:
     static constexpr EventBits_t kSetupFailed = BIT1;
     static constexpr size_t kInputChunkSamples = 320;
     AudioService& audio_service_;
-    EccShinLiveBridge ecc_search_bridge_;
     std::shared_ptr<WebSocket> websocket_;
     mutable std::mutex websocket_send_mutex_;
     EventGroupHandle_t event_group_ = nullptr;
