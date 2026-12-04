@@ -12,7 +12,7 @@
 - `WebAdminServer` runs as a separate HTTP server after station connection.
 - Access by device IP or the configured mDNS name. The current source advertises `http://chatai.local`; `chatai-tpios.local` is accepted by the browser-origin allowlist for compatibility but is not advertised by the current mDNS setup.
 - OTA is station-mode only.
-- Station-mode Wi-Fi controls use `GET /api/wifi/scan` and `POST /api/wifi/config`; `GET /api/wifi/scan?probe=1` feature-detects the station API without starting a scan.
+- Station-mode Wi-Fi controls use `POST /api/wifi/scan` and `POST /api/wifi/config`; `POST /api/wifi/scan?probe=1` feature-detects the station API without starting a scan. Both routes require a same-origin browser request.
 - The scan is available only while connected and idle. Its SCAN_DONE event is separated from the station manager's saved-network reconnect queue so a manual scan cannot trigger an unintended network switch.
 - Saving a network writes it to the existing `wifi` NVS namespace through `SsidManager`, puts the new credential first, retains other saved networks and the previous password for the same SSID as fallback candidates, and schedules a station restart after the HTTP response.
 - The AP provisioning routes `/scan`, `/submit`, and `/exit` remain unchanged.
