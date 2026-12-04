@@ -537,6 +537,12 @@ def patch_station_admin_scan() -> None:
     if not source.is_file():
         raise SystemExit(f"Expected Wi-Fi station source not found: {source}")
 
+    if "#include <esp_err.h>" not in header.read_text(encoding="utf-8"):
+        replace_once(
+            header,
+            "#include <esp_event.h>\n",
+            "#include <esp_event.h>\n#include <esp_err.h>\n",
+        )
     replace_once(
         header,
         "    void AddAuth(const std::string &&ssid, const std::string &&password);\n",
