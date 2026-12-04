@@ -14,7 +14,7 @@
 - OTA is station-mode only.
 - Station-mode Wi-Fi controls use `GET /api/wifi/scan` and `POST /api/wifi/config`; `GET /api/wifi/scan?probe=1` feature-detects the station API without starting a scan.
 - The scan is available only while connected and idle. Its SCAN_DONE event is separated from the station manager's saved-network reconnect queue so a manual scan cannot trigger an unintended network switch.
-- Saving a network writes it to the existing `wifi` NVS namespace through `SsidManager`, puts the new entry first, retains other saved networks as fallback candidates, and schedules a station restart after the HTTP response.
+- Saving a network writes it to the existing `wifi` NVS namespace through `SsidManager`, puts the new credential first, retains other saved networks and the previous password for the same SSID as fallback candidates, and schedules a station restart after the HTTP response.
 - The AP provisioning routes `/scan`, `/submit`, and `/exit` remain unchanged.
 
 ## Current documented/API surface
