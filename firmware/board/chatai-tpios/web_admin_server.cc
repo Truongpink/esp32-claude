@@ -2,7 +2,6 @@
 #include "bluetooth_manager.h"
 #include "prompt_store.h"
 #include "music_player.h"
-#include "../../protocols/ecc_shin_client.h"
 
 #include "settings.h"
 #include "board.h"
@@ -52,8 +51,6 @@ constexpr char TAG[] = "WebAdmin";
 constexpr size_t kMaxBody = 4096; // Existing OTA body threshold remains unchanged.
 constexpr size_t kMaxConfigBody = 32768; // Bounded JSON body for a 10,000-byte UTF-8 prompt.
 constexpr size_t kMaxPromptBytes = PromptStore::kMaxPromptBytes;
-EccShinClient ecc_memory_client;
-std::mutex ecc_memory_mutex;
 std::mutex ota_mutex;
 httpd_handle_t server = nullptr;
 std::mutex server_mutex;
@@ -426,134 +423,6 @@ esp_err_t StatusHandler(httpd_req_t* req) {
 }
 
 bool IsSameOrigin(httpd_req_t* req);
-
-
-std::string DecodeQueryValue(const std::string& value) {
-    std::string decoded;
-    decoded.reserve(value.size());
-    auto hex = [](char ch) -> int {
-        if (ch >= '0' && ch <= '9') return ch - '0';
-        if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
-        if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
-        return -1;
-    };
-    for (size_t i = 0; i < value.size(); ++i) {
-        if (value[i] == '+') decoded.push_back(' ');
-        else if (value[i] == '%' && i + 2 < value.size()) {
-            const int high = hex(value[i + 1]), low = hex(value[i + 2]);
-            if (high < 0 || low < 0) return {};
-            decoded.push_back(static_cast<char>((high << 4) | low));
-            i += 2;
-        } else decoded.push_back(value[i]);
-    }
-    return decoded;
-}
-
-esp_err_t EccMemoryGetHandler(httpd_req_t* req) {
-    if (!IsSameOrigin(req)) {
-        SendError(req, "403 Forbidden", "Cross-origin request rejected");
-        return ESP_OK;
-    }
-    char offset_text[12] = {};
-    char type_text[32] = {};
-    const size_t query_len = httpd_req_get_url_query_len(req);
-    if (query_len > 1536) {
-        SendError(req, "400 Bad Request", "Memory query is too long");
-        return ESP_OK;
-    }
-    std::vector<char> query(query_len + 1, '\0');
-    std::vector<char> search_text(481, '\0');
-    if (query_len > 0 && httpd_req_get_url_query_str(req, query.data(), query.size()) == ESP_OK) {
-        httpd_query_key_value(query.data(), "offset", offset_text, sizeof(offset_text));
-        httpd_query_key_value(query.data(), "type", type_text, sizeof(type_text));
-        httpd_query_key_value(query.data(), "q", search_text.data(), search_text.size());
-    }
-    char* end = nullptr;
-    const long parsed_offset = offset_text[0] ? std::strtol(offset_text, &end, 10) : 0;
-    if ((offset_text[0] && (!end || *end != '\0')) || parsed_offset < 0 || parsed_offset > 100) {
-        SendError(req, "400 Bad Request", "Invalid memory page offset");
-        return ESP_OK;
-    }
-    const std::string type(type_text);
-    const std::string search = DecodeQueryValue(std::string(search_text.data()));
-    if (search.size() > 480) {
-        SendError(req, "400 Bad Request", "Memory search query is too long");
-        return ESP_OK;
-    }
-    std::string response, failure;
-    bool ok = false;
-    {
-        std::lock_guard<std::mutex> lock(ecc_memory_mutex);
-        ok = ecc_memory_client.ListMemoryEntries(type, search, static_cast<int>(parsed_offset),
-                                                 response, failure);
-    }
-    if (!ok) {
-        const bool config_error = failure == "device_config_invalid" || failure == "device_auth_failed" ||
-                                  failure == "device_auth_refresh_failed";
-        SendError(req, config_error ? "409 Conflict" : "502 Bad Gateway",
-                  config_error ? "ECC Shin chưa được cấu hình hoặc xác thực." : "Không thể tải bộ nhớ ECC Shin từ backend.");
-        return ESP_OK;
-    }
-    cJSON* root = cJSON_ParseWithLength(response.data(), response.size());
-    std::fill(response.begin(), response.end(), '\0');
-    if (!cJSON_IsObject(root)) {
-        if (root) cJSON_Delete(root);
-        SendError(req, "502 Bad Gateway", "ECC Shin backend returned invalid memory data");
-        return ESP_OK;
-    }
-    SendJson(req, root);
-    return ESP_OK;
-}
-
-esp_err_t EccMemoryDeleteHandler(httpd_req_t* req) {
-    if (!IsSameOrigin(req)) {
-        SendError(req, "403 Forbidden", "Cross-origin request rejected");
-        return ESP_OK;
-    }
-    if (req->content_len == 0 || req->content_len > 256) {
-        SendError(req, "400 Bad Request", "Invalid memory delete request");
-        return ESP_OK;
-    }
-    std::string body(req->content_len, '\0');
-    size_t received = 0;
-    while (received < body.size()) {
-        const int count = httpd_req_recv(req, body.data() + received, body.size() - received);
-        if (count <= 0) {
-            SendError(req, "400 Bad Request", "Incomplete memory delete request");
-            return ESP_OK;
-        }
-        received += static_cast<size_t>(count);
-    }
-    cJSON* root = cJSON_ParseWithLength(body.data(), body.size());
-    const cJSON* id_item = root ? cJSON_GetObjectItemCaseSensitive(root, "id") : nullptr;
-    const bool valid_id = cJSON_IsString(id_item) && id_item->valuestring &&
-                          std::strlen(id_item->valuestring) == 64;
-    const std::string id = valid_id ? id_item->valuestring : "";
-    if (root) cJSON_Delete(root);
-    std::fill(body.begin(), body.end(), '\0');
-    if (!valid_id) {
-        SendError(req, "400 Bad Request", "Invalid memory ID");
-        return ESP_OK;
-    }
-    std::string failure;
-    bool deleted = false;
-    {
-        std::lock_guard<std::mutex> lock(ecc_memory_mutex);
-        deleted = ecc_memory_client.DeleteMemoryEntry(id, failure);
-    }
-    if (!deleted) {
-        const bool missing = failure == "http_status_404";
-        SendError(req, missing ? "404 Not Found" : "502 Bad Gateway",
-                  missing ? "Ký ức không tồn tại hoặc không thuộc thiết bị này." : "Không thể xóa ký ức ECC Shin.");
-        return ESP_OK;
-    }
-    cJSON* response = cJSON_CreateObject();
-    cJSON_AddBoolToObject(response, "ok", true);
-    cJSON_AddBoolToObject(response, "deleted", true);
-    SendJson(req, response);
-    return ESP_OK;
-}
-
 
 
 esp_err_t MusicHandler(httpd_req_t* req) {
@@ -1009,12 +878,6 @@ esp_err_t ConfigGetHandler(httpd_req_t* req) {
     cJSON_AddStringToObject(root, "api_key_hint", key_hint.c_str());
     std::fill(api_key.begin(), api_key.end(), '\0');
     cJSON_AddBoolToObject(root, "enabled", settings.GetBool("enabled", false));
-    Settings ecc("ecc_shin", false);
-    cJSON_AddStringToObject(root, "ecc_backend_url", ecc.GetString("backend_url").c_str());
-    cJSON_AddStringToObject(root, "ecc_device_id", ecc.GetString("device_id").c_str());
-    std::string ecc_secret_status = ecc.GetString("device_secret");
-    cJSON_AddBoolToObject(root, "ecc_secret_configured", !ecc_secret_status.empty());
-    std::fill(ecc_secret_status.begin(), ecc_secret_status.end(), '\0');
     SendJson(req, root);
     return ESP_OK;
 }
@@ -1469,32 +1332,9 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
     const cJSON* prompt = cJSON_GetObjectItemCaseSensitive(root, "system_prompt");
     const cJSON* enabled = cJSON_GetObjectItemCaseSensitive(root, "enabled");
     const cJSON* clear_key = cJSON_GetObjectItemCaseSensitive(root, "clear_api_key");
-    const cJSON* ecc_url = cJSON_GetObjectItemCaseSensitive(root, "ecc_backend_url");
-    const cJSON* ecc_device = cJSON_GetObjectItemCaseSensitive(root, "ecc_device_id");
-    const cJSON* ecc_secret = cJSON_GetObjectItemCaseSensitive(root, "ecc_device_secret");
-    const cJSON* clear_ecc = cJSON_GetObjectItemCaseSensitive(root, "clear_ecc_credentials");
-    const bool clear_ecc_value = cJSON_IsTrue(clear_ecc);
-    const bool ecc_fields_present = ecc_url || ecc_device || ecc_secret;
-    const bool ecc_fields_complete = cJSON_IsString(ecc_url) && cJSON_IsString(ecc_device) && cJSON_IsString(ecc_secret);
-    std::string ecc_url_value = cJSON_IsString(ecc_url) ? ecc_url->valuestring : "";
-    while (!ecc_url_value.empty() && ecc_url_value.back() == '/') ecc_url_value.pop_back();
-    const std::string ecc_device_value = cJSON_IsString(ecc_device) ? ecc_device->valuestring : "";
-    std::string ecc_secret_value = cJSON_IsString(ecc_secret) ? ecc_secret->valuestring : "";
-    const bool ecc_url_valid = ecc_url_value.rfind("https://", 0) == 0 && ecc_url_value.size() >= 12 && ecc_url_value.size() <= 200 &&
-        std::none_of(ecc_url_value.begin(), ecc_url_value.end(), [](unsigned char ch) {
-            return std::isspace(ch) || ch == '@' || ch == '?' || ch == '#';
-        });
-    const bool ecc_device_valid = !ecc_device_value.empty() && ecc_device_value.size() <= 128 &&
-        std::none_of(ecc_device_value.begin(), ecc_device_value.end(), [](unsigned char ch) { return std::isspace(ch); });
-    const bool ecc_secret_valid = ecc_secret_value.size() >= 32 && ecc_secret_value.size() <= 256 &&
-        std::none_of(ecc_secret_value.begin(), ecc_secret_value.end(), [](unsigned char ch) { return std::isspace(ch); });
-
     const bool valid =
         (!key || (cJSON_IsString(key) && std::string(key->valuestring).size() <= 256)) &&
         (!clear_key || cJSON_IsBool(clear_key)) &&
-        (!clear_ecc || cJSON_IsBool(clear_ecc)) &&
-        (!ecc_fields_present || (ecc_fields_complete && ecc_url_valid && ecc_device_valid && ecc_secret_valid)) &&
-        !(clear_ecc_value && ecc_fields_present) &&
         cJSON_IsString(model) && std::strlen(model->valuestring) > 0 &&
         std::strlen(model->valuestring) <= 96 &&
         cJSON_IsString(prompt) && std::strlen(prompt->valuestring) <= kMaxPromptBytes &&
@@ -1594,19 +1434,6 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
         }
         settings.SetBool("enabled", cJSON_IsTrue(enabled));
     }
-    if (ecc_fields_present || clear_ecc_value) {
-        Settings ecc("ecc_shin", true);
-        if (clear_ecc_value) {
-            ecc.SetString("backend_url", "");
-            ecc.SetString("device_id", "");
-            ecc.SetString("device_secret", "");
-        } else {
-            ecc.SetString("backend_url", ecc_url_value);
-            ecc.SetString("device_id", ecc_device_value);
-            ecc.SetString("device_secret", ecc_secret_value);
-        }
-    }
-
     // Verify NVS configuration and read the selected Prompt from Flash first,
     // falling back to legacy NVS data only when no valid Flash profile exists.
     bool saved = false;
@@ -1627,30 +1454,8 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
                 verified_prompt == prompt->valuestring &&
                 verify.GetBool("enabled", false) == cJSON_IsTrue(enabled);
     }
-    bool ecc_saved = true;
-    if (ecc_fields_present || clear_ecc_value) {
-        Settings ecc_verify("ecc_shin", false);
-        ecc_saved = ecc_verify.GetString("backend_url") == (clear_ecc_value ? "" : ecc_url_value) &&
-                    ecc_verify.GetString("device_id") == (clear_ecc_value ? "" : ecc_device_value) &&
-                    ecc_verify.GetString("device_secret") == (clear_ecc_value ? "" : ecc_secret_value);
-    }
-    bool ecc_configured_now = false;
-    {
-        Settings ecc_status("ecc_shin", false);
-        std::string stored_secret = ecc_status.GetString("device_secret");
-        ecc_configured_now = !stored_secret.empty();
-        std::fill(stored_secret.begin(), stored_secret.end(), '\0');
-    }
-    std::fill(ecc_secret_value.begin(), ecc_secret_value.end(), '\0');
-    if (cJSON_IsString(ecc_secret) && ecc_secret->valuestring) {
-        std::fill(ecc_secret->valuestring, ecc_secret->valuestring + std::strlen(ecc_secret->valuestring), '\0');
-    }
     const bool enabled_value = cJSON_IsTrue(enabled);
     cJSON_Delete(root);
-    if (!saved || !ecc_saved) {
-        SendError(req, "500 Internal Server Error", "NVS không xác nhận được cấu hình Gemini/ECC Shin đã lưu; vui lòng thử lại");
-        return ESP_OK;
-    }
 
     // A new key may have a different model entitlement; never reuse a catalog
     // fetched with the previous credential.
@@ -1677,7 +1482,6 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
     cJSON* response = cJSON_CreateObject();
     cJSON_AddStringToObject(response, "message", "Đã lưu và xác minh cấu hình trong NVS. Gemini sẽ đọc cấu hình mới ở lần kết nối tiếp theo.");
     cJSON_AddBoolToObject(response, "key_configured", !expected_key.empty());
-    cJSON_AddBoolToObject(response, "ecc_configured", ecc_configured_now);
     SendJson(req, response);
     return ESP_OK;
 }
@@ -1749,8 +1553,6 @@ void WebAdminServer::Start() {
         {.uri = "/api/gemini/models", .method = HTTP_GET, .handler = GeminiModelsGetHandler, .user_ctx = nullptr},
         {.uri = "/api/gemini/models/refresh", .method = HTTP_POST, .handler = GeminiModelsRefreshHandler, .user_ctx = nullptr},
         {.uri = "/api/gemini/logs", .method = HTTP_GET, .handler = GeminiLogsGetHandler, .user_ctx = nullptr},
-        {.uri = "/api/ecc/memory", .method = HTTP_GET, .handler = EccMemoryGetHandler, .user_ctx = nullptr},
-        {.uri = "/api/ecc/memory/delete", .method = HTTP_POST, .handler = EccMemoryDeleteHandler, .user_ctx = nullptr},
         {.uri = "/api/gemini/logs/clear", .method = HTTP_POST, .handler = GeminiLogsClearHandler, .user_ctx = nullptr},
         {.uri = "/api/restart", .method = HTTP_POST, .handler = RestartHandler, .user_ctx = nullptr},
         {.uri = "/api/ota", .method = HTTP_POST, .handler = OtaUploadHandler, .user_ctx = nullptr},
