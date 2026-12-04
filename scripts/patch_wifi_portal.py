@@ -71,15 +71,15 @@ def main() -> None:
     if "g_admin_wifi_scan_active" not in station_text:
         replace_once(
             wifi_station_source,
-            "#define MAX_RECONNECT_COUNT 5\\n",
-            "#define MAX_RECONNECT_COUNT 5\\n"
-            "\\n"
-            "namespace {\\n"
-            "constexpr EventBits_t kAdminWifiScanDone = BIT3;\\n"
-            "std::mutex g_admin_wifi_scan_mutex;\\n"
-            "std::atomic<bool> g_admin_wifi_scan_active{false};\\n"
-            "EventGroupHandle_t g_admin_wifi_scan_events = nullptr;\\n"
-            "}\\n",
+            "#define MAX_RECONNECT_COUNT 5\n",
+            "#define MAX_RECONNECT_COUNT 5\n"
+            "\n"
+            "namespace {\n"
+            "constexpr EventBits_t kAdminWifiScanDone = BIT3;\n"
+            "std::mutex g_admin_wifi_scan_mutex;\n"
+            "std::atomic<bool> g_admin_wifi_scan_active{false};\n"
+            "EventGroupHandle_t g_admin_wifi_scan_events = nullptr;\n"
+            "}\n",
         )
 
     event_anchor = (
