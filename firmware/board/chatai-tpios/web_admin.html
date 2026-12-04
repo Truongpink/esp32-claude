@@ -403,7 +403,7 @@ section{border-color:rgba(255,116,48,.42);box-shadow:0 15px 38px rgba(0,0,0,.34)
 <script>
 const $=id=>document.getElementById(id);
 let otaInProgress=false,otaRestartPending=false,statusController=null,statusRequestInFlight=false,geminiLogsRequestInFlight=false;
-let wifiProvisioningAvailable=false,wifiStationModeAvailable=false,bluetoothAvailable=false,bluetoothRequestInFlight=false;
+let wifiProvisioningAvailable=false,wifiStationModeAvailable=false,bluetoothAvailable=false,bluetoothScanning=false,bluetoothRequestInFlight=false;
 function wifiSecurityName(mode){
  return ({0:'Không mật khẩu',1:'WEP',2:'WPA',3:'WPA2',4:'WPA/WPA2',5:'WPA2 doanh nghiệp',6:'WPA3',7:'WPA2/WPA3',8:'WAPI',9:'OWE'})[Number(mode)]||'Bảo mật không rõ';
 }
@@ -464,7 +464,7 @@ async function refreshBluetooth(){
   }
   const status=await response.json().catch(()=>({}));
   if(!response.ok)throw Error(status.error||'HTTP '+response.status);
-  bluetoothAvailable=true;
+  bluetoothAvailable=true;bluetoothScanning=!!status.scanning;
   $('bluetoothSection').classList.remove('hidden');
   $('wifiSection').classList.remove('hidden');
   $('wifiProvisioningPanel').classList.toggle('hidden',!wifiProvisioningAvailable&&!wifiStationModeAvailable);
@@ -1214,7 +1214,7 @@ $('config').addEventListener('submit',async e=>{
  await loadAdmin(true);
  $('wifiSection').classList.remove('hidden');
  await loadGeminiLogs();
- window.setInterval(()=>{if(!otaInProgress&&!otaRestartPending)loadAdmin(false);},1500);
+ window.setInterval(()=>{if(!otaInProgress&&!otaRestartPending){loadAdmin(false);if(bluetoothAvailable&&bluetoothScanning)refreshBluetooth();}},1500);
  if($('wifiSection').classList.contains('hidden')&&$('adminSection').classList.contains('hidden')){
   $('adminSection').classList.remove('hidden');$('status').textContent='Không thể tải thông tin thiết bị. Hãy kiểm tra kết nối và mở lại trang.';
  }
