@@ -25,6 +25,8 @@
 #include <cstdlib>
 #include <esp_log.h>
 #include <wifi_manager.h>
+#include <wifi_station.h>
+#include <ssid_manager.h>
 #include <esp_wifi.h>
 #include <esp_netif.h>
 #include <cJSON.h>
@@ -412,6 +414,7 @@ esp_err_t StatusHandler(httpd_req_t* req) {
 }
 
 bool IsSameOrigin(httpd_req_t* req);
+bool IsSameOriginBrowserRequest(httpd_req_t* req);
 
 
 esp_err_t MusicHandler(httpd_req_t* req) {
@@ -936,6 +939,41 @@ bool IsSameOrigin(httpd_req_t* req) {
            (origin_value == host_origin && std::string(host).find(".local") != std::string::npos);
 }
 
+bool IsSameOriginBrowserRequest(httpd_req_t* req) {
+    const size_t origin_length = httpd_req_get_hdr_value_len(req, "Origin");
+    const size_t host_length = httpd_req_get_hdr_value_len(req, "Host");
+    if (origin_length == 0 || origin_length >= 128 || host_length == 0 || host_length >= 128) {
+        return false;
+    }
+
+    char origin[128]{};
+    char host[128]{};
+    if (httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof(origin)) != ESP_OK ||
+        httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) != ESP_OK) {
+        return false;
+    }
+
+    constexpr char kHttpPrefix[] = "http://";
+    const std::string origin_value(origin);
+    if (origin_value.compare(0, sizeof(kHttpPrefix) - 1, kHttpPrefix) != 0) return false;
+
+    std::string authority = origin_value.substr(sizeof(kHttpPrefix) - 1);
+    std::string host_value(host);
+    if (authority.empty() || authority.find_first_of("/?#@") != std::string::npos) return false;
+
+    auto normalize_authority = [](std::string value) {
+        std::transform(value.begin(), value.end(), value.begin(),
+                       [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+        if (value.size() > 1 && value.back() == '.') value.pop_back();
+        if (value.size() > 3 && value.compare(value.size() - 3, 3, ":80") == 0) {
+            value.resize(value.size() - 3);
+        }
+        return value;
+    };
+
+    return normalize_authority(authority) == normalize_authority(host_value);
+}
+
 void RestartAfterResponseTask(void*) {
     // Do not restart until the HTTP acknowledgement has been sent successfully.
     while (restart_requested.load() && !restart_armed.load()) {
@@ -1020,6 +1058,177 @@ esp_err_t RestartHandler(httpd_req_t* req) {
     return ESP_OK;
 }
 
+esp_err_t WifiScanHandler(httpd_req_t* req) {
+    if (!IsSameOrigin(req)) {
+        SendError(req, "403 Forbidden", "Cross-origin Wi-Fi scan rejected");
+        return ESP_OK;
+    }
+
+    auto& wifi = WifiManager::GetInstance();
+    const size_t query_length = httpd_req_get_url_query_len(req);
+    if (query_length > 128) {
+        SendError(req, "400 Bad Request", "Wi-Fi scan query is too long");
+        return ESP_OK;
+    }
+    std::vector<char> query(query_length + 1, '\0');
+    char probe[8]{};
+    if (query_length > 0 &&
+        httpd_req_get_url_query_str(req, query.data(), query.size()) == ESP_OK) {
+        httpd_query_key_value(query.data(), "probe", probe, sizeof(probe));
+    }
+    if (std::strcmp(probe, "1") == 0) {
+        cJSON* root = cJSON_CreateObject();
+        cJSON_AddBoolToObject(root, "available", wifi.IsConnected());
+        cJSON_AddBoolToObject(root, "connected", wifi.IsConnected());
+        cJSON_AddStringToObject(root, "mode", "station");
+        if (!wifi.IsConnected()) {
+            SendJson(req, root, "503 Service Unavailable");
+        } else {
+            SendJson(req, root);
+        }
+        return ESP_OK;
+    }
+
+    std::unique_lock<std::mutex> operation_lock(ota_mutex, std::try_to_lock);
+    if (!operation_lock.owns_lock()) {
+        SendError(req, "409 Conflict", "Wi-Fi scan is paused while a firmware operation is active.");
+        return ESP_OK;
+    }
+    if (!wifi.IsConnected()) {
+        SendError(req, "409 Conflict", "ESP32 is not connected to a Wi-Fi network.");
+        return ESP_OK;
+    }
+    if (IsGeminiTransportBusy() || IsXiaozhiAudioBusy() || chatai::bluetooth::IsScanning()) {
+        SendError(req, "409 Conflict", "Wait until XiaoZhi/Gemini audio and Bluetooth scanning are idle before scanning Wi-Fi.");
+        return ESP_OK;
+    }
+
+    std::vector<wifi_ap_record_t> access_points;
+    const esp_err_t result = WifiStation::ScanAccessPoints(access_points);
+    if (result != ESP_OK) {
+        SendError(req, "503 Service Unavailable", esp_err_to_name(result));
+        return ESP_OK;
+    }
+
+    cJSON* root = cJSON_CreateObject();
+    cJSON_AddBoolToObject(root, "support_5g", false);
+    cJSON* aps = cJSON_AddArrayToObject(root, "aps");
+    for (const auto& ap : access_points) {
+        const size_t ssid_length = strnlen(reinterpret_cast<const char*>(ap.ssid), sizeof(ap.ssid));
+        if (ssid_length == 0) continue;
+        cJSON* item = cJSON_CreateObject();
+        const std::string ssid(reinterpret_cast<const char*>(ap.ssid), ssid_length);
+        cJSON_AddStringToObject(item, "ssid", ssid.c_str());
+        cJSON_AddNumberToObject(item, "rssi", ap.rssi);
+        cJSON_AddNumberToObject(item, "authmode", static_cast<int>(ap.authmode));
+        cJSON_AddNumberToObject(item, "channel", ap.primary);
+        cJSON_AddItemToArray(aps, item);
+    }
+    SendJson(req, root);
+    return ESP_OK;
+}
+
+void WifiReconnectTask(void*) {
+    vTaskDelay(pdMS_TO_TICKS(1800));
+    // Serialize the station restart against OTA without changing OTA behavior.
+    std::lock_guard<std::mutex> operation_lock(ota_mutex);
+    auto& wifi = WifiManager::GetInstance();
+    wifi.StopStation();
+    vTaskDelay(pdMS_TO_TICKS(250));
+    wifi.StartStation();
+    vTaskDelete(nullptr);
+}
+
+esp_err_t WifiConfigPostHandler(httpd_req_t* req) {
+    if (!IsSameOriginBrowserRequest(req)) {
+        SendError(req, "403 Forbidden", "Same-origin browser request required");
+        return ESP_OK;
+    }
+    if (req->content_len <= 0 || req->content_len > 256) {
+        SendError(req, "400 Bad Request", "Invalid Wi-Fi configuration size");
+        return ESP_OK;
+    }
+
+    std::unique_lock<std::mutex> operation_lock(ota_mutex, std::try_to_lock);
+    if (!operation_lock.owns_lock()) {
+        SendError(req, "409 Conflict", "Wi-Fi settings cannot be changed during a firmware operation.");
+        return ESP_OK;
+    }
+    auto& wifi = WifiManager::GetInstance();
+    if (!wifi.IsConnected()) {
+        SendError(req, "409 Conflict", "ESP32 must be connected before changing its station network.");
+        return ESP_OK;
+    }
+    if (IsGeminiTransportBusy() || IsXiaozhiAudioBusy()) {
+        SendError(req, "409 Conflict", "Wait until XiaoZhi/Gemini audio is idle before changing Wi-Fi.");
+        return ESP_OK;
+    }
+
+    char body[257]{};
+    size_t received = 0;
+    while (received < static_cast<size_t>(req->content_len)) {
+        const int count = httpd_req_recv(req, body + received,
+                                         static_cast<size_t>(req->content_len) - received);
+        if (count <= 0) {
+            std::fill(std::begin(body), std::end(body), '\0');
+            SendError(req, "400 Bad Request", "Could not read the complete Wi-Fi configuration.");
+            return ESP_OK;
+        }
+        received += static_cast<size_t>(count);
+    }
+
+    cJSON* root = cJSON_ParseWithLength(body, received);
+    std::fill(std::begin(body), std::end(body), '\0');
+    if (!cJSON_IsObject(root)) {
+        cJSON_Delete(root);
+        SendError(req, "400 Bad Request", "Invalid Wi-Fi configuration JSON.");
+        return ESP_OK;
+    }
+
+    cJSON* ssid_item = cJSON_GetObjectItemCaseSensitive(root, "ssid");
+    cJSON* password_item = cJSON_GetObjectItemCaseSensitive(root, "password");
+    if (!cJSON_IsString(ssid_item) || ssid_item->valuestring == nullptr ||
+        !cJSON_IsString(password_item) || password_item->valuestring == nullptr) {
+        cJSON_Delete(root);
+        SendError(req, "400 Bad Request", "SSID and password must be strings.");
+        return ESP_OK;
+    }
+
+    const size_t ssid_length = std::strlen(ssid_item->valuestring);
+    const size_t password_length = std::strlen(password_item->valuestring);
+    if (ssid_length == 0 || ssid_length > 32 || password_length > 64) {
+        std::fill(password_item->valuestring,
+                  password_item->valuestring + password_length, '\0');
+        cJSON_Delete(root);
+        SendError(req, "400 Bad Request", "SSID must be 1-32 bytes and password must be at most 64 bytes.");
+        return ESP_OK;
+    }
+
+    const std::string ssid(ssid_item->valuestring, ssid_length);
+    std::string password(password_item->valuestring, password_length);
+    std::fill(password_item->valuestring,
+              password_item->valuestring + password_length, '\0');
+    cJSON_Delete(root);
+
+    // SsidManager keeps the new network first and retains the existing saved
+    // networks as fallback candidates. It never logs the password.
+    SsidManager::GetInstance().AddSsid(ssid, password, 0);
+    std::fill(password.begin(), password.end(), '\0');
+
+    if (xTaskCreate(WifiReconnectTask, "wifi_reconnect", 4096, nullptr, 4, nullptr) != pdPASS) {
+        SendError(req, "503 Service Unavailable",
+                  "Wi-Fi credentials were saved, but automatic reconnection could not be scheduled. Restart the ESP32 to apply them.");
+        return ESP_OK;
+    }
+
+    cJSON* response = cJSON_CreateObject();
+    cJSON_AddBoolToObject(response, "success", true);
+    cJSON_AddStringToObject(response, "message",
+        "New Wi-Fi network saved. ESP32 will reconnect; previously saved networks remain available as fallback.");
+    SendJson(req, response, "202 Accepted");
+    return ESP_OK;
+}
+
 esp_err_t BluetoothStatusHandler(httpd_req_t* req) {
     cJSON* root = cJSON_CreateObject();
     cJSON_AddBoolToObject(root, "initialized", chatai::bluetooth::IsInitialized());
@@ -1063,7 +1272,7 @@ esp_err_t BluetoothDevicesHandler(httpd_req_t* req) {
 }
 
 esp_err_t BluetoothScanStartHandler(httpd_req_t* req) {
-    if (!IsSameOrigin(req)) {
+    if (!IsSameOriginBrowserRequest(req)) {
         SendError(req, "403 Forbidden", "Cross-origin request rejected");
         return ESP_OK;
     }
@@ -1072,6 +1281,10 @@ esp_err_t BluetoothScanStartHandler(httpd_req_t* req) {
     std::unique_lock<std::mutex> operation_lock(ota_mutex, std::try_to_lock);
     if (!operation_lock.owns_lock()) {
         SendError(req, "409 Conflict", "BLE scan đang tạm khóa vì OTA hoặc tác vụ firmware.");
+        return ESP_OK;
+    }
+    if (IsGeminiTransportBusy() || IsXiaozhiAudioBusy()) {
+        SendError(req, "409 Conflict", "Wait until XiaoZhi/Gemini audio is idle before starting a BLE scan.");
         return ESP_OK;
     }
     if (chatai::bluetooth::IsScanning()) {
@@ -1095,7 +1308,7 @@ esp_err_t BluetoothScanStartHandler(httpd_req_t* req) {
 }
 
 esp_err_t BluetoothScanStopHandler(httpd_req_t* req) {
-    if (!IsSameOrigin(req)) {
+    if (!IsSameOriginBrowserRequest(req)) {
         SendError(req, "403 Forbidden", "Cross-origin request rejected");
         return ESP_OK;
     }
@@ -1528,6 +1741,8 @@ void WebAdminServer::Start() {
     }
 
     const httpd_uri_t routes[] = {
+        {.uri = "/api/wifi/scan", .method = HTTP_GET, .handler = WifiScanHandler, .user_ctx = nullptr},
+        {.uri = "/api/wifi/config", .method = HTTP_POST, .handler = WifiConfigPostHandler, .user_ctx = nullptr},
         {.uri = "/api/bluetooth/status", .method = HTTP_GET, .handler = BluetoothStatusHandler, .user_ctx = nullptr},
         {.uri = "/api/bluetooth/devices", .method = HTTP_GET, .handler = BluetoothDevicesHandler, .user_ctx = nullptr},
         {.uri = "/api/bluetooth/scan/start", .method = HTTP_POST, .handler = BluetoothScanStartHandler, .user_ctx = nullptr},
