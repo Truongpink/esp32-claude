@@ -1137,12 +1137,14 @@ esp_err_t WifiScanHandler(httpd_req_t* req) {
 
 void WifiReconnectTask(void*) {
     vTaskDelay(pdMS_TO_TICKS(1800));
-    // Serialize the station restart against OTA without changing OTA behavior.
-    std::lock_guard<std::mutex> operation_lock(ota_mutex);
-    auto& wifi = WifiManager::GetInstance();
-    wifi.StopStation();
-    vTaskDelay(pdMS_TO_TICKS(250));
-    wifi.StartStation();
+    {
+        // Serialize the station restart against OTA without changing OTA behavior.
+        std::lock_guard<std::mutex> operation_lock(ota_mutex);
+        auto& wifi = WifiManager::GetInstance();
+        wifi.StopStation();
+        vTaskDelay(pdMS_TO_TICKS(250));
+        wifi.StartStation();
+    }
     vTaskDelete(nullptr);
 }
 
