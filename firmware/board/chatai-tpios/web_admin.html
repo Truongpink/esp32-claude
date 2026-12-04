@@ -92,8 +92,6 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 .gemini-state.active{opacity:1;filter:none;border-color:#51e6ff;background:rgba(25,119,151,.35);color:#fff;box-shadow:0 0 18px rgba(81,230,255,.2)}
 #geminiSpeaking.active{border-color:#a56bff;background:rgba(105,61,160,.4);box-shadow:0 0 18px rgba(165,107,255,.2)}
 .nvs-diagnostics{margin:18px 0;padding:14px;border:1px solid rgba(150,181,255,.22);border-radius:16px;background:rgba(7,13,31,.42)}
-.nvs-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
-#nvsStats{white-space:pre-line;overflow-wrap:anywhere;color:#dce8ff;font-size:13px;line-height:1.65}
 #promptEditor{min-height:190px;resize:vertical;line-height:1.5}
 </style>
 </head>
@@ -168,10 +166,6 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
   <button id="geminiSpeaking" class="gemini-state" type="button" disabled>🔊 ĐANG NÓI</button>
  </div>
  <div id="geminiRuntimeLabel" class="muted">Đang đọc trạng thái thực từ ESP32...</div>
-</div>
-<div class="nvs-diagnostics">
- <div class="nvs-heading"><strong>Chẩn đoán bộ nhớ NVS</strong><button id="refreshNvsStats" type="button" class="secondary">↻ Làm mới</button></div>
- <div id="nvsStats" aria-live="polite">Đang đọc thống kê NVS...</div>
 </div>
 <form id="config">
 <label for="key">Gemini API key</label>
@@ -698,14 +692,6 @@ function renderGeminiLiveStatus(status){
   session==='active'?'Phiên Gemini đang mở; hiện không ở trạng thái nghe hoặc phát.':
   'ESP32 hiện không ở trạng thái nghe hoặc phát âm thanh.';
 }
-function renderNvsStats(status){
- const n=Number(status.nvs_total_entries),u=Number(status.nvs_used_entries),f=Number(status.nvs_free_entries);
- $('nvsStats').textContent=status.nvs_status==='ok'
-  ?'Trạng thái: Đọc thành công'+
-   '\nTổng entry: '+n+' · Đã dùng: '+u+' · Còn trống: '+f+
-   '\nNamespace: '+Number(status.nvs_namespace_count||0)
-  :'Trạng thái: Không đọc được NVS ('+(status.nvs_status||'unknown')+')';
-}
 function renderWifiStatus(status){
  const connected=status.wifi_connected===true;
  const lines=[
@@ -971,7 +957,6 @@ async function loadAdmin(loadConfig=false){
   '\nLần đổi trạng thái Gemini: '+eventAge+
   '\nWeb Admin cập nhật: '+new Date().toLocaleTimeString();
  renderGeminiLiveStatus(status);
- renderNvsStats(status);
  syncAudioControls(status);
  lastStatusText=$('status').textContent;
  if(loadConfig&&!otaInProgress&&!otaRestartPending){
@@ -1056,7 +1041,6 @@ $('resetPromptDefault').addEventListener('click',async()=>{
   $('promptProfileResult').textContent='Không khôi phục được Prompt: '+error.message;
  }finally{buttons.forEach(button=>button.disabled=false);}
 });
-$('refreshNvsStats').addEventListener('click',()=>loadAdmin(false));
 $('config').addEventListener('submit',async e=>{
  e.preventDefault();$('result').textContent='Đang lưu...';
  const body={model:$('model').value,system_prompt:$('prompt').value,enabled:$('enabled').checked};
