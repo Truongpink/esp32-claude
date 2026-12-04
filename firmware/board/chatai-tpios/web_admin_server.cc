@@ -1165,8 +1165,8 @@ esp_err_t WifiConfigPostHandler(httpd_req_t* req) {
     }
 
     std::unique_lock<std::mutex> operation_lock(ota_mutex, std::try_to_lock);
-    if (!operation_lock.owns_lock()) {
-        SendError(req, "409 Conflict", "Wi-Fi settings cannot be changed during a firmware operation.");
+    if (!operation_lock.owns_lock() || wifi_reconnect_pending.load()) {
+        SendError(req, "409 Conflict", "Wi-Fi settings cannot be changed during another firmware or network operation.");
         return ESP_OK;
     }
     auto& wifi = WifiManager::GetInstance();
@@ -1304,8 +1304,8 @@ esp_err_t BluetoothScanStartHandler(httpd_req_t* req) {
 
     // Serialize scan startup against OTA using the existing operation mutex.
     std::unique_lock<std::mutex> operation_lock(ota_mutex, std::try_to_lock);
-    if (!operation_lock.owns_lock()) {
-        SendError(req, "409 Conflict", "BLE scan đang tạm khóa vì OTA hoặc tác vụ firmware.");
+    if (!operation_lock.owns_lock() || wifi_reconnect_pending.load()) {
+        SendError(req, "409 Conflict", "BLE scan đang tạm khóa vì OTA, tác vụ firmware hoặc Wi-Fi reconnect.");
         return ESP_OK;
     }
     if (IsGeminiTransportBusy() || IsXiaozhiAudioBusy()) {
