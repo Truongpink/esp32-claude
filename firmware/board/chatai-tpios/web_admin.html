@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<title>ChatAI TPIOS</title>
+<title>Tpios - design by Trương Phong</title>
 <style>
 :root{color-scheme:dark;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#070b19;color:#f4f5ff;--panel:rgba(20,25,52,.72);--line:rgba(163,190,255,.23);--muted:#aeb9dc;--accent:#77d9ff;--violet:#a56bff;--cyan:#51e6ff}
 *{box-sizing:border-box}
@@ -92,13 +92,39 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 .gemini-state.active{opacity:1;filter:none;border-color:#51e6ff;background:rgba(25,119,151,.35);color:#fff;box-shadow:0 0 18px rgba(81,230,255,.2)}
 #geminiSpeaking.active{border-color:#a56bff;background:rgba(105,61,160,.4);box-shadow:0 0 18px rgba(165,107,255,.2)}
 #promptEditor{min-height:190px;resize:vertical;line-height:1.5}
+
+/* TPIOS DARK LUXURY — giao diện đỏ, đen và cam */
+:root{color-scheme:dark;background:#101014;color:#f5f1ef;--panel:rgba(31,19,21,.92);--line:rgba(255,106,0,.22);--muted:#b8a9a5;--accent:#ff6a00;--violet:#c62828;--cyan:#ffb15c}
+body{background:radial-gradient(ellipse at 8% 4%,rgba(198,40,40,.22),transparent 34%),radial-gradient(ellipse at 94% 24%,rgba(255,106,0,.13),transparent 32%),linear-gradient(155deg,#0b0b0d 0%,#171114 52%,#0d0d0f 100%)}
+body:before{background:linear-gradient(180deg,rgba(198,40,40,.34),rgba(70,18,18,.04))}body:after{background:linear-gradient(180deg,rgba(255,106,0,.25),rgba(85,30,12,.04))}
+header{border-color:rgba(255,106,0,.35);background:linear-gradient(120deg,rgba(48,17,21,.96),rgba(25,19,19,.94) 58%,rgba(55,24,13,.9));box-shadow:0 18px 55px rgba(0,0,0,.48),inset 0 1px rgba(255,255,255,.08)}
+header:before{background:linear-gradient(112deg,transparent 35%,rgba(198,40,40,.08) 48%,rgba(255,106,0,.12) 53%,transparent 67%)}header:after{color:#ff9a4d;text-shadow:0 0 12px #ff6a00,0 0 28px #c62828}
+h1{text-shadow:0 0 24px rgba(255,106,0,.22)}.eyebrow{color:#ff9b55}
+section{background:linear-gradient(145deg,rgba(34,23,25,.96),rgba(18,16,17,.97));border-color:rgba(255,106,0,.2);box-shadow:0 15px 38px rgba(0,0,0,.34),inset 0 1px rgba(255,255,255,.045)}
+input,textarea,select{border-color:rgba(255,106,0,.28);background:rgba(10,10,12,.88)}input:focus,textarea:focus,select:focus{outline:2px solid rgba(255,106,0,.42);border-color:#ff6a00}
+button{background:linear-gradient(110deg,#b51f2b,#ef4b16 68%,#ff8a24);box-shadow:0 7px 20px rgba(198,40,40,.22),inset 0 1px rgba(255,255,255,.2)}button.secondary{background:linear-gradient(120deg,rgba(111,32,37,.9),rgba(93,45,24,.9));border-color:rgba(255,150,82,.24)}
+#status{background:rgba(73,20,22,.45);border-color:rgba(255,106,0,.3);box-shadow:inset 0 0 24px rgba(198,40,40,.07)}
+.dock{border-color:rgba(255,106,0,.35);background:linear-gradient(115deg,rgba(43,17,21,.96),rgba(24,19,18,.96),rgba(54,25,13,.96));box-shadow:0 0 24px rgba(198,40,40,.18),0 16px 48px rgba(0,0,0,.55),inset 0 1px rgba(255,255,255,.12)}
+.dock:before{background:linear-gradient(100deg,#c62828,#ff6a00,#ffb15c)}.dock a{color:#d8c9c5}.dock .dock-icon{text-shadow:0 0 12px rgba(255,106,0,.55)}
+body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .dock a[href="#wifiSection"],body:has(#geminiSection:target) .dock a[href="#geminiSection"],body:has(#otaSection:target) .dock a[href="#otaSection"],body:has(#geminiLogSection:target) .dock a[href="#geminiLogSection"],body:has(#musicSection:target) .dock a[href="#musicSection"]{background:linear-gradient(145deg,rgba(198,40,40,.52),rgba(255,106,0,.28));box-shadow:0 0 18px rgba(255,106,0,.18),inset 0 1px rgba(255,255,255,.14)}
+.gemini-live-card{border-color:rgba(255,106,0,.28);background:linear-gradient(135deg,rgba(70,24,27,.62),rgba(37,22,17,.7))}.gemini-bot-icon{background:linear-gradient(145deg,rgba(198,40,40,.28),rgba(255,106,0,.22));box-shadow:0 0 28px rgba(255,106,0,.12)}.gemini-state.active{border-color:#ff6a00;background:rgba(165,54,24,.34);box-shadow:0 0 18px rgba(255,106,0,.17)}#geminiSpeaking.active{border-color:#ffb15c;background:rgba(145,72,27,.35);box-shadow:0 0 18px rgba(255,177,92,.15)}
+/* Tổng quan thiết bị */
+.brand-title{font-size:clamp(34px,7vw,48px);letter-spacing:.02em;margin:0;color:#fff;text-shadow:0 0 25px rgba(255,106,0,.25)}.hero-sub{color:#e4c9bd;font-size:14px;letter-spacing:.04em}
+.overview-heading{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;margin:0 0 16px}.overview-heading h2{margin:0 0 5px;font-size:23px}.overview-lead{margin:0;font-size:12px}.overview-refresh{display:flex;align-items:center;gap:7px;color:#ffb15c;font-size:11px;white-space:nowrap;padding-bottom:4px}.live-dot{width:8px;height:8px;border-radius:50%;background:#ff6a00;box-shadow:0 0 12px rgba(255,106,0,.8)}
+.overview-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.overview-card{min-width:0;padding:16px;border:1px solid rgba(255,106,0,.2);border-radius:18px;background:linear-gradient(145deg,rgba(43,27,28,.9),rgba(20,17,18,.96));box-shadow:0 10px 26px rgba(0,0,0,.24),inset 0 1px rgba(255,255,255,.035)}.overview-card-wide{grid-column:1/-1}.overview-card-title{display:flex;align-items:center;gap:11px;margin-bottom:13px}.overview-card-title h3{margin:0;color:#fff;font-size:15px}.overview-card-title small{display:block;margin-top:3px;font-size:11px}.overview-icon{width:38px;height:38px;flex:0 0 38px;border-radius:12px;display:grid;place-items:center;font-size:20px;color:#fff}.icon-red{background:linear-gradient(145deg,#9f1e2a,#d33b26);box-shadow:0 5px 14px rgba(198,40,40,.2)}.icon-orange{background:linear-gradient(145deg,#d84a12,#ff8a24);box-shadow:0 5px 14px rgba(255,106,0,.18)}
+.overview-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.overview-metric{min-width:0;padding:10px 11px;border:1px solid rgba(255,255,255,.055);border-radius:12px;background:rgba(8,8,10,.34)}.overview-metric-label{display:block;color:#b9a9a4;font-size:10px;margin-bottom:5px}.overview-metric-value{display:block;color:#fff;font-size:13px;font-weight:750;overflow-wrap:anywhere}.overview-metric-detail{display:block;color:#a99a95;font-size:10px;margin-top:4px;overflow-wrap:anywhere}.metric-good{color:#ffb15c}.metric-bad{color:#ff7777}
+.overview-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}.overview-action{min-width:0;min-height:66px;border-radius:14px;text-decoration:none;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:11px;font-weight:800;border:1px solid rgba(255,255,255,.1);box-shadow:0 7px 17px rgba(0,0,0,.2);transition:transform .16s,filter .16s}.overview-action span{font-size:21px;line-height:1}.overview-action:active{transform:scale(.96);filter:brightness(1.16)}.action-red{background:linear-gradient(145deg,#9f1e2a,#c52c27)}.action-orange{background:linear-gradient(145deg,#d64a12,#f77a1b)}.action-dark{background:linear-gradient(145deg,#3a2425,#5b3022)}
+.status-alert{white-space:pre-wrap;padding:12px 14px;margin:0 0 13px;border:1px solid rgba(255,100,100,.32);border-radius:13px;background:rgba(91,23,26,.35);color:#ffb4a8;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.audio-settings-card{margin:8px 0 20px;padding:17px;border:1px solid rgba(255,106,0,.23);border-radius:18px;background:linear-gradient(145deg,rgba(43,27,28,.9),rgba(20,17,18,.96))}.audio-settings-card label{margin:14px 0 5px}.range-row{display:flex;align-items:center;gap:12px}.range-row input{flex:1;min-width:0;accent-color:#ff6a00}.range-row strong{min-width:76px;text-align:right;color:#ffb15c;font-size:12px}.audio-save{margin-top:14px;min-width:145px}
+@media(max-width:520px){.overview-heading{align-items:flex-start;flex-direction:column;gap:8px}.overview-grid{grid-template-columns:1fr;gap:10px}.overview-card-wide{grid-column:auto}.overview-card{padding:14px}.overview-actions{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}.overview-action{min-height:62px;font-size:10px}.overview-metrics{gap:7px}.overview-metric{padding:9px}.overview-metric-value{font-size:12px}}
+
 </style>
 </head>
 <body>
 <header>
-<div class="eyebrow">✦ ESP32-S3 · AURORA CONTROL ✦</div>
-<h1>ChatAI TPIOS</h1>
-<p class="hero-sub">Điều khiển thiết bị · Kết nối thông minh · Trí tuệ nhân tạo</p>
+<div class="eyebrow">ESP32-S3 · BẢNG ĐIỀU KHIỂN</div>
+<h1 class="brand-title">Tpios</h1>
+<p class="hero-sub">design by Trương Phong</p>
 </header>
 
 <section id="wifiSection" class="hidden">
@@ -132,16 +158,38 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 </section>
 
 <section id="adminSection" class="hidden">
-<h2>Trạng thái thiết bị</h2>
-<div id="status">Đang tải...</div>
-<label for="speakerVolume">Âm lượng loa</label>
-<input id="speakerVolume" type="range" min="0" max="100" step="1" value="70">
-<small id="speakerVolumeValue">70%</small>
-<label for="microphoneGain">Độ nhạy microphone</label>
-<input id="microphoneGain" type="range" min="1" max="10" step="1" value="5">
-<small id="microphoneGainValue">Mức 5 · mặc định</small>
-<button id="saveAudio" class="secondary" type="button">Lưu điều chỉnh âm thanh</button>
-<div id="audioResult" role="status" aria-live="polite"></div>
+<div class="overview-heading">
+ <div><div class="eyebrow">BẢNG ĐIỀU KHIỂN THIẾT BỊ</div><h2>Tổng quan hệ thống</h2><p class="overview-lead">Thông tin kiểm tra trực tiếp từ ESP32-S3</p></div>
+ <div class="overview-refresh"><span class="live-dot"></span><span id="overviewUpdated">Đang cập nhật</span></div>
+</div>
+<div id="status" class="status-alert hidden" role="alert" aria-live="polite"></div>
+<div id="overviewContent" class="overview-grid">
+ <article class="overview-card overview-card-wide">
+  <div class="overview-card-title"><span class="overview-icon icon-red">⌁</span><div><h3>Kết nối mạng</h3><small>Trạng thái Wi-Fi và địa chỉ mạng</small></div></div>
+  <div id="overviewConnection" class="overview-metrics"></div>
+ </article>
+ <article class="overview-card">
+  <div class="overview-card-title"><span class="overview-icon icon-orange">▣</span><div><h3>Thiết bị & firmware</h3><small>Thông tin phần cứng và khởi động</small></div></div>
+  <div id="overviewDevice" class="overview-metrics"></div>
+ </article>
+ <article class="overview-card">
+  <div class="overview-card-title"><span class="overview-icon icon-red">◈</span><div><h3>Tài nguyên hệ thống</h3><small>Dung lượng bộ nhớ hiện tại</small></div></div>
+  <div id="overviewResources" class="overview-metrics"></div>
+ </article>
+ <article class="overview-card overview-card-wide">
+  <div class="overview-card-title"><span class="overview-icon icon-orange">✧</span><div><h3>Trạng thái Gemini</h3><small>Thông tin phiên AI do ESP32 báo cáo</small></div></div>
+  <div id="overviewAi" class="overview-metrics"></div>
+ </article>
+ <article class="overview-card overview-card-wide">
+  <div class="overview-card-title"><span class="overview-icon icon-red">↗</span><div><h3>Truy cập nhanh</h3><small>Mở nhanh các khu vực quản lý</small></div></div>
+  <div class="overview-actions">
+   <a href="#wifiSection" class="overview-action action-red"><span>⌁</span>Wi-Fi</a>
+   <a href="#geminiSection" class="overview-action action-orange"><span>✧</span>Gemini</a>
+   <a href="#otaSection" class="overview-action action-dark"><span>↥</span>Cập nhật</a>
+   <a href="#geminiLogSection" class="overview-action action-red"><span>≋</span>Nhật ký</a>
+  </div>
+ </article>
+</div>
 </section>
 
 <section id="otaSection" class="hidden">
@@ -165,6 +213,15 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
   <button id="geminiSpeaking" class="gemini-state" type="button" disabled>🔊 ĐANG NÓI</button>
  </div>
  <div id="geminiRuntimeLabel" class="muted">Đang đọc trạng thái thực từ ESP32...</div>
+</div>
+<div class="audio-settings-card">
+ <div class="overview-card-title"><span class="overview-icon icon-orange">♫</span><div><h3>Âm thanh Gemini</h3><small>Điều chỉnh loa và độ nhạy micro</small></div></div>
+ <label for="speakerVolume">Âm lượng loa</label>
+ <div class="range-row"><input id="speakerVolume" type="range" min="0" max="100" step="1" value="70"><strong id="speakerVolumeValue">70%</strong></div>
+ <label for="microphoneGain">Độ nhạy micro</label>
+ <div class="range-row"><input id="microphoneGain" type="range" min="1" max="10" step="1" value="5"><strong id="microphoneGainValue">Mức 5 · mặc định</strong></div>
+ <button id="saveAudio" class="audio-save" type="button">Lưu âm thanh</button>
+ <div id="audioResult" role="status" aria-live="polite"></div>
 </div>
 <form id="config">
 <label for="key">Gemini API key</label>
@@ -320,14 +377,14 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 <a href="#"><span class="dock-icon" aria-hidden="true">⌂</span><span>Tổng quan</span></a>
 <a href="#wifiSection"><span class="dock-icon" aria-hidden="true">⌁</span><span>Wi-Fi</span></a>
 <a href="#geminiSection"><span class="dock-icon" aria-hidden="true">✧</span><span>Gemini</span></a>
- <a href="#musicSection"><span class="dock-icon" aria-hidden="true">♫</span><span>Music</span></a>
+ <a href="#musicSection"><span class="dock-icon" aria-hidden="true">♫</span><span>Âm nhạc</span></a>
 <a href="#otaSection"><span class="dock-icon" aria-hidden="true">↥</span><span>OTA</span></a>
 <a href="#geminiLogSection"><span class="dock-icon" aria-hidden="true">≋</span><span>Nhật ký</span></a>
 </nav>
 
 <script>
 const $=id=>document.getElementById(id);
-let otaInProgress=false,otaRestartPending=false,statusController=null,statusRequestInFlight=false,geminiLogsRequestInFlight=false,lastStatusText='';
+let otaInProgress=false,otaRestartPending=false,statusController=null,statusRequestInFlight=false,geminiLogsRequestInFlight=false;
 let wifiProvisioningAvailable=false,bluetoothAvailable=false,bluetoothRequestInFlight=false;
 async function scanWifi(){
  const r=await fetch('/scan',{cache:'no-store'});
@@ -718,6 +775,60 @@ function formatUptime(value){
  const minutes=Math.floor(seconds%3600/60),secs=seconds%60;
  return (days?days+' ngày ':'')+hours+' giờ '+minutes+' phút '+secs+' giây';
 }
+function overviewMetric(label,value,detail='',tone=''){
+ return '<div class="overview-metric"><span class="overview-metric-label">'+escapeOverview(label)+'</span><strong class="overview-metric-value '+tone+'">'+escapeOverview(value)+'</strong>'+(detail?'<small class="overview-metric-detail">'+escapeOverview(detail)+'</small>':'')+'</div>';
+}
+function escapeOverview(value){
+ return String(value??'—').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+function renderOverview(status){
+ const connected=Boolean(status.wifi_connected);
+ const rssi=Number(status.wifi_rssi);
+ $('overviewConnection').innerHTML=[
+  overviewMetric('Wi-Fi',connected?'Đã kết nối':'Mất kết nối','',connected?'metric-good':'metric-bad'),
+  overviewMetric('Tên mạng',connected?(status.ssid||'Không rõ'):'—'),
+  overviewMetric('Địa chỉ IP',connected?(status.ip||'Chưa được cấp'):'—'),
+  overviewMetric('Tín hiệu',connected&&Number.isFinite(rssi)?rssi+' dBm':'Chưa có dữ liệu'),
+  overviewMetric('Gateway',connected?(status.gateway||'Chưa có dữ liệu'):'—'),
+  overviewMetric('Địa chỉ MAC',status.wifi_mac||'Chưa có dữ liệu')
+ ].join('');
+ $('overviewDevice').innerHTML=[
+  overviewMetric('Chip', 'ESP32-S3',status.chip_cores?status.chip_cores+' lõi · revision '+(status.chip_revision??'—'):''),
+  overviewMetric('Phiên bản',status.firmware_version||'Không rõ'),
+  overviewMetric('Tệp firmware',status.firmware_file||'Không rõ'),
+  overviewMetric('Thời gian hoạt động',formatUptime(status.uptime_ms)),
+  overviewMetric('Phân vùng đang chạy',status.running_partition||'Không rõ'),
+  overviewMetric('Phân vùng khởi động',status.boot_partition||'Không rõ'),
+  overviewMetric('Trạng thái OTA',status.ota_state||'Chưa có dữ liệu'),
+  overviewMetric('Mã khởi động lại',status.reset_reason??'—')
+ ].join('');
+ $('overviewResources').innerHTML=[
+  overviewMetric('Heap còn trống',formatBytes(status.heap_free_bytes)),
+  overviewMetric('Heap thấp nhất',formatBytes(status.heap_min_free_bytes)),
+  overviewMetric('Khối Heap lớn nhất',formatBytes(status.heap_largest_block_bytes)),
+  overviewMetric('PSRAM còn trống',formatBytes(status.psram_free_bytes)),
+  overviewMetric('Khối PSRAM lớn nhất',formatBytes(status.psram_largest_block_bytes))
+ ].join('');
+ const age=Number(status.gemini_status_age_ms||0);
+ const eventAge=status.gemini_phase==='not_started'?'Chưa thử kết nối':(age<1000?'Vừa cập nhật':Math.floor(age/1000)+' giây trước');
+ const dnsTls=status.gemini_transport==='connected'?'Kết nối máy chủ: Thành công':
+  status.gemini_transport==='authentication_rejected'?'Máy chủ từ chối xác thực':
+  status.gemini_transport==='websocket_handshake_failed'?'Kết nối WebSocket thất bại':
+  status.gemini_transport==='dns_failed'?'Phân giải DNS thất bại':
+  status.gemini_transport==='tls_failed'?'Kết nối TLS thất bại':
+  status.gemini_transport==='connecting'?'Đang kiểm tra kết nối':'Chưa xác nhận kết nối';
+ $('overviewAi').innerHTML=[
+  overviewMetric('Gemini Live',status.enabled?'Đã bật':'Đang tắt','',status.enabled?'metric-good':''),
+  overviewMetric('API Key',status.key_configured?'Đã lưu · chưa xác thực':'Chưa cấu hình'),
+  overviewMetric('Trạng thái Gemini',geminiLabels[status.gemini_phase]||'Chưa có dữ liệu'),
+  overviewMetric('Kết nối máy chủ',dnsTls),
+  overviewMetric('Thiết lập phiên',setupLabels[status.gemini_setup]||status.gemini_setup||'Chưa có dữ liệu'),
+  overviewMetric('Phiên hội thoại',sessionLabels[status.gemini_session]||status.gemini_session||'Chưa có dữ liệu'),
+  overviewMetric('Lỗi gần nhất',status.gemini_last_error||'Không có'),
+  overviewMetric('Lần cập nhật trạng thái',eventAge)
+ ].join('');
+ $('overviewUpdated').textContent='Cập nhật '+new Date().toLocaleTimeString('vi-VN');
+}
 function syncAudioControls(status){
  const volume=Number(status.speaker_volume??70),gain=Number(status.microphone_gain??5);
  $('speakerVolume').value=volume;$('speakerVolumeValue').textContent=volume+'%';
@@ -910,7 +1021,7 @@ async function loadAdmin(loadConfig=false){
   if(otaInProgress||otaRestartPending)return;
   $('adminSection').classList.remove('hidden');
   const detail=e.name==='AbortError'?'Yêu cầu kiểm tra trạng thái quá 3 giây và đã bị hủy; điều này chưa chứng minh ESP32 mất kết nối.':'Không nhận được phản hồi trạng thái mới: '+e.message;
-  $('status').textContent=(lastStatusText?lastStatusText+'\n\n':'')+'CẢNH BÁO CẬP NHẬT TRẠNG THÁI\n'+detail+'\nThời điểm kiểm tra: '+new Date().toLocaleTimeString();
+  $('status').classList.remove('hidden');$('status').textContent='CẢNH BÁO CẬP NHẬT TRẠNG THÁI\n'+detail+'\nThời điểm kiểm tra: '+new Date().toLocaleTimeString('vi-VN');
   if(wifiProvisioningAvailable){$('wifiStatusPanel').classList.add('hidden');}
   else{$('wifiStatusPanel').classList.remove('hidden');$('wifiLiveStatus').textContent='Không nhận được dữ liệu Wi-Fi mới từ ESP32: '+e.message;}
   return;
@@ -926,38 +1037,10 @@ async function loadAdmin(loadConfig=false){
   status.gemini_transport==='connecting'?'DNS/TLS/WebSocket: Đang kiểm tra':'DNS/TLS: Chưa xác nhận';
  const age=Number(status.gemini_status_age_ms||0);
  const eventAge=status.gemini_phase==='not_started'?'Chưa có lần thử kết nối':(age<1000?'vừa cập nhật':Math.floor(age/1000)+' giây trước');
- $('status').textContent=
-  'Firmware: ChatAI TPIOS '+(status.firmware_version||'không rõ')+
-  '\nFile BIN: '+(status.firmware_file||'không rõ')+
-  '\nĐang chạy: '+(status.running_partition||'unknown')+
-  '\nPhân vùng khởi động: '+(status.boot_partition||'unknown')+
-  '\nTrạng thái OTA: '+(status.ota_state||'unknown')+
-  '\nWi-Fi: '+(status.network_connected?'Đã kết nối':'Chưa kết nối')+
-  '\nSSID: '+(status.ssid||'—')+
-  '\nIP: '+(status.ip||'—')+
-  '\nUptime: '+formatUptime(status.uptime_ms)+
-  '\nHeap còn trống: '+formatBytes(status.heap_free_bytes)+
-  '\nHeap thấp nhất từ lúc boot: '+formatBytes(status.heap_min_free_bytes)+
-  '\nHeap block lớn nhất: '+formatBytes(status.heap_largest_block_bytes)+
-  '\nPSRAM còn trống: '+formatBytes(status.psram_free_bytes)+
-  '\nPSRAM block lớn nhất: '+formatBytes(status.psram_largest_block_bytes)+
-  '\nReset reason (mã): '+(status.reset_reason??'—')+
-  '\nESP32-S3: '+(status.chip_cores??'—')+' core · revision '+(status.chip_revision??'—')+
-  '\nÂm lượng loa: '+(status.speaker_volume??'—')+'%'+
-  '\nĐộ nhạy microphone: Mức '+(status.microphone_gain??5)+' / 10'+
-  '\nGemini bật: '+(status.enabled?'Có':'Không')+
-  '\nAPI Key: '+(status.key_configured?'Đã lưu (chưa xác thực)':'Chưa cấu hình')+
-  '\nGemini: '+(geminiLabels[status.gemini_phase]||'Chưa có dữ liệu')+
-  '\nTransport: '+(transportLabels[status.gemini_transport]||status.gemini_transport||'Chưa có dữ liệu')+
-  '\nDNS/TLS: '+dnsTls+
-  '\nGemini Setup: '+(setupLabels[status.gemini_setup]||status.gemini_setup||'Chưa có dữ liệu')+
-  '\nPhiên: '+(sessionLabels[status.gemini_session]||status.gemini_session||'Chưa có dữ liệu')+
-  '\nLỗi gần nhất: '+(status.gemini_last_error||'Không có')+
-  '\nLần đổi trạng thái Gemini: '+eventAge+
-  '\nWeb Admin cập nhật: '+new Date().toLocaleTimeString();
+ renderOverview(status);
+ $('status').classList.add('hidden');
  renderGeminiLiveStatus(status);
  syncAudioControls(status);
- lastStatusText=$('status').textContent;
  if(loadConfig&&!otaInProgress&&!otaRestartPending){
   try{
    const r=await fetch('/api/config',{cache:'no-store'});
