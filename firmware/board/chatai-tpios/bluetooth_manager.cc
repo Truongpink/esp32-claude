@@ -274,7 +274,9 @@ esp_err_t StopScan() {
         g_last_error.store(result);
         return ESP_FAIL;
     }
-    g_scanning.store(false);
+    // Keep the scan marked active until BLE_GAP_EVENT_DISC_COMPLETE arrives.
+    // This prevents a second scan from starting while NimBLE is still cancelling
+    // the previous one.
     return ESP_OK;
 }
 
