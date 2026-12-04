@@ -1227,7 +1227,7 @@ esp_err_t WifiConfigPostHandler(httpd_req_t* req) {
 
     // SsidManager keeps the new network first and retains the existing saved
     // networks as fallback candidates. It never logs the password.
-    SsidManager::GetInstance().AddSsid(ssid, password, 0);
+    SsidManager::GetInstance().AddSsidCandidate(ssid, password, 0);
     std::fill(password.begin(), password.end(), '\0');
 
     bool expected_pending = false;
