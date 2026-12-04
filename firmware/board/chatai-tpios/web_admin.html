@@ -403,7 +403,7 @@ section{border-color:rgba(255,116,48,.42);box-shadow:0 15px 38px rgba(0,0,0,.34)
 <script>
 const $=id=>document.getElementById(id);
 let otaInProgress=false,otaRestartPending=false,statusController=null,statusRequestInFlight=false,geminiLogsRequestInFlight=false;
-let wifiProvisioningAvailable=false,wifiStationModeAvailable=false,bluetoothAvailable=false,bluetoothScanning=false,bluetoothRequestInFlight=false;
+let wifiProvisioningAvailable=false,wifiStationModeAvailable=false,bluetoothAvailable=false,bluetoothScanning=false,bluetoothRequestInFlight=false,bluetoothLastError=0;
 function wifiSecurityName(mode){
  return ({0:'Không mật khẩu',1:'WEP',2:'WPA',3:'WPA2',4:'WPA/WPA2',5:'WPA2 doanh nghiệp',6:'WPA3',7:'WPA2/WPA3',8:'WAPI',9:'OWE'})[Number(mode)]||'Bảo mật không rõ';
 }
@@ -464,7 +464,7 @@ async function refreshBluetooth(){
   }
   const status=await response.json().catch(()=>({}));
   if(!response.ok)throw Error(status.error||'HTTP '+response.status);
-  bluetoothAvailable=true;bluetoothScanning=!!status.scanning;
+  bluetoothAvailable=true;bluetoothScanning=!!status.scanning;bluetoothLastError=Number(status.last_error||0);
   $('bluetoothSection').classList.remove('hidden');
   $('wifiSection').classList.remove('hidden');
   $('wifiProvisioningPanel').classList.toggle('hidden',!wifiProvisioningAvailable&&!wifiStationModeAvailable);
@@ -496,6 +496,19 @@ async function sendBluetoothCommand(action){
   if(!response.ok)throw Error(data.error||'Bluetooth request failed (HTTP '+response.status+').');
   $('bluetoothStatus').textContent=data.message||'ESP32 đã nhận yêu cầu Bluetooth.';
   await refreshBluetooth();
+  if(action==='start'){
+   for(let attempt=0;attempt<16&&bluetoothScanning;attempt++){
+    $('bluetoothStatus').textContent='Đang quét BLE... '+$('bluetoothDevices').childElementCount+' thiết bị đã ghi nhận.';
+    await new Promise(resolve=>setTimeout(resolve,500));
+    if(otaInProgress||otaRestartPending)break;
+    await refreshBluetooth();
+   }
+   if(!bluetoothScanning&&!bluetoothLastError){
+    $('bluetoothStatus').textContent='Quét BLE hoàn tất · '+$('bluetoothDevices').childElementCount+' thiết bị được hiển thị.';
+   }else if(bluetoothScanning){
+    $('bluetoothStatus').textContent='BLE vẫn đang quét. Kết quả hiện tại đã được cập nhật; hãy chờ thêm hoặc bấm Dừng quét.';
+   }
+  }
  }catch(error){
   $('bluetoothStatus').textContent=error.message;
   start.disabled=false;stop.disabled=false;
