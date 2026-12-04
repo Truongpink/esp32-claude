@@ -357,17 +357,6 @@ esp_err_t StatusHandler(httpd_req_t* req) {
     cJSON_AddNumberToObject(root, "gemini_status_age_ms", static_cast<double>(gemini.age_ms));
     cJSON_AddBoolToObject(root, "network_connected", wifi_connected);
 
-    nvs_stats_t nvs_stats{};
-    const esp_err_t nvs_stats_result = nvs_get_stats(nullptr, &nvs_stats);
-    cJSON_AddStringToObject(root, "nvs_status",
-                            nvs_stats_result == ESP_OK ? "ok" : esp_err_to_name(nvs_stats_result));
-    if (nvs_stats_result == ESP_OK) {
-        cJSON_AddNumberToObject(root, "nvs_total_entries", nvs_stats.total_entries);
-        cJSON_AddNumberToObject(root, "nvs_used_entries", nvs_stats.used_entries);
-        cJSON_AddNumberToObject(root, "nvs_free_entries", nvs_stats.free_entries);
-        cJSON_AddNumberToObject(root, "nvs_namespace_count", nvs_stats.namespace_count);
-    }
-
     // Read-only partition diagnostics. These values describe the partition table
     // actually running on the device; they do not modify flash or NVS.
     auto add_partition_info = [root](const char* prefix, const esp_partition_t* partition) {
