@@ -22,8 +22,8 @@
 | Route | Purpose | Notes |
 |---|---|---|
 | GET /api/status | IP, SSID, Gemini enabled/key-configured state, runtime diagnostics and firmware/partition metadata | API key must never be returned |
-| GET /api/wifi/scan | Scan nearby 2.4 GHz access points while station mode is connected | Bounded result list; rejects while audio, BLE scan or firmware operation is active |
-| GET /api/wifi/scan?probe=1 | Detect station-mode Wi-Fi API availability | Does not start a radio scan |
+| POST /api/wifi/scan | Scan nearby 2.4 GHz access points while station mode is connected | Bounded result list; same-origin required; rejects while audio, BLE scan or firmware operation is active |
+| POST /api/wifi/scan?probe=1 | Detect station-mode Wi-Fi API availability | Does not start a radio scan; same-origin required |
 | POST /api/wifi/config | Save a new SSID/password and restart station connection | Same-origin browser request required; old saved networks remain fallback candidates |
 | GET /api/config | Gemini model and system prompt/config | Secret excluded |
 | POST /api/config | Save Gemini configuration to NVS | Blank key preserves stored key |
