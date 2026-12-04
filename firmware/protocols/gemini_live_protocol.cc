@@ -90,6 +90,7 @@ std::string PrintJson(cJSON* root) {
 }
 }
 GeminiLiveProtocol::GeminiLiveProtocol(AudioService& audio)
+    : audio_service_(audio) {
     event_group_ = xEventGroupCreate();
 }
 GeminiLiveProtocol::~GeminiLiveProtocol() {
@@ -124,8 +125,6 @@ bool GeminiLiveProtocol::SendSetup() {
     cJSON* instruction = cJSON_AddObjectToObject(setup, "systemInstruction");
     cJSON* parts = cJSON_AddArrayToObject(instruction, "parts"); cJSON* part = cJSON_CreateObject();
     cJSON_AddStringToObject(part, "text", setup_instruction.c_str()); cJSON_AddItemToArray(parts, part);
-    // Keep audio setup unchanged. ECC search is a separate function-declaration
-    // tool family; native googleSearch is intentionally not mixed into this setup.
     std::string msg = PrintJson(root);
     cJSON_Delete(root);
     if (msg.empty()) return false;
