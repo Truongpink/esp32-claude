@@ -116,6 +116,18 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 .overview-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}.overview-action{min-width:0;min-height:66px;border-radius:14px;text-decoration:none;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:11px;font-weight:800;border:1px solid rgba(255,255,255,.1);box-shadow:0 7px 17px rgba(0,0,0,.2);transition:transform .16s,filter .16s}.overview-action span{font-size:21px;line-height:1}.overview-action:active{transform:scale(.96);filter:brightness(1.16)}.action-red{background:linear-gradient(145deg,#9f1e2a,#c52c27)}.action-orange{background:linear-gradient(145deg,#d64a12,#f77a1b)}.action-dark{background:linear-gradient(145deg,#3a2425,#5b3022)}
 .status-alert{white-space:pre-wrap;padding:12px 14px;margin:0 0 13px;border:1px solid rgba(255,100,100,.32);border-radius:13px;background:rgba(91,23,26,.35);color:#ffb4a8;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
 .audio-settings-card{margin:8px 0 20px;padding:17px;border:1px solid rgba(255,106,0,.23);border-radius:18px;background:linear-gradient(145deg,rgba(43,27,28,.9),rgba(20,17,18,.96))}.audio-settings-card label{margin:14px 0 5px}.range-row{display:flex;align-items:center;gap:12px}.range-row input{flex:1;min-width:0;accent-color:#ff6a00}.range-row strong{min-width:76px;text-align:right;color:#ffb15c;font-size:12px}.audio-save{margin-top:14px;min-width:145px}
+/* Gemini: compact status/audio layout; stack naturally on phones */
+.gemini-top-grid{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:12px;align-items:stretch;margin:8px 0 18px}
+.gemini-top-grid .gemini-live-card,.gemini-top-grid .audio-settings-card{min-width:0;margin:0;padding:15px}
+.gemini-top-grid .gemini-live-card{display:flex;flex-direction:column;justify-content:center;gap:12px}
+.gemini-top-grid .gemini-bot-icon{width:58px;height:58px;margin:0 auto 2px;font-size:32px;border-radius:18px}
+.gemini-top-grid .audio-settings-card .overview-card-title{margin-bottom:8px}
+.gemini-top-grid .audio-settings-card label{margin:10px 0 4px}
+.gemini-top-grid .range-row input{min-height:34px;padding:4px 0;box-shadow:none}
+.gemini-top-grid .audio-save{margin-top:10px}
+#geminiSection #config{padding-top:4px}
+@media(max-width:620px){.gemini-top-grid{grid-template-columns:1fr;gap:10px}.gemini-top-grid .gemini-live-card{padding:13px}.gemini-top-grid .gemini-bot-icon{width:48px;height:48px;font-size:27px}.gemini-top-grid .audio-settings-card{padding:13px}}
+
 @media(max-width:520px){.overview-heading{align-items:flex-start;flex-direction:column;gap:8px}.overview-grid{grid-template-columns:1fr;gap:10px}.overview-card-wide{grid-column:auto}.overview-card{padding:14px}.overview-actions{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}.overview-action{min-height:62px;font-size:10px}.overview-metrics{gap:7px}.overview-metric{padding:9px}.overview-metric-value{font-size:12px}}
 
 
@@ -224,6 +236,7 @@ section{border-color:rgba(255,116,48,.42);box-shadow:0 15px 38px rgba(0,0,0,.34)
 
 <section id="geminiSection" class="hidden">
 <h2>Gemini Live</h2>
+<div class="gemini-top-grid">
 <div class="gemini-live-card" aria-live="polite">
  <div class="gemini-bot-icon" aria-hidden="true">🤖</div>
  <div class="gemini-live-status">
@@ -240,6 +253,7 @@ section{border-color:rgba(255,116,48,.42);box-shadow:0 15px 38px rgba(0,0,0,.34)
  <div class="range-row"><input id="microphoneGain" type="range" min="1" max="10" step="1" value="5"><strong id="microphoneGainValue">Mức 5 · mặc định</strong></div>
  <button id="saveAudio" class="audio-save" type="button">Lưu âm thanh</button>
  <div id="audioResult" role="status" aria-live="polite"></div>
+</div>
 </div>
 <form id="config">
 <label for="key">Gemini API key</label>
@@ -879,29 +893,54 @@ function renderOverview(status){
  ].join('');
  $('overviewUpdated').textContent='Cập nhật '+new Date().toLocaleTimeString('vi-VN');
 }
-function syncAudioControls(status){
- const volume=Number(status.speaker_volume??70),gain=Number(status.microphone_gain??5);
+let audioControlRevision=0,audioDraftDirty=false,audioSaveInFlight=false;
+function renderAudioControlValues(volume,gain){
  $('speakerVolume').value=volume;$('speakerVolumeValue').textContent=volume+'%';
  $('microphoneGain').value=gain;$('microphoneGainValue').textContent='Mức '+gain+(gain===5?' · mặc định':' · mức nhạy '+gain);
 }
+function syncAudioControls(status,requestRevision){
+ // Polling must never overwrite a value edited or saved after this request began.
+ if(requestRevision!==audioControlRevision||audioDraftDirty||audioSaveInFlight)return;
+ const volume=Number(status.speaker_volume??70),gain=Number(status.microphone_gain??5);
+ if(Number.isInteger(volume)&&volume>=0&&volume<=100&&Number.isInteger(gain)&&gain>=1&&gain<=10){
+  renderAudioControlValues(volume,gain);
+ }
+}
 $('speakerVolume').addEventListener('input',()=>{
+ audioControlRevision++;audioDraftDirty=true;
  $('speakerVolumeValue').textContent=$('speakerVolume').value+'%';
+ $('audioResult').textContent='Có thay đổi chưa lưu.';
 });
 $('microphoneGain').addEventListener('input',()=>{
+ audioControlRevision++;audioDraftDirty=true;
  const gain=Number($('microphoneGain').value);
  $('microphoneGainValue').textContent='Mức '+gain+(gain===5?' · mặc định':' · mức nhạy '+gain);
+ $('audioResult').textContent='Có thay đổi chưa lưu.';
 });
 $('saveAudio').addEventListener('click',async()=>{
- const button=$('saveAudio');button.disabled=true;$('audioResult').textContent='Đang lưu cấu hình âm thanh...';
+ const button=$('saveAudio');
+ const requestedVolume=Number($('speakerVolume').value),requestedGain=Number($('microphoneGain').value);
+ audioControlRevision++;audioDraftDirty=true;audioSaveInFlight=true;
+ button.disabled=true;$('audioResult').textContent='Đang lưu cấu hình âm thanh...';
  try{
   const response=await fetch('/api/audio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-   speaker_volume:Number($('speakerVolume').value),microphone_gain:Number($('microphoneGain').value)
+   speaker_volume:requestedVolume,microphone_gain:requestedGain
   })});
   const data=await response.json();if(!response.ok)throw Error(data.error||'HTTP '+response.status);
-  $('audioResult').textContent=data.message||'Đã lưu cấu hình âm thanh.';
-  await loadAdmin(false);
- }catch(error){$('audioResult').textContent='Không lưu được cấu hình âm thanh: '+error.message;}
- finally{button.disabled=false;}
+  const savedVolume=Number(data.speaker_volume),savedGain=Number(data.microphone_gain);
+  if(!Number.isInteger(savedVolume)||savedVolume<0||savedVolume>100||
+     !Number.isInteger(savedGain)||savedGain<1||savedGain>10){
+   throw Error('ESP32 không trả về giá trị đã lưu hợp lệ.');
+  }
+  renderAudioControlValues(savedVolume,savedGain);
+  audioDraftDirty=false;
+  $('audioResult').textContent=(data.message||'Đã lưu cấu hình âm thanh.')+' Giá trị ESP32 xác nhận: loa '+savedVolume+'%, micro mức '+savedGain+'.';
+ }catch(error){
+  audioDraftDirty=true;
+  $('audioResult').textContent='Không lưu được cấu hình âm thanh: '+error.message+' Giá trị anh vừa chọn vẫn được giữ trên thanh kéo để thử lại.';
+ }finally{
+  audioSaveInFlight=false;button.disabled=false;
+ }
 });
 let geminiLogCopyText='';
 function geminiLogLine(entry){
@@ -1051,6 +1090,7 @@ async function loadGeminiModels(refresh=false){
 $('refreshModels').addEventListener('click',()=>loadGeminiModels(true));
 async function loadAdmin(loadConfig=false){
  if(otaInProgress||otaRestartPending||statusRequestInFlight)return;
+ const audioRevisionAtRequest=audioControlRevision;
  statusRequestInFlight=true;
  let status;
  try{
@@ -1090,7 +1130,7 @@ async function loadAdmin(loadConfig=false){
  renderOverview(status);
  $('status').classList.add('hidden');
  renderGeminiLiveStatus(status);
- syncAudioControls(status);
+ syncAudioControls(status,audioRevisionAtRequest);
  if(loadConfig&&!otaInProgress&&!otaRestartPending){
   try{
    const r=await fetch('/api/config',{cache:'no-store'});
