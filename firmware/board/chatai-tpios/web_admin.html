@@ -118,6 +118,17 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 .audio-settings-card{margin:8px 0 20px;padding:17px;border:1px solid rgba(255,106,0,.23);border-radius:18px;background:linear-gradient(145deg,rgba(43,27,28,.9),rgba(20,17,18,.96))}.audio-settings-card label{margin:14px 0 5px}.range-row{display:flex;align-items:center;gap:12px}.range-row input{flex:1;min-width:0;accent-color:#ff6a00}.range-row strong{min-width:76px;text-align:right;color:#ffb15c;font-size:12px}.audio-save{margin-top:14px;min-width:145px}
 @media(max-width:520px){.overview-heading{align-items:flex-start;flex-direction:column;gap:8px}.overview-grid{grid-template-columns:1fr;gap:10px}.overview-card-wide{grid-column:auto}.overview-card{padding:14px}.overview-actions{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}.overview-action{min-height:62px;font-size:10px}.overview-metrics{gap:7px}.overview-metric{padding:9px}.overview-metric-value{font-size:12px}}
 
+
+/* TPIOS refinement: compact brand, brighter borders, organized wireless controls */
+.brand-title{font-size:clamp(25px,5vw,32px);letter-spacing:.015em;line-height:1.05;text-shadow:0 0 18px rgba(255,106,0,.24)}
+header{padding-top:20px;padding-bottom:18px;border-color:rgba(255,106,0,.58);box-shadow:0 18px 48px rgba(0,0,0,.48),0 0 0 1px rgba(255,106,0,.12),inset 0 1px rgba(255,190,140,.12)}
+section{border-color:rgba(255,116,48,.42);box-shadow:0 15px 38px rgba(0,0,0,.34),0 0 0 1px rgba(198,40,40,.09),inset 0 1px rgba(255,180,130,.08)}
+.overview-card,.audio-settings-card{border-color:rgba(255,116,48,.38)}
+.wifi-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:15px}.wifi-heading h2{margin:0 0 4px;font-size:22px}.wifi-lead{margin:0;font-size:12px}.wifi-heading-mark{width:42px;height:42px;display:grid;place-items:center;border:1px solid rgba(255,106,0,.45);border-radius:14px;color:#ffb15c;background:linear-gradient(145deg,rgba(198,40,40,.28),rgba(255,106,0,.16));font-size:24px;box-shadow:0 0 18px rgba(255,106,0,.1)}
+.wifi-panel{margin:12px 0;padding:15px;border:1px solid rgba(255,120,55,.42);border-radius:17px;background:linear-gradient(145deg,rgba(43,27,28,.92),rgba(19,16,17,.96));box-shadow:0 9px 24px rgba(0,0,0,.24),inset 0 1px rgba(255,190,145,.06)}.wifi-panel-title{display:flex;align-items:center;gap:11px;margin-bottom:12px}.wifi-panel-title h3{margin:0;color:#fff;font-size:15px}.wifi-panel-title small{display:block;margin-top:3px;font-size:11px}.wifi-panel-icon{width:38px;height:38px;flex:0 0 38px;display:grid;place-items:center;border-radius:12px;color:white;font-size:21px}.wifi-red{background:linear-gradient(145deg,#9f1e2a,#d33b26);box-shadow:0 5px 14px rgba(198,40,40,.2)}.wifi-orange{background:linear-gradient(145deg,#d84a12,#ff8a24);box-shadow:0 5px 14px rgba(255,106,0,.18)}
+.wifi-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.wifi-metrics .overview-metric{background:rgba(8,8,10,.42);border-color:rgba(255,140,85,.16)}.wifi-metrics .overview-metric:first-child{grid-column:1/-1}.wifi-empty{grid-column:1/-1;color:#b8a9a5;font-size:12px}.wifi-description{margin:0 0 12px;font-size:12px}.wifi-scan-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.wifi-scan-button,.wifi-stop-button,.wifi-connect-button{margin:0;min-height:43px;border-radius:12px;padding:10px 14px}.wifi-scan-button{display:inline-flex;align-items:center;gap:7px;background:linear-gradient(110deg,#a91f2b,#f06a17);border:1px solid rgba(255,177,92,.42)}.wifi-scan-button span{font-size:18px}.wifi-stop-button{background:linear-gradient(120deg,#392426,#5a3028);border:1px solid rgba(255,140,95,.3)}.wifi-inline-hint{font-size:11px;color:#c5aaa0}.wifi-connect-button{margin-top:14px;min-width:160px}.wifi-help{border-color:rgba(255,177,92,.42);background:linear-gradient(145deg,rgba(52,31,21,.92),rgba(23,18,17,.96))}.wifi-help p,.wifi-help li{font-size:12px;line-height:1.65}.wifi-help ol{padding-left:20px;margin:8px 0 12px}.wifi-help li{margin:5px 0}.wifi-help strong{color:#ffb15c}.wifi-help>small{display:block;border-top:1px solid rgba(255,177,92,.18);padding-top:9px}.wifi-panel label{margin-top:12px}.wifi-panel select,.wifi-panel input{border-color:rgba(255,132,75,.35);background:rgba(10,9,10,.88)}#wifiResult{font-size:12px;overflow-wrap:anywhere}.bluetooth-panel{border-color:rgba(198,40,40,.5)}.bluetooth-status{margin-top:12px;padding:11px 12px;border-radius:12px;background:rgba(9,9,11,.48);border:1px solid rgba(255,130,75,.2);color:#ffcfb4;font-size:12px;line-height:1.55}.bluetooth-devices{margin-top:10px}.bluetooth-device{padding:11px 2px;border-bottom:1px solid rgba(255,132,75,.19)}.bluetooth-device strong{color:#fff;font-size:13px}.bluetooth-device small{font-size:11px}.bluetooth-meta{overflow-wrap:anywhere}.wifi-scan-button:disabled,.wifi-stop-button:disabled{opacity:.5;filter:saturate(.5)}
+@media(max-width:520px){.brand-title{font-size:27px}header{padding-top:17px;padding-bottom:15px}.wifi-panel{padding:13px}.wifi-metrics{gap:7px}.wifi-metrics .overview-metric{padding:9px}.wifi-metrics .overview-metric-value{font-size:12px}.wifi-heading h2{font-size:20px}.wifi-scan-row{align-items:stretch}.wifi-scan-button,.wifi-stop-button{flex:1;justify-content:center}.wifi-inline-hint{width:100%}}
+
 </style>
 </head>
 <body>
@@ -128,32 +139,39 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 </header>
 
 <section id="wifiSection" class="hidden">
-<h2>Kết nối · Wi-Fi & Bluetooth</h2>
-<div id="wifiStatusPanel" class="hidden">
-<h3>Trạng thái Wi-Fi thực tế</h3>
-<div id="wifiLiveStatus" class="wifi-status" role="status" aria-live="polite">Đang lấy trạng thái từ ESP32...</div>
+<div class="wifi-heading"><div><div class="eyebrow">KẾT NỐI THIẾT BỊ</div><h2>Wi-Fi & Bluetooth</h2><p class="wifi-lead">Theo dõi kết nối và quản lý thiết bị không dây</p></div><span class="wifi-heading-mark">⌁</span></div>
+<div id="wifiStatusPanel" class="wifi-panel">
+ <div class="wifi-panel-title"><span class="wifi-panel-icon wifi-red">⌁</span><div><h3>Kết nối Wi-Fi hiện tại</h3><small>Dữ liệu trực tiếp từ ESP32-S3</small></div></div>
+ <div id="wifiLiveStatus" class="wifi-metrics" role="status" aria-live="polite"><div class="wifi-empty">Đang lấy trạng thái từ ESP32...</div></div>
 </div>
-<div id="wifiProvisioningPanel">
-<p>Chọn mạng Wi-Fi nhà để thiết bị kết nối Internet.</p>
-<label for="networks">Mạng Wi-Fi tìm thấy</label>
-<select id="networks"><option value="">Đang quét mạng...</option></select>
-<button id="refresh" class="secondary" type="button">Quét lại</button>
-<label for="ssid">Tên Wi-Fi (SSID)</label>
-<input id="ssid" maxlength="32" autocomplete="off" placeholder="Nhập tên Wi-Fi">
-<label for="password">Mật khẩu Wi-Fi</label>
-<input id="password" type="password" maxlength="64" autocomplete="off" placeholder="Mật khẩu mạng">
-<button id="connect" type="button">Lưu và kết nối</button>
-<div id="wifiResult"></div>
+<div id="wifiProvisioningPanel" class="wifi-panel hidden">
+ <div class="wifi-panel-title"><span class="wifi-panel-icon wifi-orange">⌕</span><div><h3>Quét và lưu Wi-Fi mới</h3><small>Chỉ hoạt động trong chế độ cấu hình điểm truy cập</small></div></div>
+ <p class="wifi-description">Quét mạng gần thiết bị, chọn tên Wi-Fi rồi nhập mật khẩu để kiểm tra kết nối trước khi lưu.</p>
+ <div class="wifi-scan-row"><button id="refresh" class="wifi-scan-button" type="button"><span>⌕</span>Quét Wi-Fi</button><span id="wifiScanHint" class="wifi-inline-hint">Danh sách mạng sẽ hiện tại đây</span></div>
+ <label for="networks">Mạng Wi-Fi tìm thấy</label>
+ <select id="networks"><option value="">Chưa quét mạng</option></select>
+ <label for="ssid">Tên Wi-Fi (SSID)</label>
+ <input id="ssid" maxlength="32" autocomplete="off" placeholder="Chọn mạng hoặc nhập tên thủ công">
+ <label for="password">Mật khẩu Wi-Fi</label>
+ <input id="password" type="password" maxlength="64" autocomplete="off" placeholder="Nhập mật khẩu mạng">
+ <button id="connect" class="wifi-connect-button" type="button">Lưu và kết nối</button>
+ <div id="wifiResult" role="status" aria-live="polite"></div>
 </div>
-<div id="bluetoothSection" class="hidden">
-<h3>Bluetooth Low Energy (BLE)</h3>
-<p>ESP32-S3 quét BLE chủ động tối đa 6 giây để nhận thêm dữ liệu Scan Response (nếu thiết bị quảng bá). Không ghép đôi hoặc kết nối. Không quét được Bluetooth Classic; điện thoại chỉ xuất hiện khi đang phát BLE advertisement.</p>
-<div class="actions">
-<button id="bleStart" type="button">Bắt đầu quét</button>
-<button id="bleStop" class="secondary" type="button" disabled>Dừng quét</button>
+<div id="wifiSetupHelp" class="wifi-panel wifi-help hidden">
+ <div class="wifi-panel-title"><span class="wifi-panel-icon wifi-orange">⌁</span><div><h3>Đổi mạng Wi-Fi</h3><small>Cần mở chế độ cấu hình của ESP32</small></div></div>
+ <p>Web Admin đang chạy trên Wi-Fi nhà nên không thể gọi các API quét và lưu của trang cấu hình ban đầu. Để quét và lưu mạng mới:</p>
+ <ol><li>Giữ nút <strong>BOOT khoảng 2 giây</strong> để mở chế độ cấu hình Wi-Fi.</li><li>Trên iPhone, kết nối vào điểm phát Wi-Fi do ESP32 tạo ra.</li><li>Mở <strong>http://192.168.4.1</strong>. Khi trang cấu hình mở đúng chế độ, danh sách quét Wi-Fi và nút lưu sẽ hoạt động.</li></ol>
+ <small>Wi-Fi đang lưu trên thiết bị không bị thay đổi bởi thao tác mở hướng dẫn này.</small>
 </div>
-<div id="bluetoothStatus" role="status" aria-live="polite">Bluetooth chưa được khởi tạo.</div>
-<div id="bluetoothDevices" aria-live="polite" style="margin-top:10px">Chưa có thiết bị BLE.</div>
+<div id="bluetoothSection" class="wifi-panel bluetooth-panel hidden">
+ <div class="wifi-panel-title"><span class="wifi-panel-icon wifi-red">ᛒ</span><div><h3>Bluetooth LE</h3><small>Quét thiết bị phát tín hiệu BLE ở gần</small></div></div>
+ <p class="wifi-description">ESP32-S3 quét tối đa 6 giây. Tính năng này chỉ nhận tín hiệu quảng bá BLE, không ghép đôi và không quét Bluetooth Classic. Điện thoại chỉ xuất hiện nếu đang phát BLE advertisement.</p>
+ <div class="wifi-scan-row">
+  <button id="bleStart" class="wifi-scan-button" type="button"><span>⌕</span>Quét Bluetooth</button>
+  <button id="bleStop" class="wifi-stop-button" type="button" disabled>Dừng quét</button>
+ </div>
+ <div id="bluetoothStatus" class="bluetooth-status" role="status" aria-live="polite">Bluetooth chưa được khởi tạo.</div>
+ <div id="bluetoothDevices" class="bluetooth-devices" aria-live="polite">Chưa có thiết bị BLE.</div>
 </div>
 </section>
 
@@ -386,18 +404,28 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 const $=id=>document.getElementById(id);
 let otaInProgress=false,otaRestartPending=false,statusController=null,statusRequestInFlight=false,geminiLogsRequestInFlight=false;
 let wifiProvisioningAvailable=false,bluetoothAvailable=false,bluetoothRequestInFlight=false;
+function wifiSecurityName(mode){
+ return ({0:'Không mật khẩu',1:'WEP',2:'WPA',3:'WPA2',4:'WPA/WPA2',5:'WPA2 doanh nghiệp',6:'WPA3',7:'WPA2/WPA3',8:'WAPI',9:'OWE'})[Number(mode)]||'Bảo mật không rõ';
+}
 async function scanWifi(){
- const r=await fetch('/scan',{cache:'no-store'});
- if(!r.ok)throw Error('Wi-Fi scan unavailable');
- const data=await r.json(),list=$('networks');
- list.replaceChildren();
- for(const ap of data.aps||[]){
-  const option=document.createElement('option');
-  option.value=ap.ssid;option.textContent=ap.ssid+'  ('+ap.rssi+' dBm)';
-  list.appendChild(option);
- }
- if(!list.options.length){const o=document.createElement('option');o.value='';o.textContent='Chưa tìm thấy mạng';list.appendChild(o);}
- if(list.value)$('ssid').value=list.value;
+ const button=$('refresh');button.disabled=true;
+ $('wifiScanHint').textContent='Đang quét mạng gần thiết bị...';
+ try{
+  const r=await fetch('/scan',{cache:'no-store'});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(data.error||'Không quét được Wi-Fi (HTTP '+r.status+').');
+  const list=$('networks');list.replaceChildren();
+  for(const ap of data.aps||[]){
+   if(!ap.ssid)continue;
+   const option=document.createElement('option');
+   option.value=ap.ssid;
+   option.textContent=ap.ssid+' · '+Number(ap.rssi)+' dBm · '+wifiSecurityName(ap.authmode);
+   list.appendChild(option);
+  }
+  if(!list.options.length){const option=document.createElement('option');option.value='';option.textContent='Không tìm thấy mạng Wi-Fi';list.appendChild(option);}
+  if(list.value)$('ssid').value=list.value;
+  $('wifiScanHint').textContent='Tìm thấy '+(data.aps||[]).filter(ap=>ap.ssid).length+' mạng Wi-Fi.';
+ }finally{button.disabled=false;}
 }
 function renderBluetoothDevices(devices,scanning){
  const target=$('bluetoothDevices');target.replaceChildren();
@@ -478,18 +506,20 @@ $('networks').addEventListener('change',()=>{$('ssid').value=$('networks').value
 $('refresh').addEventListener('click',async()=>{
  $('wifiResult').textContent='Đang quét...';
  try{await scanWifi();$('wifiResult').textContent='Đã cập nhật danh sách mạng.';}
- catch(e){$('wifiResult').textContent=e.message;}
+ catch(e){$('wifiScanHint').textContent=e.message;$('wifiResult').textContent=e.message;}
 });
 $('connect').addEventListener('click',async()=>{
  const ssid=$('ssid').value.trim(),password=$('password').value;
  if(!ssid){$('wifiResult').textContent='Vui lòng chọn hoặc nhập tên Wi-Fi.';return;}
- $('connect').disabled=true;$('wifiResult').textContent='Đang thử kết nối Wi-Fi...';
+ if(ssid.length>32||password.length>64){$('wifiResult').textContent='Tên Wi-Fi tối đa 32 ký tự, mật khẩu tối đa 64 ký tự.';return;}
+ $('connect').disabled=true;$('wifiResult').textContent='Đang kiểm tra thông tin và thử kết nối...';
  try{
-  const r=await fetch('/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid,password})});
-  const data=await r.json();
-  if(!r.ok||!data.success)throw Error(data.error||'Không kết nối được Wi-Fi.');
-  $('wifiResult').textContent='Đã lưu Wi-Fi. Thiết bị đang chuyển sang mạng nhà...';
-  await fetch('/exit',{method:'POST'});
+  const r=await fetch('/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid,password}),cache:'no-store'});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok||!data.success)throw Error(data.error||'Không kết nối được Wi-Fi (HTTP '+r.status+'). Mạng đang lưu được giữ nguyên.');
+  $('wifiResult').textContent='ESP32 đã kết nối thử thành công và lưu mạng mới. Đang thoát chế độ cấu hình...';
+  const exitResponse=await fetch('/exit',{method:'POST',cache:'no-store'});
+  if(!exitResponse.ok)throw Error('Wi-Fi mới đã được lưu, nhưng ESP32 chưa xác nhận thoát chế độ cấu hình.');
  }catch(e){$('wifiResult').textContent=e.message;$('connect').disabled=false;}
 });
 function readZipEntry(fileBuffer){
@@ -750,16 +780,15 @@ function renderGeminiLiveStatus(status){
 }
 function renderWifiStatus(status){
  const connected=status.wifi_connected===true;
- const lines=[
-  'Trạng thái: '+(connected?'Đã kết nối':'Chưa kết nối'),
-  'SSID: '+(connected?(status.ssid||'Không có dữ liệu'):'—'),
-  'Địa chỉ IP: '+(connected?(status.ip||'Chưa được cấp'):'—'),
-  'Gateway: '+(connected?(status.gateway||'Chưa có dữ liệu'):'—'),
-  'Subnet mask: '+(connected?(status.netmask||'Chưa có dữ liệu'):'—'),
-  'RSSI: '+(connected&&Number.isFinite(Number(status.wifi_rssi))?Number(status.wifi_rssi)+' dBm':'—'),
-  'MAC Wi-Fi: '+(status.wifi_mac||'Không có dữ liệu')
- ];
- $('wifiLiveStatus').textContent=lines.join('\n');
+ $('wifiLiveStatus').innerHTML=[
+  overviewMetric('Trạng thái',connected?'Đã kết nối':'Mất kết nối','',connected?'metric-good':'metric-bad'),
+  overviewMetric('Tên mạng',connected?(status.ssid||'Không có dữ liệu'):'—'),
+  overviewMetric('Địa chỉ IP',connected?(status.ip||'Chưa được cấp'):'—'),
+  overviewMetric('Gateway',connected?(status.gateway||'Chưa có dữ liệu'):'—'),
+  overviewMetric('Subnet mask',connected?(status.netmask||'Chưa có dữ liệu'):'—'),
+  overviewMetric('Cường độ tín hiệu',connected&&Number.isFinite(Number(status.wifi_rssi))?Number(status.wifi_rssi)+' dBm':'—'),
+  overviewMetric('Địa chỉ MAC',status.wifi_mac||'Không có dữ liệu')
+ ].join('');
  $('wifiStatusPanel').classList.remove('hidden');
 }
 function formatBytes(value){
@@ -1146,10 +1175,12 @@ $('config').addEventListener('submit',async e=>{
  try{
   await scanWifi();wifiProvisioningAvailable=true;
   $('wifiProvisioningPanel').classList.remove('hidden');
+  $('wifiSetupHelp').classList.add('hidden');
   $('wifiSection').classList.remove('hidden');
  }catch(e){
   wifiProvisioningAvailable=false;
   $('wifiProvisioningPanel').classList.add('hidden');
+  $('wifiSetupHelp').classList.remove('hidden');
  }
  const bleAvailable=await refreshBluetooth();
  if(bleAvailable)$('wifiSection').classList.remove('hidden');
