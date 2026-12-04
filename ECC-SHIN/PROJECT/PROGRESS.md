@@ -10,7 +10,7 @@
 
 - Added station-mode Web Admin Wi-Fi discovery at `GET /api/wifi/scan`, including a non-scanning capability probe, and network save at `POST /api/wifi/config`.
 - The pinned `78/esp-wifi-connect` station component receives its manual-scan patch in `scripts/patch_wifi_portal.py`, after `idf.py reconfigure` installs managed components. Manual scan completion is isolated from the existing saved-network reconnect queue.
-- Station network saves use the existing `SsidManager` NVS namespace and preserve other saved SSIDs as fallback candidates; a delayed station restart applies the new priority network.
+- Station network saves use the existing `SsidManager` NVS namespace through a station-specific candidate method; other saved networks and the previous password for the same SSID remain fallback candidates. A delayed station restart applies the new priority credential.
 - BLE browser start/stop now use strict same-origin Origin/Host validation against the device IP and supported mDNS names. BLE start is rejected while XiaoZhi/Gemini audio is active.
 - BLE cancellation no longer marks the scan finished before NimBLE reports discovery completion. Wi-Fi and BLE scan operations are serialized against each other and firmware operations.
 - Web Admin JavaScript now selects AP provisioning endpoints in AP mode and station-mode APIs in normal Web Admin mode. Visual layout and OTA code paths were not changed.
