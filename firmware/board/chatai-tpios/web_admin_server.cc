@@ -58,6 +58,7 @@ httpd_handle_t server = nullptr;
 std::mutex server_mutex;
 std::atomic<bool> restart_requested{false};
 std::atomic<bool> restart_armed{false};
+std::atomic<bool> wifi_reconnect_pending{false};
 std::mutex gemini_status_mutex;
 GeminiRuntimeStatus gemini_runtime_status;
 struct GeminiDiagnosticEntry { uint64_t time_ms; std::string event; std::string detail; };
@@ -1097,8 +1098,8 @@ esp_err_t WifiScanHandler(httpd_req_t* req) {
     }
 
     std::unique_lock<std::mutex> operation_lock(ota_mutex, std::try_to_lock);
-    if (!operation_lock.owns_lock()) {
-        SendError(req, "409 Conflict", "Wi-Fi scan is paused while a firmware operation is active.");
+    if (!operation_lock.owns_lock() || wifi_reconnect_pending.load()) {
+        SendError(req, "409 Conflict", "Wi-Fi scan is paused while a firmware or network change is active.");
         return ESP_OK;
     }
     if (!wifi.IsConnected()) {
@@ -1137,14 +1138,19 @@ esp_err_t WifiScanHandler(httpd_req_t* req) {
 
 void WifiReconnectTask(void*) {
     vTaskDelay(pdMS_TO_TICKS(1800));
+    auto& wifi = WifiManager::GetInstance();
     {
         // Serialize the station restart against OTA without changing OTA behavior.
         std::lock_guard<std::mutex> operation_lock(ota_mutex);
-        auto& wifi = WifiManager::GetInstance();
         wifi.StopStation();
         vTaskDelay(pdMS_TO_TICKS(250));
         wifi.StartStation();
     }
+    // Keep Wi-Fi/BLE scan controls paused until station reconnection settles.
+    for (int attempt = 0; attempt < 60 && !wifi.IsConnected(); ++attempt) {
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
+    wifi_reconnect_pending.store(false);
     vTaskDelete(nullptr);
 }
 
@@ -1224,7 +1230,13 @@ esp_err_t WifiConfigPostHandler(httpd_req_t* req) {
     SsidManager::GetInstance().AddSsid(ssid, password, 0);
     std::fill(password.begin(), password.end(), '\0');
 
+    bool expected_pending = false;
+    if (!wifi_reconnect_pending.compare_exchange_strong(expected_pending, true)) {
+        SendError(req, "409 Conflict", "A Wi-Fi network change is already pending.");
+        return ESP_OK;
+    }
     if (xTaskCreate(WifiReconnectTask, "wifi_reconnect", 4096, nullptr, 4, nullptr) != pdPASS) {
+        wifi_reconnect_pending.store(false);
         SendError(req, "503 Service Unavailable",
                   "Wi-Fi credentials were saved, but automatic reconnection could not be scheduled. Restart the ESP32 to apply them.");
         return ESP_OK;
@@ -1283,6 +1295,10 @@ esp_err_t BluetoothDevicesHandler(httpd_req_t* req) {
 esp_err_t BluetoothScanStartHandler(httpd_req_t* req) {
     if (!IsSameOriginBrowserRequest(req)) {
         SendError(req, "403 Forbidden", "Cross-origin request rejected");
+        return ESP_OK;
+    }
+    if (wifi_reconnect_pending.load()) {
+        SendError(req, "409 Conflict", "Bluetooth scanning is paused while Wi-Fi reconnects.");
         return ESP_OK;
     }
 
