@@ -122,6 +122,7 @@ bool GeminiLiveProtocol::SendSetup() {
     cJSON* speech = cJSON_AddObjectToObject(gen, "speechConfig");
     cJSON* voice = cJSON_AddObjectToObject(speech, "voiceConfig");
     cJSON* prebuilt = cJSON_AddObjectToObject(voice, "prebuiltVoiceConfig"); cJSON_AddStringToObject(prebuilt, "voiceName", "Kore");
+    const std::string setup_instruction = system_instruction_;
     cJSON* instruction = cJSON_AddObjectToObject(setup, "systemInstruction");
     cJSON* parts = cJSON_AddArrayToObject(instruction, "parts"); cJSON* part = cJSON_CreateObject();
     cJSON_AddStringToObject(part, "text", setup_instruction.c_str()); cJSON_AddItemToArray(parts, part);
