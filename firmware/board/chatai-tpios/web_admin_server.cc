@@ -1067,7 +1067,7 @@ esp_err_t RestartHandler(httpd_req_t* req) {
 }
 
 esp_err_t WifiScanHandler(httpd_req_t* req) {
-    if (!IsSameOrigin(req)) {
+    if (!IsSameOriginBrowserRequest(req)) {
         SendError(req, "403 Forbidden", "Cross-origin Wi-Fi scan rejected");
         return ESP_OK;
     }
@@ -1766,7 +1766,7 @@ void WebAdminServer::Start() {
     }
 
     const httpd_uri_t routes[] = {
-        {.uri = "/api/wifi/scan", .method = HTTP_GET, .handler = WifiScanHandler, .user_ctx = nullptr},
+        {.uri = "/api/wifi/scan", .method = HTTP_POST, .handler = WifiScanHandler, .user_ctx = nullptr},
         {.uri = "/api/wifi/config", .method = HTTP_POST, .handler = WifiConfigPostHandler, .user_ctx = nullptr},
         {.uri = "/api/bluetooth/status", .method = HTTP_GET, .handler = BluetoothStatusHandler, .user_ctx = nullptr},
         {.uri = "/api/bluetooth/devices", .method = HTTP_GET, .handler = BluetoothDevicesHandler, .user_ctx = nullptr},
