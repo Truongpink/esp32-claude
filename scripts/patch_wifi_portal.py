@@ -47,6 +47,55 @@ def main() -> None:
             raise SystemExit(f"Expected exactly one Wi-Fi scan patch anchor in {path}; found {count}.")
         path.write_text(current.replace(old, new, 1), encoding="utf-8")
 
+    # Station-mode saves keep the previous password for an existing SSID as
+    # a fallback until the new credential actually connects.
+    ssid_manager_header = component / "include" / "ssid_manager.h"
+    ssid_manager_source = component / "ssid_manager.cc"
+    if not ssid_manager_header.is_file() or not ssid_manager_source.is_file():
+        raise SystemExit("Expected ssid_manager.h/.cc in the selected esp-wifi-connect component.")
+    replace_once(
+        ssid_manager_header,
+        "    void AddSsid(const std::string& ssid, const std::string& password, uint8_t channel = 0);\n",
+        "    void AddSsid(const std::string& ssid, const std::string& password, uint8_t channel = 0);\n"
+        "    void AddSsidCandidate(const std::string& ssid, const std::string& password, uint8_t channel = 0);\n",
+    )
+    candidate_method = (
+        "void SsidManager::AddSsidCandidate(const std::string& ssid, const std::string& password, uint8_t channel) {\n"
+        "    auto same = std::find_if(ssid_list_.begin(), ssid_list_.end(),\n"
+        "        [&](const SsidItem& item) { return item.ssid == ssid && item.password == password; });\n"
+        "    if (same != ssid_list_.end()) {\n"
+        "        SsidItem item = *same;\n"
+        "        if (channel != 0) item.channel = channel;\n"
+        "        ssid_list_.erase(same);\n"
+        "        ssid_list_.insert(ssid_list_.begin(), item);\n"
+        "        SaveToNvs();\n"
+        "        return;\n"
+        "    }\n"
+        "\n"
+        "    if (ssid_list_.size() >= MAX_WIFI_SSID_COUNT) {\n"
+        "        auto remove = ssid_list_.end();\n"
+        "        for (auto it = ssid_list_.end(); it != ssid_list_.begin();) {\n"
+        "            --it;\n"
+        "            if (it->ssid != ssid) { remove = it; break; }\n"
+        "        }\n"
+        "        if (remove == ssid_list_.end()) {\n"
+        "            remove = ssid_list_.end();\n"
+        "            --remove;\n"
+        "        }\n"
+        "        ssid_list_.erase(remove);\n"
+        "    }\n"
+        "    ssid_list_.insert(ssid_list_.begin(), {ssid, password, channel});\n"
+        "    SaveToNvs();\n"
+        "}\n"
+        "\n"
+    )
+    if candidate_method not in ssid_manager_source.read_text(encoding="utf-8"):
+        replace_once(
+            ssid_manager_source,
+            "void SsidManager::UpdateSsidChannel(const std::string& ssid, uint8_t channel) {\n",
+            candidate_method + "void SsidManager::UpdateSsidChannel(const std::string& ssid, uint8_t channel) {\n",
+        )
+
     header_text = wifi_station_header.read_text(encoding="utf-8")
     if "#include <esp_err.h>" not in header_text:
         replace_once(
