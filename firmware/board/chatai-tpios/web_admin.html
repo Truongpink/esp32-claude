@@ -183,6 +183,31 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
 .ota-device-actions{margin-top:20px;padding-top:15px;border-top:1px solid rgba(255,106,0,.18)}
 @media(max-width:520px){header{padding:17px 16px 16px}.tpios-led-dot{width:6px;height:6px}.dock{width:calc(100% - 16px);bottom:calc(7px + env(safe-area-inset-bottom));padding:7px 5px;gap:3px}.dock a{min-height:54px;font-size:9px;gap:4px}.dock .dock-icon{font-size:19px}.ota-card{padding:13px}.ota-log-details summary{padding:14px 40px 14px 14px}}
 @media(prefers-reduced-motion:reduce){.tpios-led-dot{animation:none!important;opacity:.75;transform:none}.dock a{transition:none!important}}
+
+/* Dock RGB spectrum + compact OTA and action controls */
+.dock:before{
+ background:linear-gradient(105deg,#ff315d 0%,#ff8a28 16%,#ffe45c 31%,#55ed9b 46%,#42dfff 61%,#7772ff 76%,#e66bff 90%,#ff315d 100%);
+ background-size:320% 100%;
+ animation:dock-spectrum-flow 7s linear infinite;
+ opacity:1;
+}
+.dock{box-shadow:0 0 0 1px rgba(255,255,255,.08),0 0 20px rgba(255,74,118,.18),0 0 34px rgba(66,223,255,.16),0 16px 48px rgba(0,0,0,.55),inset 0 1px rgba(255,255,255,.12)}
+@keyframes dock-spectrum-flow{0%{background-position:0% 50%}100%{background-position:320% 50%}}
+.ota-firmware-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#otaFirmwareInfo .overview-metric{padding:10px 11px}
+#otaFirmwareInfo .overview-metric-label{font-size:10px}
+#otaFirmwareInfo .overview-metric-value{font-size:12px;line-height:1.4}
+#otaFirmwareInfo .overview-metric-detail{font-size:10px;line-height:1.4}
+.ota-log-content>.actions,.ota-device-actions .actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.ota-log-content>.actions button,.ota-device-actions .actions button{width:100%;min-width:0;min-height:39px;margin:0;padding:8px 5px;border-radius:11px;font-size:11px;line-height:1.25;white-space:normal}
+.ota-log-content>.actions button:nth-child(1){background:linear-gradient(135deg,#087eae,#13b9d0);border-color:rgba(76,222,255,.35)}
+.ota-log-content>.actions button:nth-child(2){background:linear-gradient(135deg,#6336b7,#a34de0);border-color:rgba(199,145,255,.35)}
+.ota-log-content>.actions button:nth-child(3){background:linear-gradient(135deg,#a72b32,#e65a2e);border-color:rgba(255,142,107,.35)}
+.ota-device-actions .actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ota-device-actions .actions button:nth-child(1){background:linear-gradient(135deg,#087eae,#13b9d0);border-color:rgba(76,222,255,.35)}
+.ota-device-actions .actions button:nth-child(2){background:linear-gradient(135deg,#a72b32,#e65a2e);border-color:rgba(255,142,107,.35)}
+@media(max-width:520px){#otaFirmwareInfo .overview-metric{padding:9px}.ota-log-content>.actions,.ota-device-actions .actions{gap:6px}.ota-log-content>.actions button,.ota-device-actions .actions button{font-size:10px;padding:7px 3px;min-height:38px}}
+@media(prefers-reduced-motion:reduce){.dock:before{animation:none!important;background-position:50% 50%}}
 </style>
 </head>
 <body>
@@ -271,7 +296,7 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
 <div class="ota-heading"><div class="eyebrow">QUẢN LÝ PHẦN MỀM</div><h2>Firmware & OTA</h2><p class="ota-lead">Thông tin firmware đang chạy, phân vùng cài đặt và cập nhật phần mềm cho ESP32-S3.</p></div>
 <div class="ota-card">
  <div class="overview-card-title"><span class="overview-icon icon-orange">▣</span><div><h3>Firmware đang cài đặt</h3><small>Dữ liệu đọc trực tiếp từ ESP32 · chỉ đọc</small></div></div>
- <div id="otaFirmwareInfo" class="overview-metrics"><div class="overview-metric"><span class="overview-metric-label">Trạng thái</span><strong class="overview-metric-value">Đang tải thông tin...</strong></div></div>
+ <div id="otaFirmwareInfo" class="overview-metrics ota-firmware-grid"><div class="overview-metric"><span class="overview-metric-label">Trạng thái</span><strong class="overview-metric-value">Đang tải thông tin...</strong></div></div>
  <p class="ota-data-note">Tên firmware hiển thị là định danh được tạo từ phiên bản firmware trong chương trình; API hiện tại không lưu tên file ZIP/BIN gốc đã tải lên. Dung lượng từng phân vùng được đọc từ partition table thực tế.</p>
 </div>
 <div class="ota-card">
@@ -941,15 +966,16 @@ function renderOverview(status){
 }
 function renderOtaFirmwareInfo(status){
  const address=value=>Number.isFinite(Number(value))&&Number(value)>=0?'0x'+Number(value).toString(16).toUpperCase():'—';
+ const partitions=[
+  'OTA 0: '+formatBytes(status.ota0_partition_size)+' · '+address(status.ota0_partition_address),
+  'OTA 1: '+formatBytes(status.ota1_partition_size)+' · '+address(status.ota1_partition_address),
+  'OTA Data: '+formatBytes(status.otadata_partition_size)+' · '+address(status.otadata_partition_address)
+ ].join('  |  ');
  $('otaFirmwareInfo').innerHTML=[
-  overviewMetric('Phiên bản firmware',status.firmware_version||'Chưa có dữ liệu'),
-  overviewMetric('Tên định danh firmware',status.firmware_file||'Chưa có dữ liệu','Tên được tạo từ firmware_version'),
-  overviewMetric('Phân vùng đang chạy',status.running_partition||'Chưa xác định'),
-  overviewMetric('Phân vùng khởi động',status.boot_partition||'Chưa xác định'),
+  overviewMetric('Firmware',status.firmware_version||'Chưa có dữ liệu',status.firmware_file||'Chưa có định danh'),
+  overviewMetric('Phân vùng',status.running_partition||'Chưa xác định','Đang chạy · Boot: '+(status.boot_partition||'Chưa xác định')),
   overviewMetric('Trạng thái OTA',status.ota_state||'Chưa có dữ liệu'),
-  overviewMetric('OTA 0 · dung lượng',formatBytes(status.ota0_partition_size),'Địa chỉ '+address(status.ota0_partition_address)),
-  overviewMetric('OTA 1 · dung lượng',formatBytes(status.ota1_partition_size),'Địa chỉ '+address(status.ota1_partition_address)),
-  overviewMetric('OTA Data · dung lượng',formatBytes(status.otadata_partition_size),'Địa chỉ '+address(status.otadata_partition_address))
+  overviewMetric('Dung lượng phân vùng',partitions,'Đọc trực tiếp từ partition table')
  ].join('');
 }
 let audioControlRevision=0,audioDraftDirty=false,audioSaveInFlight=false;
