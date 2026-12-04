@@ -174,6 +174,19 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
  <div id="nvsStats" aria-live="polite">Đang đọc thống kê NVS...</div>
 </div>
 <form id="config">
+<div class="nvs-diagnostics">
+ <strong>ECC Shin · Tìm kiếm Internet</strong>
+ <p class="muted">Kết nối Gemini với ECC Shin Backend. Thông tin bí mật chỉ lưu trên ESP32; không hiển thị lại sau khi lưu.</p>
+ <label class="inline"><input id="eccUpdateSettings" type="checkbox"> Cập nhật cấu hình ECC Shin</label>
+ <label for="eccBackendUrl">ECC Backend URL (HTTPS)</label>
+ <input id="eccBackendUrl" type="url" autocomplete="url" placeholder="https://your-ecc-backend.example">
+ <label for="eccDeviceId">Device ID</label>
+ <input id="eccDeviceId" type="text" autocomplete="off" maxlength="128" placeholder="ID thiết bị đã được cấp quyền">
+ <label for="eccDeviceSecret">Device Secret</label>
+ <input id="eccDeviceSecret" type="password" autocomplete="new-password" maxlength="256" placeholder="Nhập secret được cấp cho thiết bị">
+ <small id="eccConfigStatus" role="status" aria-live="polite">Đang kiểm tra cấu hình ECC Shin...</small>
+ <small class="muted">Muốn lưu URL hoặc Device ID mới, hãy bật cập nhật và nhập Device Secret tương ứng (32–256 ký tự). Để trống phần này nếu chỉ lưu cấu hình Gemini.</small>
+</div>
 <label for="key">Gemini API key</label>
 <input id="key" type="password" autocomplete="off" placeholder="Để trống nếu muốn giữ key đã lưu">
 <small>API Key được lưu trên ESP32. Key hiện tại chỉ hiển thị dạng che thông tin.</small>
@@ -1003,6 +1016,14 @@ async function loadGeminiModels(refresh=false){
   if(button)button.disabled=false;
  }
 }
+function setEccConfigInputs(enabled){
+ ['eccBackendUrl','eccDeviceId','eccDeviceSecret'].forEach(id=>$(id).disabled=!enabled);
+}
+$('eccUpdateSettings').addEventListener('change',()=>{
+ setEccConfigInputs($('eccUpdateSettings').checked);
+ if($('eccUpdateSettings').checked)$('eccBackendUrl').focus();
+});
+setEccConfigInputs(false);
 $('refreshModels').addEventListener('click',()=>loadGeminiModels(true));
 async function loadAdmin(loadConfig=false){
  if(otaInProgress||otaRestartPending||statusRequestInFlight)return;
@@ -1081,6 +1102,14 @@ async function loadAdmin(loadConfig=false){
    if(!r.ok)throw Error('HTTP '+r.status);
    const cfg=await r.json();
    $('model').value=cfg.model;$('prompt').value=cfg.system_prompt;$('enabled').checked=cfg.enabled;
+   $('eccBackendUrl').value=cfg.ecc_backend_url||'';
+   $('eccDeviceId').value=cfg.ecc_device_id||'';
+   $('eccDeviceSecret').value='';
+   $('eccUpdateSettings').checked=false;
+   setEccConfigInputs(false);
+   $('eccConfigStatus').textContent=cfg.ecc_secret_configured
+    ?'ECC Shin: đã lưu Device Secret. Secret được che và không thể đọc lại.'
+    :'ECC Shin: chưa có Device Secret; cần cấu hình thông tin backend để bật tìm kiếm.';
    $('apiKeyStatus').textContent=cfg.key_configured?'API Key đang lưu: '+(cfg.api_key_hint||'••••••'):'Chưa lưu Gemini API Key.';
    await loadPromptProfile();
    await loadGeminiModels(false);
@@ -1168,10 +1197,33 @@ $('config').addEventListener('submit',async e=>{
   if(!confirm('Xóa API Key Gemini đang lưu trên ESP32? Gemini sẽ không thể kết nối cho đến khi nhập key mới.'))return;
   body.clear_api_key=true;
  }else if($('key').value)body.api_key=$('key').value;
+ if($('eccUpdateSettings').checked){
+  const backendUrl=$('eccBackendUrl').value.trim().replace(/\/+$/,'');
+  const deviceId=$('eccDeviceId').value.trim();
+  const deviceSecret=$('eccDeviceSecret').value;
+  if(!/^https:\/\//i.test(backendUrl)||backendUrl.length<12||backendUrl.length>200||/[\\s@?#]/.test(backendUrl)){
+   $('eccConfigStatus').textContent='Backend URL phải là HTTPS hợp lệ, không chứa userinfo, query hoặc fragment.';return;
+  }
+  if(!deviceId||deviceId.length>128||/\\s/.test(deviceId)){
+   $('eccConfigStatus').textContent='Device ID không hợp lệ (1–128 ký tự, không có khoảng trắng).';return;
+  }
+  if(deviceSecret.length<32||deviceSecret.length>256||/\\s/.test(deviceSecret)){
+   $('eccConfigStatus').textContent='Device Secret phải dài 32–256 ký tự và không có khoảng trắng.';return;
+  }
+  body.ecc_backend_url=backendUrl;
+  body.ecc_device_id=deviceId;
+  body.ecc_device_secret=deviceSecret;
+ }
  try{
   const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const data=await r.json();if(!r.ok)throw Error(data.error||'Không lưu được cấu hình');
   $('key').value='';$('clearKey').checked=false;
+  if($('eccUpdateSettings').checked){
+   $('eccDeviceSecret').value='';
+   $('eccUpdateSettings').checked=false;
+   setEccConfigInputs(false);
+   $('eccConfigStatus').textContent='Đã gửi cấu hình ECC Shin và firmware đã xác nhận lưu trong NVS.';
+  }
   $('result').textContent=data.message;
   await loadGeminiModels(true);
   await loadAdmin(true);
