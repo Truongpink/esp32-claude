@@ -971,7 +971,14 @@ bool IsSameOriginBrowserRequest(httpd_req_t* req) {
         return value;
     };
 
-    return normalize_authority(authority) == normalize_authority(host_value);
+    const std::string normalized_origin = normalize_authority(authority);
+    const std::string normalized_host = normalize_authority(host_value);
+    if (normalized_origin != normalized_host) return false;
+
+    const std::string device_ip = normalize_authority(WifiManager::GetInstance().GetIpAddress());
+    return (!device_ip.empty() && normalized_host == device_ip) ||
+           normalized_host == "chatai.local" ||
+           normalized_host == "chatai-tpios.local";
 }
 
 void RestartAfterResponseTask(void*) {
@@ -1170,7 +1177,7 @@ esp_err_t WifiConfigPostHandler(httpd_req_t* req) {
         const int count = httpd_req_recv(req, body + received,
                                          static_cast<size_t>(req->content_len) - received);
         if (count <= 0) {
-            std::fill(std::begin(body), std::end(body), '\0');
+            std::fill(body, body + sizeof(body), '\0');
             SendError(req, "400 Bad Request", "Could not read the complete Wi-Fi configuration.");
             return ESP_OK;
         }
@@ -1178,7 +1185,7 @@ esp_err_t WifiConfigPostHandler(httpd_req_t* req) {
     }
 
     cJSON* root = cJSON_ParseWithLength(body, received);
-    std::fill(std::begin(body), std::end(body), '\0');
+    std::fill(body, body + sizeof(body), '\0');
     if (!cJSON_IsObject(root)) {
         cJSON_Delete(root);
         SendError(req, "400 Bad Request", "Invalid Wi-Fi configuration JSON.");
