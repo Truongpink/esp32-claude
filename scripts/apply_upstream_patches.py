@@ -194,16 +194,6 @@ replace_once(
     '            "protocols/gemini_live_protocol.cc"\n',
 )
 
-# Compile ECC Shin as a Web Admin/backend client only. It is deliberately not
-# included by GeminiLiveProtocol and must stay outside the Gemini Live core.
-replace_once(
-    cmake,
-    '            "protocols/gemini_live_protocol.cc"\n',
-    '            "protocols/gemini_live_protocol.cc"\n'
-    '            "protocols/ecc_shin_client.cc"\n'
-    '            "protocols/ecc_shin_live_bridge.cc"\n',
-)
-
 replace_once(
     UPSTREAM / "main" / "application.cc",
     '#include "websocket_protocol.h"\n',
