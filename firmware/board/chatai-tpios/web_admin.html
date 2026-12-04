@@ -185,7 +185,7 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
  <label for="eccDeviceSecret">Device Secret</label>
  <input id="eccDeviceSecret" type="password" autocomplete="new-password" maxlength="256" placeholder="Nhập secret được cấp cho thiết bị">
  <small id="eccConfigStatus" role="status" aria-live="polite">Đang kiểm tra cấu hình ECC Shin...</small>
- <small class="muted">Muốn lưu URL hoặc Device ID mới, hãy bật cập nhật và nhập Device Secret tương ứng (32–256 ký tự). Để trống phần này nếu chỉ lưu cấu hình Gemini.</small>
+ <small class="muted">Muốn lưu URL hoặc Device ID mới, hãy bật cập nhật và nhập Device Secret tương ứng (32–256 ký tự). Để trống phần này nếu chỉ lưu cấu hình Gemini. Web Admin dùng HTTP nội bộ: chỉ nhập secret khi iPhone đang kết nối Wi-Fi riêng tin cậy.</small>
 </div>
 <label for="key">Gemini API key</label>
 <input id="key" type="password" autocomplete="off" placeholder="Để trống nếu muốn giữ key đã lưu">
