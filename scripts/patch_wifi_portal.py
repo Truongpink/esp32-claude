@@ -30,6 +30,143 @@ def main() -> None:
         )
 
     component = candidates[0].parent
+
+    # Expose a bounded station-mode scan without feeding its SCAN_DONE event
+    # into WifiStation's saved-network reconnect queue.
+    wifi_station_header = component / "include" / "wifi_station.h"
+    wifi_station_source = component / "wifi_station.cc"
+    if not wifi_station_header.is_file() or not wifi_station_source.is_file():
+        raise SystemExit("Expected wifi_station.h/.cc in the selected esp-wifi-connect component.")
+
+    def replace_once(path: Path, old: str, new: str) -> None:
+        current = path.read_text(encoding="utf-8")
+        if new in current:
+            return
+        count = current.count(old)
+        if count != 1:
+            raise SystemExit(f"Expected exactly one Wi-Fi scan patch anchor in {path}; found {count}.")
+        path.write_text(current.replace(old, new, 1), encoding="utf-8")
+
+    header_text = wifi_station_header.read_text(encoding="utf-8")
+    if "#include <esp_err.h>" not in header_text:
+        replace_once(
+            wifi_station_header,
+            "#include <esp_event.h>\n",
+            "#include <esp_event.h>\n#include <esp_err.h>\n",
+        )
+    replace_once(
+        wifi_station_header,
+        "    void AddAuth(const std::string &&ssid, const std::string &&password);\n",
+        "    void AddAuth(const std::string &&ssid, const std::string &&password);\n"
+        "    static esp_err_t ScanAccessPoints(std::vector<wifi_ap_record_t>& records);\n",
+    )
+
+    station_text = wifi_station_source.read_text(encoding="utf-8")
+    if "#include <atomic>" not in station_text:
+        replace_once(
+            wifi_station_source,
+            "#include <cstring>\n",
+            "#include <cstring>\n#include <atomic>\n#include <mutex>\n",
+        )
+    replace_once(
+        wifi_station_source,
+        "#define MAX_RECONNECT_COUNT 5\n",
+        "#define MAX_RECONNECT_COUNT 5\n"
+        "\n"
+        "namespace {\n"
+        "constexpr EventBits_t kAdminWifiScanDone = BIT3;\n"
+        "std::mutex g_admin_wifi_scan_mutex;\n"
+        "std::atomic<bool> g_admin_wifi_scan_active{false};\n"
+        "EventGroupHandle_t g_admin_wifi_scan_events = nullptr;\n"
+        "}\n",
+    ) if "g_admin_wifi_scan_active" not in station_text else None
+
+    event_anchor = (
+        "    } else if (event_id == WIFI_EVENT_SCAN_DONE) {\n"
+        "        xEventGroupSetBits(this_->event_group_, WIFI_EVENT_SCAN_DONE_BIT);\n"
+        "        this_->HandleScanResult();\n"
+    )
+    event_replacement = (
+        "    } else if (event_id == WIFI_EVENT_SCAN_DONE) {\n"
+        "        if (g_admin_wifi_scan_active.exchange(false)) {\n"
+        "            if (g_admin_wifi_scan_events != nullptr) {\n"
+        "                xEventGroupSetBits(g_admin_wifi_scan_events, kAdminWifiScanDone);\n"
+        "            }\n"
+        "            return;\n"
+        "        }\n"
+        "        xEventGroupSetBits(this_->event_group_, WIFI_EVENT_SCAN_DONE_BIT);\n"
+        "        this_->HandleScanResult();\n"
+    )
+    station_text = wifi_station_source.read_text(encoding="utf-8")
+    if event_replacement not in station_text:
+        replace_once(wifi_station_source, event_anchor, event_replacement)
+
+    method_anchor = "void WifiStation::StartScan() {\n"
+    method = (
+        "esp_err_t WifiStation::ScanAccessPoints(std::vector<wifi_ap_record_t>& records) {\n"
+        "    std::lock_guard<std::mutex> lock(g_admin_wifi_scan_mutex);\n"
+        "    records.clear();\n"
+        "\n"
+        "    wifi_ap_record_t current_ap{};\n"
+        "    if (esp_wifi_sta_get_ap_info(&current_ap) != ESP_OK ||\n"
+        "        g_admin_wifi_scan_active.load()) {\n"
+        "        return ESP_ERR_INVALID_STATE;\n"
+        "    }\n"
+        "\n"
+        "    if (g_admin_wifi_scan_events == nullptr) {\n"
+        "        g_admin_wifi_scan_events = xEventGroupCreate();\n"
+        "        if (g_admin_wifi_scan_events == nullptr) return ESP_ERR_NO_MEM;\n"
+        "    }\n"
+        "    xEventGroupClearBits(g_admin_wifi_scan_events, kAdminWifiScanDone);\n"
+        "    g_admin_wifi_scan_active.store(true);\n"
+        "\n"
+        "    wifi_scan_config_t config{};\n"
+        "    config.scan_type = WIFI_SCAN_TYPE_ACTIVE;\n"
+        "    config.show_hidden = true;\n"
+        "    config.scan_time.active.min = 100;\n"
+        "    config.scan_time.active.max = 200;\n"
+        "    const esp_err_t start_result = esp_wifi_scan_start(&config, false);\n"
+        "    if (start_result != ESP_OK) {\n"
+        "        g_admin_wifi_scan_active.store(false);\n"
+        "        return start_result;\n"
+        "    }\n"
+        "\n"
+        "    const EventBits_t bits = xEventGroupWaitBits(\n"
+        "        g_admin_wifi_scan_events, kAdminWifiScanDone, pdTRUE, pdFALSE,\n"
+        "        pdMS_TO_TICKS(8000));\n"
+        "    if ((bits & kAdminWifiScanDone) == 0) {\n"
+        "        // Keep the external-scan flag set until SCAN_DONE is consumed;\n"
+        "        // otherwise the station manager could mistake this for a reconnect scan.\n"
+        "        esp_wifi_scan_stop();\n"
+        "        return ESP_ERR_TIMEOUT;\n"
+        "    }\n"
+        "\n"
+        "    uint16_t available = 0;\n"
+        "    esp_err_t result = esp_wifi_scan_get_ap_num(&available);\n"
+        "    if (result != ESP_OK) return result;\n"
+        "    uint16_t count = std::min<uint16_t>(available, 20);\n"
+        "    if (count == 0) return ESP_OK;\n"
+        "\n"
+        "    records.resize(count);\n"
+        "    result = esp_wifi_scan_get_ap_records(&count, records.data());\n"
+        "    if (result != ESP_OK) {\n"
+        "        records.clear();\n"
+        "        return result;\n"
+        "    }\n"
+        "    records.resize(count);\n"
+        "    std::sort(records.begin(), records.end(), [](const wifi_ap_record_t& left, const wifi_ap_record_t& right) {\n"
+        "        return left.rssi > right.rssi;\n"
+        "    });\n"
+        "    return ESP_OK;\n"
+        "}\n"
+        "\n"
+        "void WifiStation::StartScan() {\n"
+    )
+    station_text = wifi_station_source.read_text(encoding="utf-8")
+    if method not in station_text:
+        replace_once(wifi_station_source, method_anchor, method)
+    print("Added bounded station-mode Wi-Fi scan with reconnect-event isolation.")
+
     source_code = candidates[0].read_text(encoding="utf-8")
     required_routes = ('"/scan"', '"/submit"', '"/exit"')
     if "index_html_start" not in source_code or any(route not in source_code for route in required_routes):
