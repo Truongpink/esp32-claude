@@ -403,7 +403,7 @@ section{border-color:rgba(255,116,48,.42);box-shadow:0 15px 38px rgba(0,0,0,.34)
 <script>
 const $=id=>document.getElementById(id);
 let otaInProgress=false,otaRestartPending=false,statusController=null,statusRequestInFlight=false,geminiLogsRequestInFlight=false;
-let wifiProvisioningAvailable=false,bluetoothAvailable=false,bluetoothRequestInFlight=false;
+let wifiProvisioningAvailable=false,wifiStationModeAvailable=false,bluetoothAvailable=false,bluetoothRequestInFlight=false;
 function wifiSecurityName(mode){
  return ({0:'Không mật khẩu',1:'WEP',2:'WPA',3:'WPA2',4:'WPA/WPA2',5:'WPA2 doanh nghiệp',6:'WPA3',7:'WPA2/WPA3',8:'WAPI',9:'OWE'})[Number(mode)]||'Bảo mật không rõ';
 }
@@ -411,7 +411,8 @@ async function scanWifi(){
  const button=$('refresh');button.disabled=true;
  $('wifiScanHint').textContent='Đang quét mạng gần thiết bị...';
  try{
-  const r=await fetch('/scan',{cache:'no-store'});
+  const endpoint=wifiStationModeAvailable?'/api/wifi/scan':'/scan';
+  const r=await fetch(endpoint,{cache:'no-store'});
   const data=await r.json().catch(()=>({}));
   if(!r.ok)throw Error(data.error||'Không quét được Wi-Fi (HTTP '+r.status+').');
   const list=$('networks');list.replaceChildren();
@@ -466,7 +467,7 @@ async function refreshBluetooth(){
   bluetoothAvailable=true;
   $('bluetoothSection').classList.remove('hidden');
   $('wifiSection').classList.remove('hidden');
-  $('wifiProvisioningPanel').classList.toggle('hidden',!wifiProvisioningAvailable);
+  $('wifiProvisioningPanel').classList.toggle('hidden',!wifiProvisioningAvailable&&!wifiStationModeAvailable);
   let state=status.scanning?(status.ready?'Đang quét BLE...':'Đang khởi tạo NimBLE...'):
    status.ready?'Sẵn sàng':'Chưa khởi tạo';
   if(Number(status.last_error||0)!==0)state+=' · lỗi BLE mã '+status.last_error;
@@ -512,11 +513,18 @@ $('connect').addEventListener('click',async()=>{
  const ssid=$('ssid').value.trim(),password=$('password').value;
  if(!ssid){$('wifiResult').textContent='Vui lòng chọn hoặc nhập tên Wi-Fi.';return;}
  if(ssid.length>32||password.length>64){$('wifiResult').textContent='Tên Wi-Fi tối đa 32 ký tự, mật khẩu tối đa 64 ký tự.';return;}
- $('connect').disabled=true;$('wifiResult').textContent='Đang kiểm tra thông tin và thử kết nối...';
+ $('connect').disabled=true;$('wifiResult').textContent='Đang lưu thông tin Wi-Fi...';
  try{
-  const r=await fetch('/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid,password}),cache:'no-store'});
+  const stationMode=wifiStationModeAvailable;
+  const endpoint=stationMode?'/api/wifi/config':'/submit';
+  const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid,password}),cache:'no-store'});
   const data=await r.json().catch(()=>({}));
-  if(!r.ok||!data.success)throw Error(data.error||'Không kết nối được Wi-Fi (HTTP '+r.status+'). Mạng đang lưu được giữ nguyên.');
+  if(!r.ok||!data.success)throw Error(data.error||'Không lưu được Wi-Fi (HTTP '+r.status+').');
+  $('password').value='';
+  if(stationMode){
+   $('wifiResult').textContent=data.message||'Wi-Fi mới đã lưu. ESP32 đang chuyển sang kết nối mạng mới; các mạng đã lưu trước đó vẫn được giữ làm dự phòng.';
+   return;
+  }
   $('wifiResult').textContent='ESP32 đã kết nối thử thành công và lưu mạng mới. Đang thoát chế độ cấu hình...';
   const exitResponse=await fetch('/exit',{method:'POST',cache:'no-store'});
   if(!exitResponse.ok)throw Error('Wi-Fi mới đã được lưu, nhưng ESP32 chưa xác nhận thoát chế độ cấu hình.');
@@ -1173,14 +1181,33 @@ $('config').addEventListener('submit',async e=>{
 });
 (async()=>{
  try{
-  await scanWifi();wifiProvisioningAvailable=true;
+  const apResponse=await fetch('/scan',{cache:'no-store'});
+  if(!apResponse.ok)throw Error('AP provisioning endpoint is unavailable.');
+  wifiProvisioningAvailable=true;wifiStationModeAvailable=false;
+  const modeLabel=$('wifiProvisioningPanel').querySelector('.wifi-panel-title small');
+  if(modeLabel)modeLabel.textContent='Chế độ cấu hình điểm truy cập của ESP32';
   $('wifiProvisioningPanel').classList.remove('hidden');
   $('wifiSetupHelp').classList.add('hidden');
   $('wifiSection').classList.remove('hidden');
+  try{await scanWifi();}catch(error){$('wifiScanHint').textContent=error.message;}
  }catch(e){
   wifiProvisioningAvailable=false;
-  $('wifiProvisioningPanel').classList.add('hidden');
-  $('wifiSetupHelp').classList.remove('hidden');
+  try{
+   const response=await fetch('/api/wifi/scan?probe=1',{cache:'no-store'});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok||!data.available)throw Error(data.error||'Station Wi-Fi API is unavailable.');
+   wifiStationModeAvailable=true;
+   const modeLabel=$('wifiProvisioningPanel').querySelector('.wifi-panel-title small');
+   if(modeLabel)modeLabel.textContent='Web Admin đang kết nối qua Wi-Fi nhà';
+   $('wifiProvisioningPanel').classList.remove('hidden');
+   $('wifiSetupHelp').classList.add('hidden');
+   $('wifiSection').classList.remove('hidden');
+   $('wifiScanHint').textContent='Nhấn “Quét Wi-Fi” để tìm mạng gần ESP32.';
+  }catch(error){
+   wifiStationModeAvailable=false;
+   $('wifiProvisioningPanel').classList.add('hidden');
+   $('wifiSetupHelp').classList.remove('hidden');
+  }
  }
  const bleAvailable=await refreshBluetooth();
  if(bleAvailable)$('wifiSection').classList.remove('hidden');
