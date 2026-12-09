@@ -54,7 +54,7 @@ esp_err_t CheckPartitionBlank(const esp_partition_t* partition, bool& is_blank) 
     is_blank = true;
 
     for (size_t offset = 0; offset < partition->size; offset += buffer.size()) {
-        const size_t length = std::min(buffer.size(), partition->size - offset);
+        const size_t length = std::min<size_t>(buffer.size(), static_cast<size_t>(partition->size) - offset);
         const esp_err_t result = esp_partition_read(partition, offset, buffer.data(), length);
         if (result != ESP_OK) return result;
 
