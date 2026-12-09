@@ -156,7 +156,7 @@ header{padding:18px 20px 17px}
 .tpios-led-dot:nth-child(6){left:42%;bottom:7%;background:#70ec83;box-shadow:0 0 7px #70ec83,0 0 15px #70ec83}
 .tpios-led-dot:nth-child(7){left:7px;top:50%;background:#ffe36b;box-shadow:0 0 7px #ffe36b,0 0 15px #ffe36b}
 @keyframes tpios-led-chase{0%,100%{opacity:.12;transform:scale(.68)}12%,24%{opacity:1;transform:scale(1.18)}38%{opacity:.22;transform:scale(.8)}}
-.dock{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;padding:8px}
+.dock{grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;padding:8px}
 .dock a{min-height:58px;gap:5px;font-size:10px;border:1px solid transparent}
 .dock .dock-icon{font-size:21px}
 .dock a:nth-child(1) .dock-icon{color:#5ce7ff;text-shadow:0 0 12px rgba(92,231,255,.8)}
@@ -527,16 +527,16 @@ function memoryDate(value){
  const stamp=Number(value||0);
  return stamp>0?new Date(stamp*1000).toLocaleString('vi-VN'):'Chưa có thời gian đồng bộ';
 }
-let memoryEditingKey='';
+let memoryEditingKey='',memoryEditingKind='fact';
 function resetMemoryForm(){
- memoryEditingKey='';
+ memoryEditingKey='';memoryEditingKind='fact';
  $('memoryForm').reset();
  $('memoryFormTitle').textContent='Thêm thông tin vào bộ nhớ';
  $('saveMemory').textContent='Lưu vào bộ nhớ';
  $('cancelMemoryEdit').classList.add('hidden');
 }
 function editMemory(record){
- memoryEditingKey=record.key;
+ memoryEditingKey=record.key;memoryEditingKind=record.kind||'fact';
  $('memoryValue').value=record.value;
  $('memoryFormTitle').textContent='Chỉnh sửa thông tin đã ghi nhớ';
  $('saveMemory').textContent='Cập nhật bộ nhớ';
@@ -589,7 +589,7 @@ async function deleteMemory(record){
 }
 $('memoryForm').addEventListener('submit',async event=>{
  event.preventDefault();
- const key=memoryEditingKey||('manual_'+Date.now().toString(36));const kind='fact',value=$('memoryValue').value.trim();
+ const key=memoryEditingKey||('manual_'+Date.now().toString(36));const kind=memoryEditingKey?memoryEditingKind:'fact',value=$('memoryValue').value.trim();
  if(!value)return;
  $('saveMemory').disabled=true;$('memoryResult').textContent='Đang lưu thông tin ghi nhớ...';
  try{
