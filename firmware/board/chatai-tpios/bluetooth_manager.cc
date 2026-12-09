@@ -1,4 +1,5 @@
 #include "bluetooth_manager.h"
+#if defined(CONFIG_BT_ENABLED) && CONFIG_BT_ENABLED && defined(CONFIG_BT_NIMBLE_ENABLED) && CONFIG_BT_NIMBLE_ENABLED
 
 #include <algorithm>
 #include <array>
@@ -307,3 +308,19 @@ bool GetDeviceAt(size_t index, Device* output) {
 }
 
 }  // namespace chatai::bluetooth
+
+#else
+// Bluetooth is disabled in this firmware build. Keep this interface so the
+// Web Admin and a future opt-in build can retain a stable integration point.
+namespace chatai::bluetooth {
+esp_err_t StartScan() { return ESP_ERR_NOT_SUPPORTED; }
+esp_err_t StopScan() { return ESP_ERR_NOT_SUPPORTED; }
+bool IsInitialized() { return false; }
+bool IsReady() { return false; }
+bool IsScanning() { return false; }
+size_t GetDeviceCount() { return 0; }
+size_t GetDevices(Device*, size_t) { return 0; }
+bool GetDeviceAt(size_t, Device*) { return false; }
+int GetLastError() { return ESP_ERR_NOT_SUPPORTED; }
+}  // namespace chatai::bluetooth
+#endif  // Bluetooth build guard
