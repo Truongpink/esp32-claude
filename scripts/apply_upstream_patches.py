@@ -175,11 +175,11 @@ replace_once(
 def exclude_manifest_dependency(name: str, version: str) -> None:
     replace_once(
         manifest,
-        f"  {name}: {version}\\n",
-        f"  {name}:\\n"
-        f"    version: {version}\\n"
-        "    rules:\\n"
-        "    - if: $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\\n",
+        f"  {name}: {version}\n",
+        f"  {name}:\n"
+        f"    version: {version}\n"
+        "    rules:\n"
+        "    - if: $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n",
     )
 
 for dependency, version in [
@@ -214,60 +214,60 @@ for dependency, version in [
 # The NT26 and dual-network sources are not part of this Wi-Fi-only board.
 replace_once(
     manifest,
-    '  78/uart-eth-modem:\\n'
-    '    version: ~0.7.1\\n'
-    '    rules:\\n'
-    '    - if: target not in [esp32]\\n',
-    '  78/uart-eth-modem:\\n'
-    '    version: ~0.7.1\\n'
-    '    rules:\\n'
-    '    - if: target not in [esp32] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\\n',
+    '  78/uart-eth-modem:\n'
+    '    version: ~0.7.1\n'
+    '    rules:\n'
+    '    - if: target not in [esp32]\n',
+    '  78/uart-eth-modem:\n'
+    '    version: ~0.7.1\n'
+    '    rules:\n'
+    '    - if: target not in [esp32] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n',
 )
 
 # Keep ESP32-S3 LCD/touch and hub components out of this OLED-only target.
 replace_once(
     manifest,
-    '  espressif/esp_lcd_st7701:\\n'
-    '    version: ^2.0.2~2\\n'
-    '    rules:\\n'
-    '    - if: target in [esp32s3, esp32p4]\\n',
-    '  espressif/esp_lcd_st7701:\\n'
-    '    version: ^2.0.2~2\\n'
-    '    rules:\\n'
-    '    - if: target in [esp32s3, esp32p4] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\\n',
+    '  espressif/esp_lcd_st7701:\n'
+    '    version: ^2.0.2~2\n'
+    '    rules:\n'
+    '    - if: target in [esp32s3, esp32p4]\n',
+    '  espressif/esp_lcd_st7701:\n'
+    '    version: ^2.0.2~2\n'
+    '    rules:\n'
+    '    - if: target in [esp32s3, esp32p4] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n',
 )
 replace_once(
     manifest,
-    '  espressif/esp_lcd_st7796:\\n'
-    '    version: ~1.4.0\\n'
-    '    rules:\\n'
-    '    - if: target in [esp32, esp32s2, esp32s3, esp32p4]\\n',
-    '  espressif/esp_lcd_st7796:\\n'
-    '    version: ~1.4.0\\n'
-    '    rules:\\n'
-    '    - if: target in [esp32, esp32s2, esp32s3, esp32p4] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\\n',
+    '  espressif/esp_lcd_st7796:\n'
+    '    version: ~1.4.0\n'
+    '    rules:\n'
+    '    - if: target in [esp32, esp32s2, esp32s3, esp32p4]\n',
+    '  espressif/esp_lcd_st7796:\n'
+    '    version: ~1.4.0\n'
+    '    rules:\n'
+    '    - if: target in [esp32, esp32s2, esp32s3, esp32p4] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n',
 )
 replace_once(
     manifest,
-    '  esphome/esp-hub75:\\n'
-    '    version: ^0.3.6\\n'
-    '    rules:\\n'
-    '    - if: target in [esp32p4, esp32s3]\\n',
-    '  esphome/esp-hub75:\\n'
-    '    version: ^0.3.6\\n'
-    '    rules:\\n'
-    '    - if: target in [esp32p4, esp32s3] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\\n',
+    '  esphome/esp-hub75:\n'
+    '    version: ^0.3.6\n'
+    '    rules:\n'
+    '    - if: target in [esp32p4, esp32s3]\n',
+    '  esphome/esp-hub75:\n'
+    '    version: ^0.3.6\n'
+    '    rules:\n'
+    '    - if: target in [esp32p4, esp32s3] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n',
 )
 replace_once(
     manifest,
-    '  espressif/bmi270_sensor:\\n'
-    '    version: ^0.1.2\\n'
-    '    rules:\\n'
-    '    - if: target in [esp32s3, esp32c5]\\n',
-    '  espressif/bmi270_sensor:\\n'
-    '    version: ^0.1.2\\n'
-    '    rules:\\n'
-    '    - if: target in [esp32s3, esp32c5] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\\n',
+    '  espressif/bmi270_sensor:\n'
+    '    version: ^0.1.2\n'
+    '    rules:\n'
+    '    - if: target in [esp32s3, esp32c5]\n',
+    '  espressif/bmi270_sensor:\n'
+    '    version: ^0.1.2\n'
+    '    rules:\n'
+    '    - if: target in [esp32s3, esp32c5] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n',
 )
 
 # Match Component Manager dependencies to the ChatAI-only CMake exclusion.
