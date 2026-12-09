@@ -11,6 +11,7 @@ using chatai::memory::Store;
 class MemoryFileSystem final : public FileSystem {
 public:
     esp_err_t ReadDocument(std::string& output) override {
+        if (read_error != ESP_OK) return read_error;
         if (!exists) return ESP_ERR_NOT_FOUND;
         output = document;
         return ESP_OK;
@@ -30,6 +31,7 @@ public:
 
     std::string document;
     bool exists = false;
+    esp_err_t read_error = ESP_OK;
     bool fail_write = false;
     bool fail_replace = false;
 };
@@ -79,7 +81,7 @@ static void TestInvalidRecordsAndBoundaries() {
     assert(store.Upsert(Record("", "value")) == ESP_ERR_INVALID_ARG);
     assert(store.Upsert(Record("key", "")) == ESP_ERR_INVALID_ARG);
     assert(store.Upsert(Record("key", "value", "unknown")) == ESP_ERR_INVALID_ARG);
-    assert(store.Upsert(Record("key", std::string("value\\0hidden", 12))) == ESP_ERR_INVALID_ARG);
+    assert(store.Upsert(Record("key", std::string("value\0hidden", 12))) == ESP_ERR_INVALID_ARG);
     assert(store.Remove(std::string("x\0y", 3)) == ESP_ERR_INVALID_ARG);
 
     assert(store.Upsert(Record(std::string(64, 'k'), "v")) == ESP_OK);
@@ -118,25 +120,39 @@ static void TestMalformedAndDuplicateDocuments() {
 }
 
 static void TestDocumentLimit() {
+    {
+        MemoryFileSystem oversized_fs;
+        Store oversized_store(oversized_fs);
+        oversized_fs.Seed(std::string(64 * 1024 + 1, ' '));
+        std::vector<LongTermMemoryRecord> records;
+        assert(oversized_store.ReadAll(records) == ESP_ERR_INVALID_SIZE);
+    }
+
     MemoryFileSystem fs;
     Store store(fs);
-    fs.Seed(std::string(64 * 1024 + 1, ' '));
-    std::vector<LongTermMemoryRecord> records;
-    assert(store.ReadAll(records) == ESP_ERR_INVALID_SIZE);
-
-    fs = MemoryFileSystem{};
-    Store serialized_store(fs);
-    assert(serialized_store.Upsert(Record("anchor", "kept")) == ESP_OK);
+    assert(store.Upsert(Record("anchor", "kept")) == ESP_OK);
     esp_err_t result = ESP_OK;
     for (int i = 0; i < 64 && result == ESP_OK; ++i) {
         const std::string committed_before_attempt = fs.document;
-        result = serialized_store.Upsert(Record("quoted" + std::to_string(i),
-                                                std::string(768, '"')));
+        result = store.Upsert(Record("quoted" + std::to_string(i),
+                                     std::string(768, '"')));
         if (result != ESP_OK) assert(fs.document == committed_before_attempt);
     }
     assert(result == ESP_ERR_INVALID_SIZE);
 }
 
+static void TestReadFailurePropagatesWithoutOverwriting() {
+    MemoryFileSystem fs;
+    Store store(fs);
+    fs.Seed("{\"schema\":1,\"records\":[]}");
+    fs.read_error = ESP_FAIL;
+
+    std::vector<LongTermMemoryRecord> records{Record("sentinel", "unchanged")};
+    assert(store.ReadAll(records) == ESP_FAIL);
+    assert(records.size() == 1 && records[0].key == "sentinel");
+    assert(store.Upsert(Record("new", "value")) == ESP_FAIL);
+    assert(fs.document == "{\"schema\":1,\"records\":[]}");
+}
 static void TestWriteAndReplaceFailuresPreserveCommittedData() {
     MemoryFileSystem fs;
     Store store(fs);
@@ -165,6 +181,7 @@ int main() {
     TestRecordLimit();
     TestMalformedAndDuplicateDocuments();
     TestDocumentLimit();
+    TestReadFailurePropagatesWithoutOverwriting();
     TestWriteAndReplaceFailuresPreserveCommittedData();
     std::cout << "LongTermMemoryStore host tests: PASS\n";
     return 0;
