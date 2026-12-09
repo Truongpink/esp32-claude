@@ -390,8 +390,8 @@ replace_once(
 
 replace_once(
     UPSTREAM / "main" / "application.cc",
-    '#include "websocket_protocol.h"\\n#include "gemini_live_protocol.h"\\n#include <esp_ota_ops.h>\\n',
-    '#include "gemini_live_protocol.h"\\n#include <esp_ota_ops.h>\\n',
+    '#include "websocket_protocol.h"\n#include "gemini_live_protocol.h"\n#include <esp_ota_ops.h>\n',
+    '#include "gemini_live_protocol.h"\n#include <esp_ota_ops.h>\n',
 )
 
 
