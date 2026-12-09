@@ -20,6 +20,20 @@ def replace_once(path: Path, old: str, new: str) -> None:
 if not (UPSTREAM / "CMakeLists.txt").is_file():
     raise SystemExit("Pinned upstream source not found at ./xiaozhi-src")
 
+# Use the ChatAI TPIOS 16 MB layout for both the USB migration image and all
+# subsequent OTA builds. The existing OTA artifact flow remains application-only.
+partition_source = ROOT / "firmware" / "partitions" / "chatai-tpios-16m.csv"
+partition_target = UPSTREAM / "partitions" / "chatai-tpios-16m.csv"
+if not partition_source.is_file():
+    raise SystemExit(f"ChatAI partition table is missing: {partition_source}")
+partition_target.parent.mkdir(parents=True, exist_ok=True)
+shutil.copy2(partition_source, partition_target)
+replace_once(
+    UPSTREAM / "sdkconfig.defaults",
+    'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions/v2/16m.csv"',
+    'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions/chatai-tpios-16m.csv"',
+)
+
 shutil.copytree(BOARD_SRC, BOARD_DST, dirs_exist_ok=True)
 PROTOCOL_SRC = ROOT / "firmware" / "protocols"
 PROTOCOL_DST = UPSTREAM / "main" / "protocols"
@@ -347,7 +361,7 @@ replace_once(
     'if(CONFIG_BOARD_TYPE_CHAT_AI_TPIOS)\n'
     '    list(APPEND MAIN_EMBED_TXTFILES "boards/chatai-tpios/web_admin.html")\n'
     'endif()\n'
-    'list(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_http_server esp_http_client mdns efuse esp_partition)\n',
+    'list(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_http_server esp_http_client mdns efuse esp_partition spiffs)\n',
 )
 replace_once(
     cmake,
