@@ -245,15 +245,16 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
  <ol><li>Giữ nút <strong>BOOT khoảng 2 giây</strong> để mở chế độ cấu hình Wi-Fi.</li><li>Trên iPhone, kết nối vào điểm phát Wi-Fi do ESP32 tạo ra.</li><li>Mở <strong>http://192.168.4.1</strong>. Khi trang cấu hình mở đúng chế độ, danh sách quét Wi-Fi và nút lưu sẽ hoạt động.</li></ol>
  <small>Wi-Fi đang lưu trên thiết bị không bị thay đổi bởi thao tác mở hướng dẫn này.</small>
 </div>
-<div id="bluetoothSection" class="wifi-panel bluetooth-panel hidden">
- <div class="wifi-panel-title"><span class="wifi-panel-icon wifi-red">ᛒ</span><div><h3>Bluetooth LE</h3><small>Quét thiết bị phát tín hiệu BLE ở gần</small></div></div>
- <p class="wifi-description">ESP32-S3 quét tối đa 6 giây. Tính năng này chỉ nhận tín hiệu quảng bá BLE, không ghép đôi và không quét Bluetooth Classic. Điện thoại chỉ xuất hiện nếu đang phát BLE advertisement.</p>
+<div id="bluetoothSection" class="wifi-panel bluetooth-panel">
+ <div class="wifi-panel-title"><span class="wifi-panel-icon wifi-red">ᛒ</span><div><h3>Bluetooth LE</h3><small>Đang tạm ngừng trong firmware hiện tại</small></div></div>
+ <p class="wifi-description">Phần quản lý Bluetooth LE được giữ lại để có thể bật lại trong phiên bản sau. Hiện tại thư viện Bluetooth/NimBLE và bộ điều khiển Bluetooth không được đưa vào firmware; ESP32 sẽ không khởi tạo BLE, không quét và không chiếm tài nguyên cho tác vụ Bluetooth.</p>
+ <p class="wifi-description">Khi bật lại trong tương lai, tính năng dự kiến chỉ nhận tín hiệu quảng bá BLE, không ghép đôi và không quét Bluetooth Classic. Điện thoại chỉ xuất hiện nếu đang phát BLE advertisement.</p>
  <div class="wifi-scan-row">
-  <button id="bleStart" class="wifi-scan-button" type="button"><span>⌕</span>Quét Bluetooth</button>
-  <button id="bleStop" class="wifi-stop-button" type="button" disabled>Dừng quét</button>
+  <button id="bleStart" class="wifi-scan-button" type="button" disabled aria-disabled="true"><span>⌕</span>Quét Bluetooth · Tạm ngừng</button>
+  <button id="bleStop" class="wifi-stop-button" type="button" disabled aria-disabled="true">Dừng quét</button>
  </div>
- <div id="bluetoothStatus" class="bluetooth-status" role="status" aria-live="polite">Bluetooth chưa được khởi tạo.</div>
- <div id="bluetoothDevices" class="bluetooth-devices" aria-live="polite">Chưa có thiết bị BLE.</div>
+ <div id="bluetoothStatus" class="bluetooth-status" role="status" aria-live="polite">Bluetooth đang tạm ngừng. Không có thư viện BLE được khởi tạo.</div>
+ <div id="bluetoothDevices" class="bluetooth-devices" aria-live="polite">Danh sách thiết bị sẽ xuất hiện tại đây khi tính năng được bật lại.</div>
 </div>
 </section>
 
@@ -539,65 +540,22 @@ function renderBluetoothDevices(devices,scanning){
   target.appendChild(row);
  }
 }
-async function refreshBluetooth(){
- if(otaInProgress||otaRestartPending||bluetoothRequestInFlight)return bluetoothAvailable;
- bluetoothRequestInFlight=true;
- try{
-  const response=await fetch('/api/bluetooth/status',{cache:'no-store'});
-  if(response.status===404){
-   bluetoothAvailable=false;$('bluetoothSection').classList.add('hidden');return false;
-  }
-  const status=await response.json().catch(()=>({}));
-  if(!response.ok)throw Error(status.error||'HTTP '+response.status);
-  bluetoothAvailable=true;bluetoothScanning=!!status.scanning;bluetoothLastError=Number(status.last_error||0);
-  $('bluetoothSection').classList.remove('hidden');
-  $('wifiSection').classList.remove('hidden');
-  $('wifiProvisioningPanel').classList.toggle('hidden',!wifiProvisioningAvailable&&!wifiStationModeAvailable);
-  let state=status.scanning?(status.ready?'Đang quét BLE...':'Đang khởi tạo NimBLE...'):
-   status.ready?'Sẵn sàng':'Chưa khởi tạo';
-  if(Number(status.last_error||0)!==0)state+=' · lỗi BLE mã '+status.last_error;
-  $('bluetoothStatus').textContent=state+' · '+Number(status.device_count||0)+' thiết bị đã ghi nhận.';
-  $('bleStart').disabled=!!status.scanning;
-  $('bleStop').disabled=!status.scanning;
-  const devicesResponse=await fetch('/api/bluetooth/devices',{cache:'no-store'});
-  if(!devicesResponse.ok)throw Error('Không đọc được danh sách BLE (HTTP '+devicesResponse.status+').');
-  const data=await devicesResponse.json();
-  renderBluetoothDevices(data.devices,status.scanning);
-  return true;
- }catch(error){
-  if(!bluetoothAvailable){$('bluetoothSection').classList.add('hidden');return false;}
-  $('bluetoothStatus').textContent='Không đọc được trạng thái Bluetooth: '+error.message;
-  return true;
- }finally{bluetoothRequestInFlight=false;}
+function refreshBluetooth(){
+ bluetoothAvailable=true;
+ bluetoothScanning=false;
+ bluetoothLastError=0;
+ $('bluetoothSection').classList.remove('hidden');
+ $('bleStart').disabled=true;
+ $('bleStop').disabled=true;
+ $('bluetoothStatus').textContent='Bluetooth đang tạm ngừng. Firmware không chứa thư viện BLE/NimBLE và không khởi tạo Bluetooth.';
+ $('bluetoothDevices').textContent='Danh sách thiết bị BLE đang tạm ẩn cho đến khi tính năng được bật lại.';
+ return Promise.resolve(true);
 }
 async function sendBluetoothCommand(action){
- if(otaInProgress||otaRestartPending)return;
- const start=$('bleStart'),stop=$('bleStop');
- start.disabled=true;stop.disabled=true;
- $('bluetoothStatus').textContent=action==='start'?'Đang gửi yêu cầu quét đến ESP32...':'Đang yêu cầu dừng quét...';
- try{
-  const response=await fetch('/api/bluetooth/scan/'+action,{method:'POST',cache:'no-store'});
-  const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw Error(data.error||'Bluetooth request failed (HTTP '+response.status+').');
-  $('bluetoothStatus').textContent=data.message||'ESP32 đã nhận yêu cầu Bluetooth.';
-  await refreshBluetooth();
-  if(action==='start'){
-   for(let attempt=0;attempt<16&&bluetoothScanning;attempt++){
-    $('bluetoothStatus').textContent='Đang quét BLE... '+$('bluetoothDevices').childElementCount+' thiết bị đã ghi nhận.';
-    await new Promise(resolve=>setTimeout(resolve,500));
-    if(otaInProgress||otaRestartPending)break;
-    await refreshBluetooth();
-   }
-   if(!bluetoothScanning&&!bluetoothLastError){
-    $('bluetoothStatus').textContent='Quét BLE hoàn tất · '+$('bluetoothDevices').childElementCount+' thiết bị được hiển thị.';
-   }else if(bluetoothScanning){
-    $('bluetoothStatus').textContent='BLE vẫn đang quét. Kết quả hiện tại đã được cập nhật; hãy chờ thêm hoặc bấm Dừng quét.';
-   }
-  }
- }catch(error){
-  $('bluetoothStatus').textContent=error.message;
-  start.disabled=false;stop.disabled=false;
- }
+ $('bleStart').disabled=true;
+ $('bleStop').disabled=true;
+ $('bluetoothStatus').textContent='Bluetooth đang tạm ngừng; yêu cầu '+action+' không được gửi đến ESP32.';
+ return false;
 }
 $('bleStart').addEventListener('click',()=>sendBluetoothCommand('start'));
 $('bleStop').addEventListener('click',()=>sendBluetoothCommand('stop'));
