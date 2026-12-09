@@ -196,6 +196,8 @@ public:
         const esp_err_t memory_result = LongTermMemory::Initialize();
         if (memory_result != ESP_OK) {
             ESP_LOGW(TAG, "Long-term memory is unavailable: %s", esp_err_to_name(memory_result));
+        } else {
+            LongTermMemory::RunDiagnostics();
         }
     }
 

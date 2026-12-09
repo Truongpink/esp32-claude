@@ -19,6 +19,14 @@ constexpr char kPartitionLabel[] = "memory";
 constexpr char kMountPoint[] = "/memory";
 constexpr char kDataPath[] = "/memory/records.json";
 constexpr char kTempPath[] = "/memory/records.tmp";
+constexpr char kDiagCrudPath[] = "/memory/.diag_crud.json";
+constexpr char kDiagCrudTempPath[] = "/memory/.diag_crud.tmp";
+constexpr char kDiagPersistPath[] = "/memory/.diag_persist.json";
+constexpr char kDiagPersistTempPath[] = "/memory/.diag_persist.tmp";
+constexpr char kDiagPendingPath[] = "/memory/.diag_reboot_pending";
+constexpr char kDiagPendingTempPath[] = "/memory/.diag_reboot_pending.tmp";
+constexpr char kDiagDonePath[] = "/memory/.diag_reboot_done";
+constexpr char kDiagDoneTempPath[] = "/memory/.diag_reboot_done.tmp";
 constexpr uint32_t kExpectedOffset = 0x720000;
 constexpr uint32_t kExpectedSize = 0x0E0000;
 constexpr size_t kProbeBytes = 512;
@@ -61,8 +69,11 @@ esp_err_t MountLittleFS() {
 
 class LittleFsFileSystem final : public chatai::memory::FileSystem {
 public:
+    LittleFsFileSystem(const char* data_path, const char* temp_path)
+        : data_path_(data_path), temp_path_(temp_path) {}
+
     esp_err_t ReadDocument(std::string& document) override {
-        FILE* file = std::fopen(kDataPath, "rb");
+        FILE* file = std::fopen(data_path_, "rb");
         if (file == nullptr) return errno == ENOENT ? ESP_ERR_NOT_FOUND : ESP_FAIL;
 
         if (std::fseek(file, 0, SEEK_END) != 0) {
@@ -88,25 +99,154 @@ public:
     }
 
     esp_err_t WriteDocumentAtomically(const std::string& document) override {
-        FILE* file = std::fopen(kTempPath, "wb");
+        FILE* file = std::fopen(temp_path_, "wb");
         if (file == nullptr) return ESP_FAIL;
 
         const size_t written = std::fwrite(document.data(), 1, document.size(), file);
         const int flush_result = std::fflush(file);
         const int close_result = std::fclose(file);
         if (written != document.size() || flush_result != 0 || close_result != 0) {
-            std::remove(kTempPath);
+            std::remove(temp_path_);
             return ESP_FAIL;
         }
-        if (std::rename(kTempPath, kDataPath) != 0) {
+        if (std::rename(temp_path_, data_path_) != 0) {
             std::remove(kTempPath);
             return ESP_FAIL;
         }
         return ESP_OK;
     }
+
+private:
+    const char* data_path_;
+    const char* temp_path_;
 };
 
-LittleFsFileSystem g_file_system;
+class MemoryFileSystem final : public chatai::memory::FileSystem {
+public:
+    esp_err_t ReadDocument(std::string& output) override {
+        if (read_error != ESP_OK) return read_error;
+        if (!exists) return ESP_ERR_NOT_FOUND;
+        output = document;
+        return ESP_OK;
+    }
+    esp_err_t WriteDocumentAtomically(const std::string& input) override {
+        if (fail_write) return ESP_FAIL;
+        document = input;
+        exists = true;
+        return ESP_OK;
+    }
+    void Seed(const std::string& input) { document = input; exists = true; }
+
+    std::string document;
+    bool exists = false;
+    bool fail_write = false;
+    esp_err_t read_error = ESP_OK;
+};
+
+bool ReadMarker(const char* path, const char* expected) {
+    FILE* file = std::fopen(path, "rb");
+    if (file == nullptr) return false;
+    char buffer[16]{};
+    const size_t count = std::fread(buffer, 1, sizeof(buffer), file);
+    const bool ok = std::fclose(file) == 0 &&
+        count == std::strlen(expected) &&
+        std::memcmp(buffer, expected, count) == 0;
+    return ok;
+}
+
+bool WriteMarkerAtomically(const char* path, const char* temp_path, const char* value) {
+    FILE* file = std::fopen(temp_path, "wb");
+    if (file == nullptr) return false;
+    const size_t length = std::strlen(value);
+    const size_t written = std::fwrite(value, 1, length, file);
+    const int flush_result = std::fflush(file);
+    const int close_result = std::fclose(file);
+    if (written != length || flush_result != 0 || close_result != 0) {
+        std::remove(temp_path);
+        return false;
+    }
+    if (std::rename(temp_path, path) != 0) {
+        std::remove(temp_path);
+        return false;
+    }
+    return true;
+}
+
+bool RunRamDiagnostics(size_t& passed, size_t& total) {
+    bool all_ok = true;
+    auto check = [&](bool ok, const char* name) {
+        ++total;
+        if (ok) {
+            ++passed;
+            ESP_LOGI(TAG, "RAM_TEST PASS: %s", name);
+        } else {
+            all_ok = false;
+            ESP_LOGE(TAG, "RAM_TEST FAIL: %s", name);
+        }
+    };
+
+    MemoryFileSystem fs;
+    chatai::memory::Store store(fs);
+    check(store.Upsert({"__chatai_diag_ram", "fact", "created"}) == ESP_OK,
+          "create");
+    std::vector<LongTermMemoryRecord> records;
+    esp_err_t result = store.ReadAll(records);
+    check(result == ESP_OK && records.size() == 1 && records[0].value == "created",
+          "read");
+    check(store.Upsert({"__chatai_diag_ram", "preference", "updated"}) == ESP_OK,
+          "update existing key");
+    records.clear();
+    result = store.ReadAll(records);
+    check(result == ESP_OK && records.size() == 1 &&
+          records[0].kind == "preference" && records[0].value == "updated",
+          "verify update");
+    check(store.Remove("__chatai_diag_ram") == ESP_OK, "delete");
+
+    check(store.Upsert({std::string(65, 'k'), "fact", "v"}) == ESP_ERR_INVALID_ARG,
+          "reject oversized key");
+    check(store.Upsert({"key", "fact", std::string(769, 'v')}) == ESP_ERR_INVALID_ARG,
+          "reject oversized value");
+    check(store.Upsert({"key", "unknown", "v"}) == ESP_ERR_INVALID_ARG,
+          "reject unknown record kind");
+
+    fs.Seed("{invalid-json");
+    records.clear();
+    check(store.ReadAll(records) == ESP_ERR_INVALID_RESPONSE, "reject malformed JSON");
+
+    MemoryFileSystem limit_fs;
+    chatai::memory::Store limit_store(limit_fs);
+    bool limit_ok = true;
+    for (size_t i = 0; i < 64; ++i) {
+        if (limit_store.Upsert({"__diag_" + std::to_string(i), "fact", "v"}) != ESP_OK) {
+            limit_ok = false;
+            break;
+        }
+    }
+    if (limit_ok) {
+        limit_ok = limit_store.Upsert({"__diag_overflow", "fact", "v"}) == ESP_ERR_NO_MEM;
+    }
+    check(limit_ok, "enforce 64-record limit");
+
+    MemoryFileSystem failure_fs;
+    chatai::memory::Store failure_store(failure_fs);
+    bool failure_ok = failure_store.Upsert({"__diag_stable", "fact", "old"}) == ESP_OK;
+    const std::string committed = failure_fs.document;
+    failure_fs.fail_write = true;
+    failure_ok = failure_ok &&
+        failure_store.Upsert({"__diag_stable", "fact", "new"}) == ESP_FAIL &&
+        failure_fs.document == committed;
+    check(failure_ok, "failed write preserves committed document");
+
+    MemoryFileSystem read_fs;
+    chatai::memory::Store read_store(read_fs);
+    read_fs.Seed("{\"schema\":1,\"records\":[]}");
+    read_fs.read_error = ESP_FAIL;
+    records.clear();
+    check(read_store.ReadAll(records) == ESP_FAIL, "propagate read failure");
+    return all_ok;
+}
+
+LittleFsFileSystem g_file_system(kDataPath, kTempPath);
 chatai::memory::Store g_store(g_file_system);
 }  // namespace
 
@@ -244,6 +384,122 @@ esp_err_t LongTermMemory::Remove(const std::string& key) {
     const esp_err_t result = g_store.Remove(key);
     g_last_error = result;
     return result;
+}
+
+void LongTermMemory::RunDiagnostics() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_ready) {
+        ESP_LOGW(TAG, "DIAGNOSTICS SKIPPED: LittleFS is not mounted");
+        return;
+    }
+
+    ESP_LOGI(TAG, "========== LongTermMemory diagnostics START ==========");
+    size_t ram_passed = 0, ram_total = 0;
+    const bool ram_ok = RunRamDiagnostics(ram_passed, ram_total);
+    ESP_LOGI(TAG, "RAM_TEST SUMMARY: %u/%u passed",
+             static_cast<unsigned>(ram_passed), static_cast<unsigned>(ram_total));
+
+    std::remove(kDiagCrudTempPath);
+    std::remove(kDiagCrudPath);
+    LittleFsFileSystem crud_fs(kDiagCrudPath, kDiagCrudTempPath);
+    chatai::memory::Store crud_store(crud_fs);
+    size_t fs_passed = 0, fs_total = 0;
+    auto check_fs = [&](bool ok, const char* name) {
+        ++fs_total;
+        if (ok) {
+            ++fs_passed;
+            ESP_LOGI(TAG, "LITTLEFS_TEST PASS: %s", name);
+        } else {
+            ESP_LOGE(TAG, "LITTLEFS_TEST FAIL: %s", name);
+        }
+    };
+
+    check_fs(crud_store.Upsert({"__chatai_diag_fs", "fact", "created"}) == ESP_OK,
+             "create isolated record");
+    std::vector<LongTermMemoryRecord> records;
+    esp_err_t result = crud_store.ReadAll(records);
+    check_fs(result == ESP_OK && records.size() == 1 &&
+             records[0].key == "__chatai_diag_fs" && records[0].value == "created",
+             "read back isolated record");
+    check_fs(crud_store.Upsert({"__chatai_diag_fs", "preference", "updated"}) == ESP_OK,
+             "update isolated record");
+    records.clear();
+    result = crud_store.ReadAll(records);
+    check_fs(result == ESP_OK && records.size() == 1 &&
+             records[0].kind == "preference" && records[0].value == "updated",
+             "verify update");
+    check_fs(crud_store.Remove("__chatai_diag_fs") == ESP_OK, "delete isolated record");
+    records.clear();
+    result = crud_store.ReadAll(records);
+    check_fs(result == ESP_OK && records.empty(), "verify delete");
+    check_fs(crud_fs.WriteDocumentAtomically("{invalid-json") == ESP_OK,
+             "write malformed JSON fixture");
+    records.clear();
+    check_fs(crud_store.ReadAll(records) == ESP_ERR_INVALID_RESPONSE,
+             "reject malformed JSON");
+    std::remove(kDiagCrudTempPath);
+    std::remove(kDiagCrudPath);
+    ESP_LOGI(TAG, "LITTLEFS_TEST SUMMARY: %u/%u passed",
+             static_cast<unsigned>(fs_passed), static_cast<unsigned>(fs_total));
+
+    bool persistence_ok = true;
+    bool persistence_pending = false;
+    if (ReadMarker(kDiagDonePath, "v1")) {
+        std::remove(kDiagPendingPath);
+        std::remove(kDiagPendingTempPath);
+        std::remove(kDiagPersistTempPath);
+        std::remove(kDiagPersistPath);
+        ESP_LOGI(TAG, "REBOOT_PERSIST PASS: previously verified on an earlier boot");
+    } else if (ReadMarker(kDiagPendingPath, "pending-v1")) {
+        LittleFsFileSystem persist_fs(kDiagPersistPath, kDiagPersistTempPath);
+        chatai::memory::Store persist_store(persist_fs);
+        records.clear();
+        result = persist_store.ReadAll(records);
+        const bool found = result == ESP_OK &&
+            std::any_of(records.begin(), records.end(), [](const auto& record) {
+                return record.key == "__chatai_diag_reboot" && record.value == "persist-v1";
+            });
+        if (found && WriteMarkerAtomically(kDiagDonePath, kDiagDoneTempPath, "v1")) {
+            std::remove(kDiagPendingPath);
+            std::remove(kDiagPendingTempPath);
+            std::remove(kDiagPersistTempPath);
+            std::remove(kDiagPersistPath);
+            ESP_LOGI(TAG, "REBOOT_PERSIST PASS: isolated record survived reboot");
+        } else {
+            persistence_ok = false;
+            ESP_LOGE(TAG, "REBOOT_PERSIST FAIL: pending record not verified; fixture retained");
+        }
+    } else {
+        std::remove(kDiagPersistTempPath);
+        std::remove(kDiagPersistPath);
+        LittleFsFileSystem persist_fs(kDiagPersistPath, kDiagPersistTempPath);
+        chatai::memory::Store persist_store(persist_fs);
+        const bool record_written =
+            persist_store.Upsert({"__chatai_diag_reboot", "fact", "persist-v1"}) == ESP_OK;
+        const bool marker_written = record_written &&
+            WriteMarkerAtomically(kDiagPendingPath, kDiagPendingTempPath, "pending-v1");
+        if (marker_written) {
+            persistence_pending = true;
+            ESP_LOGW(TAG, "REBOOT_PERSIST PENDING: restart device once to verify persistence");
+        } else {
+            persistence_ok = false;
+            ESP_LOGE(TAG, "REBOOT_PERSIST FAIL: could not prepare isolated fixture");
+            std::remove(kDiagPersistTempPath);
+            std::remove(kDiagPersistPath);
+        }
+    }
+
+    const bool all_ok = ram_ok && fs_passed == fs_total && persistence_ok;
+    const char* overall = !all_ok ? "FAIL" :
+        (persistence_pending ? "PASS_PENDING_REBOOT" : "PASS");
+    const char* reboot_status = !persistence_ok ? "FAIL" :
+        (persistence_pending ? "PENDING" :
+         (ReadMarker(kDiagDonePath, "v1") ? "PASS" : "NOT_REQUIRED"));
+    ESP_LOGI(TAG, "DIAGNOSTICS SUMMARY: RAM=%u/%u LittleFS=%u/%u reboot=%s overall=%s",
+             static_cast<unsigned>(ram_passed), static_cast<unsigned>(ram_total),
+             static_cast<unsigned>(fs_passed), static_cast<unsigned>(fs_total),
+             reboot_status, overall);
+    ESP_LOGI(TAG, "========== LongTermMemory diagnostics END ==========");
 }
 
 esp_err_t LongTermMemory::GetStats(size_t& total_bytes, size_t& used_bytes) {

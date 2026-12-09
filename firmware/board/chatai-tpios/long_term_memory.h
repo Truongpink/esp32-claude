@@ -35,4 +35,5 @@ public:
     static esp_err_t ReadAll(std::vector<LongTermMemoryRecord>& records);
     static esp_err_t Remove(const std::string& key);
     static esp_err_t GetStats(size_t& total_bytes, size_t& used_bytes);
+    static void RunDiagnostics();
 };
