@@ -499,27 +499,36 @@ def patch_audio_input_gain() -> None:
 
 patch_audio_input_gain()
 
-# Enable a bounded NimBLE observer for explicit Web Admin BLE scans.
-# Keep the Wi-Fi task on its existing core; pin BT host/controller together on core 1.
+# Disable Bluetooth completely in this firmware build.
+# Remove legacy ChatAI NimBLE/controller overrides before writing the explicit
+# Kconfig disable. The board source remains present but compiles only stubs.
 bt_defaults = UPSTREAM / "sdkconfig.defaults.esp32s3"
 if not bt_defaults.is_file():
     raise SystemExit(f"ESP32-S3 sdkconfig defaults not found: {bt_defaults}")
-bt_options = (
-    "# ChatAI TPIOS: active BLE scan (Scan Response enabled) with Wi-Fi coexistence\n"
-    "CONFIG_BT_ENABLED=y\n"
-    "CONFIG_BT_NIMBLE_ENABLED=y\n"
-    "CONFIG_BT_CONTROLLER_ENABLED=y\n"
-    "CONFIG_BT_NIMBLE_ROLE_OBSERVER=y\n"
-    "CONFIG_BT_NIMBLE_HOST_QUEUE_CONG_CHECK=y\n"
-    "CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=5120\n"
-    "CONFIG_BT_NIMBLE_PINNED_TO_CORE_1=y\n"
-    "CONFIG_BT_CTRL_PINNED_TO_CORE_1=y\n"
-    "CONFIG_BT_CTRL_BLE_MAX_ACT=1\n"
-    "CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y\n"
-)
 bt_current = bt_defaults.read_text(encoding="utf-8")
-if "CONFIG_BT_NIMBLE_ENABLED=y" not in bt_current:
-    bt_defaults.write_text(bt_current.rstrip() + "\n\n" + bt_options, encoding="utf-8")
+bt_symbols = (
+    "CONFIG_BT_ENABLED=",
+    "CONFIG_BT_NIMBLE_ENABLED=",
+    "CONFIG_BT_CONTROLLER_ENABLED=",
+    "CONFIG_BT_NIMBLE_ROLE_OBSERVER=",
+    "CONFIG_BT_NIMBLE_HOST_QUEUE_CONG_CHECK=",
+    "CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=",
+    "CONFIG_BT_NIMBLE_PINNED_TO_CORE_1=",
+    "CONFIG_BT_CTRL_PINNED_TO_CORE_1=",
+    "CONFIG_BT_CTRL_BLE_MAX_ACT=",
+)
+bt_lines = [
+    line for line in bt_current.splitlines()
+    if not line.startswith(bt_symbols)
+    and line != "# ChatAI TPIOS: active BLE scan (Scan Response enabled) with Wi-Fi coexistence"
+]
+bt_lines.extend([
+    "",
+    "# ChatAI TPIOS: Bluetooth is intentionally excluded from this firmware.",
+    "# CONFIG_BT_ENABLED is not set",
+])
+bt_defaults.write_text("\n".join(bt_lines).rstrip() + "\n", encoding="utf-8")
+
 
 
 print("ChatAI TPIOS board overlay applied.")
