@@ -57,13 +57,27 @@ jobs:
             xiaozhi-src/dependencies.lock
           key: esp-idf-6.1-esp32s3-${{ hashFiles('scripts/prepare_upstream.py', 'scripts/apply_upstream_patches.py') }}
 
+      # Persist ESP-IDF's compiler cache across clean GitHub-hosted runners.
+      # ccache validates compiler flags and source contents before reusing objects.
+      - name: Prepare compiler cache directory
+        run: mkdir -p .ccache
+
+      - name: Cache ESP-IDF compiler output
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: esp-idf-6.1-esp32s3-ccache-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            esp-idf-6.1-esp32s3-ccache-
+
       - name: Build application-only OTA firmware with ESP-IDF 6.1
         uses: espressif/esp-idf-ci-action@v1
         with:
           esp_idf_version: v6.1
           target: esp32s3
           path: xiaozhi-src
-          command: idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} reconfigure && python3 ../scripts/patch_wifi_portal.py && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} reconfigure && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} build && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} size && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} size-components
+          extra_docker_args: -v ${{ github.workspace }}/.ccache:/root/.ccache -e CCACHE_DIR=/root/.ccache -e CCACHE_MAXSIZE=1G -e IDF_CCACHE_ENABLE=1
+          command: ccache -z && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} reconfigure && python3 ../scripts/patch_wifi_portal.py && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} reconfigure && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} build && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} size && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} size-components && ccache -s
 
       - name: Restore build output ownership for artifact preparation
         run: sudo chown -R "$(id -u):$(id -g)" xiaozhi-src/build
