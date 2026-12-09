@@ -57,3 +57,36 @@ The partition CSV is used to generate `partition-table.bin`, but the existing re
 - Historical old-table value: 4,128,768 bytes.
 
 If the device still reports the old capacity, the physical partition table has not been migrated and the `memory` partition will remain unavailable. **Do not flash only the new partition-table binary onto a device still running the old layout**: the OTA slot offsets move, so the bootloader may no longer find the running image at the new slot address. A migration must coordinate the new partition table, a firmware image written to its new slot, and valid OTA boot-selection metadata while preserving NVS, Prompt Store, and Assets. That recovery package/procedure is not part of this commit. Do not erase the full flash to perform this migration.
+
+
+## Gemini Live function calling — stable device checkpoint (2026-12-09)
+
+### Active integration path
+- The current firmware build overlay selects `GeminiLiveProtocol` as the active protocol. The board also retains the upstream XiaoZhi MCP memory registrations, but Gemini Live uses its own declared function tools and tool-call handling.
+- Gemini Live setup declares `remember_memory` and `search_memory`.
+- Incoming `toolCall` messages are handled by `GeminiLiveProtocol`; the persistent memory operations run against the shared LongTermMemory store and return matching `toolResponse.functionResponses`.
+- The system instruction directs Gemini to save information when explicitly asked to remember it and to search memory before answering questions about previously saved information.
+
+### Setup failure and fix
+- **VERIFIED — source diagnosis:** Gemini Live setup previously failed before `setupComplete`. The setup JSON included `toolConfig.functionCallingConfig.mode = "AUTO"`, which was not accepted by the setup schema used by this implementation.
+- **IMPLEMENTED:** commit `d3831919752f52e22e82dbf57f60aa261c3e2473` removed only the three lines that created the unsupported `toolConfig` object.
+- The correction preserved `remember_memory`, `search_memory`, `BLOCKING`, incoming `HandleToolCall`, and the matching `toolResponse` flow.
+- The fix changed only `firmware/protocols/gemini_live_protocol.cc`; it did not intentionally change WebSocket/TLS setup, API-key handling, audio streaming, persistent storage, partition layout, Web Admin, or OTA.
+
+### Device result
+- **USER-REPORTED:** after installing the corrected firmware, Gemini Live connects and runs normally.
+- **USER-REPORTED:** the device saves long-term memories and correctly answers follow-up questions about saved information.
+- **USER-REPORTED:** overall operation is currently fairly stable.
+- This is user-confirmed hardware behavior, not an independent test performed by the assistant. Do not relabel it as independently VERIFIED.
+- Earlier host-test cases remain **NOT TESTED** in this environment. The user's successful interaction confirms the reported live connection and basic save/recall path, but does not establish exhaustive edge-case, reboot, stress, or long-duration coverage.
+
+### Stable source reference
+- Gemini Live setup correction: `d3831919752f52e22e82dbf57f60aa261c3e2473`.
+- Repository HEAD observed before this documentation update: `2e745f45392bf04efcd684d3bed774c335556558`, a release-version reservation commit changing only `firmware-version.txt` from 74 to 75. It does not modify the Gemini or memory code.
+- Treat the corrected Gemini Live + LongTermMemory integration as a working baseline. Avoid unnecessary edits to setup payload construction, function declarations, `BLOCKING`, `HandleToolCall`, `toolResponse`, and the LittleFS store.
+
+### Preservation and regression requirements
+- Do not format or erase the memory partition, change its geometry/schema, or replace the store in a way that could lose existing records.
+- Keep existing saved records and current Web Admin memory management behavior.
+- Future changes must be minimal and checked against Gemini connection, explicit save, recall of saved facts/events, and preservation of existing records.
+- No GitHub Actions, build, flash, or OTA was run for this checkpoint. Hardware success above is based on the user's report after their own installation.
