@@ -246,9 +246,9 @@ jobs:
           gh release create "chatai-tpios-${FIRMWARE_VERSION}" "$OTA_ARCHIVE" \
             --target main \
             --title "ChatAI TPIOS ${FIRMWARE_VERSION}" \
-            --notes "OTA firmware for ChatAI TPIOS ESP32-S3. The release ZIP contains exactly one application-only BIN for Web Admin OTA. No USB-flash image or recovery installer is generated."
+            --notes "OTA firmware for ChatAI TPIOS ESP32-S3. The release ZIP contains exactly one application-only BIN for Web Admin OTA. The one-time USB migration package is published separately as a GitHub Actions artifact."
           RELEASE_URL="$(gh release view "chatai-tpios-${FIRMWARE_VERSION}" --json url --jq .url)"
           echo "### ChatAI TPIOS ${FIRMWARE_VERSION}" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "OTA download: $RELEASE_URL" >> "$GITHUB_STEP_SUMMARY"
-          echo "Only the application-only OTA BIN and matching OTA ZIP are published." >> "$GITHUB_STEP_SUMMARY"
+          echo "The Release asset is the application-only OTA ZIP; the one-time USB migration ZIP is a separate Actions artifact." >> "$GITHUB_STEP_SUMMARY"
