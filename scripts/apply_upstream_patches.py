@@ -164,19 +164,19 @@ replace_once(
 )
 
 # Match Component Manager dependencies to the ChatAI-only CMake exclusion.
+# Keep 78/esp-ml307 as the shared WebSocket transport used by Gemini Live.
+# Its ML307 board driver is excluded above; the component also provides
+# web_socket.h/web_socket.cc and must remain available to the Gemini protocol.
 replace_once(
     manifest,
-    '  78/esp-ml307: ~3.8.2\n',
     '  78/esp-ml307:\n'
     '    version: ~3.8.2\n'
     '    rules:\n'
     '    - if: target not in [esp32] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n',
+    '  78/esp-ml307: ~3.8.2\n',
 )
-replace_once(
-    manifest,
-    '  78/uart-uhci:\n    version: ^0.4.1\n    rules:\n    - if: target not in [esp32]\n',
-    '  78/uart-uhci:\n    version: ^0.4.1\n    rules:\n    - if: target not in [esp32] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n',
-)
+# uart-uhci is a transitive dependency of 78/esp-ml307 and is retained
+# with that shared WebSocket component; do not exclude it for ChatAI TPIOS.
 replace_once(
     manifest,
     '  78/uart-eth-modem:\n    version: ~0.7.1\n    rules:\n    - if: target not in [esp32]\n',
