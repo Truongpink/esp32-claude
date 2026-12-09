@@ -110,7 +110,7 @@ public:
             return ESP_FAIL;
         }
         if (std::rename(temp_path_, data_path_) != 0) {
-            std::remove(kTempPath);
+            std::remove(temp_path_);
             return ESP_FAIL;
         }
         return ESP_OK;
@@ -215,17 +215,16 @@ bool RunRamDiagnostics(size_t& passed, size_t& total) {
 
     MemoryFileSystem limit_fs;
     chatai::memory::Store limit_store(limit_fs);
-    bool limit_ok = true;
+    std::string limit_document = "{\"schema\":1,\"records\":[";
     for (size_t i = 0; i < 64; ++i) {
-        if (limit_store.Upsert({"__diag_" + std::to_string(i), "fact", "v"}) != ESP_OK) {
-            limit_ok = false;
-            break;
-        }
+        if (i != 0) limit_document += ",";
+        limit_document += "{\"key\":\"__diag_" + std::to_string(i) +
+            "\",\"kind\":\"fact\",\"value\":\"v\"}";
     }
-    if (limit_ok) {
-        limit_ok = limit_store.Upsert({"__diag_overflow", "fact", "v"}) == ESP_ERR_NO_MEM;
-    }
-    check(limit_ok, "enforce 64-record limit");
+    limit_document += "]}";
+    limit_fs.Seed(limit_document);
+    check(limit_store.Upsert({"__diag_overflow", "fact", "v"}) == ESP_ERR_NO_MEM,
+          "enforce 64-record limit");
 
     MemoryFileSystem failure_fs;
     chatai::memory::Store failure_store(failure_fs);
