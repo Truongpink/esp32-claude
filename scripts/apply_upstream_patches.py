@@ -207,9 +207,14 @@ for dependency, version in [
     ("m5stack/m5ioe1", "^1.0.9"),
     ("m5stack/m5pm1", "^1.0.7"),
     ("cube32esp/xpowerslib", "^0.3.3"),
-    ("espressif/bq27220", "*"),
 ]:
     exclude_manifest_dependency(dependency, version)
+
+replace_once(
+    manifest,
+    "  espressif/bq27220:\\n    public: true\\n    version: '*'\\n",
+    "  espressif/bq27220:\\n    public: true\\n    version: '*'\\n    rules:\\n    - if: $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\\n",
+)
 
 # The NT26 and dual-network sources are not part of this Wi-Fi-only board.
 replace_once(
