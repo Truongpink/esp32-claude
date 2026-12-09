@@ -120,11 +120,14 @@ esp_err_t LoadRecords(std::vector<LongTermMemoryRecord>& records) {
         loaded.reserve(static_cast<size_t>(cJSON_GetArraySize(array)));
         const cJSON* item = nullptr;
         cJSON_ArrayForEach(item, array) {
+            if (!cJSON_IsObject(item)) {
+                result = ESP_ERR_INVALID_RESPONSE;
+                break;
+            }
             const cJSON* key = cJSON_GetObjectItemCaseSensitive(item, "key");
             const cJSON* kind = cJSON_GetObjectItemCaseSensitive(item, "kind");
             const cJSON* value = cJSON_GetObjectItemCaseSensitive(item, "value");
-            if (!cJSON_IsObject(item) || !cJSON_IsString(key) ||
-                !cJSON_IsString(kind) || !cJSON_IsString(value)) {
+            if (!cJSON_IsString(key) || !cJSON_IsString(kind) || !cJSON_IsString(value)) {
                 result = ESP_ERR_INVALID_RESPONSE;
                 break;
             }
@@ -172,7 +175,11 @@ esp_err_t SaveRecords(const std::vector<LongTermMemoryRecord>& records) {
             json_ok = false;
             break;
         }
-        cJSON_AddItemToArray(array, item);
+        if (!cJSON_AddItemToArray(array, item)) {
+            cJSON_Delete(item);
+            json_ok = false;
+            break;
+        }
     }
 
     if (json_ok && cJSON_AddItemToObject(root, "records", array)) {
