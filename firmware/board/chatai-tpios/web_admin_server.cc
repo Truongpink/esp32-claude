@@ -1,5 +1,4 @@
 #include "web_admin_server.h"
-#include "bluetooth_manager.h"
 #include "prompt_store.h"
 #include "music_player.h"
 
@@ -1252,98 +1251,44 @@ esp_err_t WifiConfigPostHandler(httpd_req_t* req) {
 
 esp_err_t BluetoothStatusHandler(httpd_req_t* req) {
     cJSON* root = cJSON_CreateObject();
-    cJSON_AddBoolToObject(root, "initialized", chatai::bluetooth::IsInitialized());
-    cJSON_AddBoolToObject(root, "ready", chatai::bluetooth::IsReady());
-    cJSON_AddBoolToObject(root, "scanning", chatai::bluetooth::IsScanning());
-    cJSON_AddNumberToObject(root, "device_count",
-                            static_cast<double>(chatai::bluetooth::GetDeviceCount()));
-    cJSON_AddNumberToObject(root, "last_error", chatai::bluetooth::GetLastError());
+    cJSON_AddBoolToObject(root, "enabled", false);
+    cJSON_AddBoolToObject(root, "initialized", false);
+    cJSON_AddBoolToObject(root, "ready", false);
+    cJSON_AddBoolToObject(root, "scanning", false);
+    cJSON_AddNumberToObject(root, "device_count", 0);
+    cJSON_AddNumberToObject(root, "last_error", ESP_ERR_NOT_SUPPORTED);
+    cJSON_AddStringToObject(root, "state", "disabled");
+    cJSON_AddStringToObject(root, "message", "Bluetooth đang tạm ngừng trong firmware này.");
     SendJson(req, root);
     return ESP_OK;
 }
 
 esp_err_t BluetoothDevicesHandler(httpd_req_t* req) {
-    const size_t count = chatai::bluetooth::GetDeviceCount();
-    const uint64_t now_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
     cJSON* root = cJSON_CreateObject();
-    cJSON* items = cJSON_AddArrayToObject(root, "devices");
-    for (size_t i = 0; i < count; ++i) {
-        chatai::bluetooth::Device device{};
-        if (!chatai::bluetooth::GetDeviceAt(i, &device)) continue;
-        cJSON* item = cJSON_CreateObject();
-        cJSON_AddStringToObject(item, "name", device.name);
-        cJSON_AddBoolToObject(item, "name_is_complete", device.name_is_complete);
-        cJSON_AddStringToObject(item, "address", device.address);
-        cJSON_AddStringToObject(item, "address_type", device.address_type);
-        cJSON_AddNumberToObject(item, "rssi", device.rssi);
-        cJSON_AddStringToObject(item, "service_uuids", device.service_uuids);
-        cJSON_AddStringToObject(item, "manufacturer_data", device.manufacturer_data);
-        cJSON_AddBoolToObject(item, "manufacturer_data_truncated",
-                              device.manufacturer_data_truncated);
-        if (device.has_appearance) {
-            cJSON_AddNumberToObject(item, "appearance", device.appearance);
-        }
-        const uint64_t age_ms = now_ms >= device.last_seen_ms
-            ? now_ms - device.last_seen_ms : 0;
-        cJSON_AddNumberToObject(item, "last_seen_age_ms", static_cast<double>(age_ms));
-        cJSON_AddItemToArray(items, item);
-    }
+    cJSON_AddBoolToObject(root, "enabled", false);
+    cJSON_AddStringToObject(root, "state", "disabled");
+    cJSON_AddStringToObject(root, "message", "Bluetooth đang tạm ngừng; không có dữ liệu quét.");
+    cJSON_AddArrayToObject(root, "devices");
     SendJson(req, root);
     return ESP_OK;
 }
 
 esp_err_t BluetoothScanStartHandler(httpd_req_t* req) {
-    if (!IsSameOriginBrowserRequest(req)) {
-        SendError(req, "403 Forbidden", "Cross-origin request rejected");
-        return ESP_OK;
-    }
-    if (wifi_reconnect_pending.load()) {
-        SendError(req, "409 Conflict", "Bluetooth scanning is paused while Wi-Fi reconnects.");
-        return ESP_OK;
-    }
-
-    // Serialize scan startup against OTA using the existing operation mutex.
-    std::unique_lock<std::mutex> operation_lock(ota_mutex, std::try_to_lock);
-    if (!operation_lock.owns_lock() || wifi_reconnect_pending.load()) {
-        SendError(req, "409 Conflict", "BLE scan đang tạm khóa vì OTA, tác vụ firmware hoặc Wi-Fi reconnect.");
-        return ESP_OK;
-    }
-    if (IsGeminiTransportBusy() || IsXiaozhiAudioBusy()) {
-        SendError(req, "409 Conflict", "Wait until XiaoZhi/Gemini audio is idle before starting a BLE scan.");
-        return ESP_OK;
-    }
-    if (chatai::bluetooth::IsScanning()) {
-        cJSON* root = cJSON_CreateObject();
-        cJSON_AddStringToObject(root, "message", "Bluetooth đang quét.");
-        SendJson(req, root);
-        return ESP_OK;
-    }
-
-    const esp_err_t result = chatai::bluetooth::StartScan();
-    if (result != ESP_OK) {
-        SendError(req, "503 Service Unavailable", esp_err_to_name(result));
-        return ESP_OK;
-    }
-
     cJSON* root = cJSON_CreateObject();
-    cJSON_AddStringToObject(root, "message",
-                            "Đã nhận yêu cầu quét BLE chủ động trong tối đa 6 giây.");
-    SendJson(req, root, "202 Accepted");
+    cJSON_AddBoolToObject(root, "success", false);
+    cJSON_AddBoolToObject(root, "enabled", false);
+    cJSON_AddStringToObject(root, "state", "disabled");
+    cJSON_AddStringToObject(root, "message", "Bluetooth đang tạm ngừng; firmware không khởi tạo BLE.");
+    SendJson(req, root);
     return ESP_OK;
 }
 
 esp_err_t BluetoothScanStopHandler(httpd_req_t* req) {
-    if (!IsSameOriginBrowserRequest(req)) {
-        SendError(req, "403 Forbidden", "Cross-origin request rejected");
-        return ESP_OK;
-    }
-    const esp_err_t result = chatai::bluetooth::StopScan();
-    if (result != ESP_OK) {
-        SendError(req, "503 Service Unavailable", esp_err_to_name(result));
-        return ESP_OK;
-    }
     cJSON* root = cJSON_CreateObject();
-    cJSON_AddStringToObject(root, "message", "Đã gửi yêu cầu dừng quét Bluetooth.");
+    cJSON_AddBoolToObject(root, "success", false);
+    cJSON_AddBoolToObject(root, "enabled", false);
+    cJSON_AddStringToObject(root, "state", "disabled");
+    cJSON_AddStringToObject(root, "message", "Bluetooth đang tạm ngừng; không có phiên quét để dừng.");
     SendJson(req, root);
     return ESP_OK;
 }
@@ -1827,7 +1772,6 @@ void WebAdminServer::Start() {
 void WebAdminServer::Stop() {
     std::lock_guard<std::mutex> lock(server_mutex);
     if (!server) return;
-    chatai::bluetooth::StopScan();
     httpd_stop(server);
     server = nullptr;
     ESP_LOGI(TAG, "Local Web Admin stopped");
