@@ -155,12 +155,119 @@ replace_once(
     'if(CONFIG_BOARD_TYPE_CHAT_AI_TPIOS)\n'
     '    list(REMOVE_ITEM SOURCES\n'
     '        "boards/common/ml307_board.cc"\n'
+    '        "boards/common/nt26_board.cc"\n'
+    '        "boards/common/dual_network_board.cc"\n'
+    '        "boards/common/axp2101.cc"\n'
+    '        "boards/common/sy6970.cc"\n'
+    '        "boards/common/knob.cc"\n'
     '        "boards/common/esp_video.cc"\n'
     '        "boards/common/rndis_board.cc"\n'
     '        "boards/common/esp32_camera.cc"\n'
+    '        "protocols/mqtt_protocol.cc"\n'
+    '        "protocols/websocket_protocol.cc"\n'
     '    )\n'
     'endif()\n'
     'set(MAIN_PRIV_REQUIRES_EXTRA "")\n',
+)
+
+# Exclude unrelated display, touch, sensor, and board-vendor components for
+# ChatAI TPIOS. The OLED still uses upstream LVGL, esp_lvgl_port, and xiaozhi-fonts.
+def exclude_manifest_dependency(name: str, version: str) -> None:
+    replace_once(
+        manifest,
+        f"  {name}: {version}\\n",
+        f"  {name}:\\n"
+        f"    version: {version}\\n"
+        "    rules:\\n"
+        "    - if: $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\\n",
+    )
+
+for dependency, version in [
+    ("waveshare/esp_lcd_sh8601", "1.0.2"),
+    ("espressif/esp_lcd_co5300", "^2.1.0"),
+    ("espressif/esp_lcd_ili9341", "^2.1.0"),
+    ("espressif/esp_lcd_gc9a01", "~2.0.4"),
+    ("espressif/esp_lcd_st77916", "^2.0.2"),
+    ("espressif/esp_lcd_axs15231b", "^2.1.0"),
+    ("espressif/esp_lcd_spd2010", "^2.0.0~1"),
+    ("espressif/esp_io_expander_tca9554", "~2.0.3"),
+    ("waveshare/custom_io_expander_ch32v003", "^2.0.0"),
+    ("espressif/esp_lcd_panel_io_additions", "^1.0.1~1"),
+    ("78/esp_lcd_nv3023", "==1.0.1"),
+    ("espressif/esp_lcd_st77922", "^2.0.2"),
+    ("espressif/esp_lcd_touch_ft5x06", "^1.1.1"),
+    ("espressif/esp_lcd_touch_gt911", "^1.2.1"),
+    ("espressif/esp_lcd_touch_gt1151", "^1.1.1"),
+    ("waveshare/esp_lcd_touch_cst9217", "^1.0.3"),
+    ("espressif/esp_lcd_touch_cst816s", "^1.1.2"),
+    ("espressif/esp_io_expander_tca95xx_16bit", "^2.0.2"),
+    ("espressif/esp_lcd_touch_st7123", "^1.0.2"),
+    ("espressif/knob", "^1.1.0"),
+    ("tny-robotics/sh1106-esp-idf", "^1.0.1"),
+    ("m5stack/m5ioe1", "^1.0.9"),
+    ("m5stack/m5pm1", "^1.0.7"),
+    ("cube32esp/xpowerslib", "^0.3.3"),
+    ("espressif/bq27220", "*"),
+]:
+    exclude_manifest_dependency(dependency, version)
+
+# The NT26 and dual-network sources are not part of this Wi-Fi-only board.
+replace_once(
+    manifest,
+    '  78/uart-eth-modem:\\n'
+    '    version: ~0.7.1\\n'
+    '    rules:\\n'
+    '    - if: target not in [esp32]\\n',
+    '  78/uart-eth-modem:\\n'
+    '    version: ~0.7.1\\n'
+    '    rules:\\n'
+    '    - if: target not in [esp32] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\\n',
+)
+
+# Keep ESP32-S3 LCD/touch and hub components out of this OLED-only target.
+replace_once(
+    manifest,
+    '  espressif/esp_lcd_st7701:\\n'
+    '    version: ^2.0.2~2\\n'
+    '    rules:\\n'
+    '    - if: target in [esp32s3, esp32p4]\\n',
+    '  espressif/esp_lcd_st7701:\\n'
+    '    version: ^2.0.2~2\\n'
+    '    rules:\\n'
+    '    - if: target in [esp32s3, esp32p4] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\\n',
+)
+replace_once(
+    manifest,
+    '  espressif/esp_lcd_st7796:\\n'
+    '    version: ~1.4.0\\n'
+    '    rules:\\n'
+    '    - if: target in [esp32, esp32s2, esp32s3, esp32p4]\\n',
+    '  espressif/esp_lcd_st7796:\\n'
+    '    version: ~1.4.0\\n'
+    '    rules:\\n'
+    '    - if: target in [esp32, esp32s2, esp32s3, esp32p4] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\\n',
+)
+replace_once(
+    manifest,
+    '  esphome/esp-hub75:\\n'
+    '    version: ^0.3.6\\n'
+    '    rules:\\n'
+    '    - if: target in [esp32p4, esp32s3]\\n',
+    '  esphome/esp-hub75:\\n'
+    '    version: ^0.3.6\\n'
+    '    rules:\\n'
+    '    - if: target in [esp32p4, esp32s3] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\\n',
+)
+replace_once(
+    manifest,
+    '  espressif/bmi270_sensor:\\n'
+    '    version: ^0.1.2\\n'
+    '    rules:\\n'
+    '    - if: target in [esp32s3, esp32c5]\\n',
+    '  espressif/bmi270_sensor:\\n'
+    '    version: ^0.1.2\\n'
+    '    rules:\\n'
+    '    - if: target in [esp32s3, esp32c5] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\\n',
 )
 
 # Match Component Manager dependencies to the ChatAI-only CMake exclusion.
@@ -274,6 +381,12 @@ replace_once(
     '    protocol_ = std::make_unique<GeminiLiveProtocol>(audio_service_);\n',
 )
 
+
+replace_once(
+    UPSTREAM / "main" / "application.cc",
+    '#include "mqtt_protocol.h"\n#include "settings.h"\n',
+    '#include "settings.h"\n',
+)
 
 # Keep the basic firmware independent from XiaoZhi cloud version/assets services.
 replace_once(
