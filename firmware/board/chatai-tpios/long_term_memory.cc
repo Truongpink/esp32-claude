@@ -31,6 +31,7 @@ std::mutex g_mutex;
 bool g_init_attempted = false;
 bool g_ready = false;
 esp_err_t g_init_result = ESP_ERR_INVALID_STATE;
+esp_err_t g_last_error = ESP_ERR_INVALID_STATE;
 
 bool IsAllowedKind(const std::string& kind) {
     return kind == "fact" || kind == "preference" || kind == "summary";
@@ -232,6 +233,7 @@ esp_err_t LongTermMemory::Initialize() {
     if (partition == nullptr) {
         ESP_LOGE(TAG, "Partition '%s' not found; storage remains disabled", kPartitionLabel);
         g_init_result = ESP_ERR_NOT_FOUND;
+        g_last_error = g_init_result;
         return g_init_result;
     }
     if (partition->address != kExpectedOffset || partition->size != kExpectedSize) {
@@ -239,6 +241,7 @@ esp_err_t LongTermMemory::Initialize() {
                  static_cast<unsigned long>(partition->address),
                  static_cast<unsigned long>(partition->size));
         g_init_result = ESP_ERR_INVALID_STATE;
+        g_last_error = g_init_result;
         return g_init_result;
     }
 
@@ -250,12 +253,14 @@ esp_err_t LongTermMemory::Initialize() {
             ESP_LOGE(TAG, "Mount failed (%s); blank-partition check failed (%s); no format attempted",
                      esp_err_to_name(result), esp_err_to_name(probe_result));
             g_init_result = probe_result;
+            g_last_error = g_init_result;
             return g_init_result;
         }
         if (!is_blank) {
             ESP_LOGE(TAG, "Mount failed (%s) on non-empty partition; refusing to format or erase memory",
                      esp_err_to_name(result));
             g_init_result = result;
+            g_last_error = g_init_result;
             return g_init_result;
         }
 
@@ -265,6 +270,7 @@ esp_err_t LongTermMemory::Initialize() {
     }
 
     g_init_result = result;
+    g_last_error = result;
     g_ready = result == ESP_OK;
     if (g_ready) {
         size_t total_bytes = 0;
@@ -289,6 +295,37 @@ bool LongTermMemory::IsReady() {
     return g_ready;
 }
 
+void LongTermMemory::GetStatus(LongTermMemoryStatus& status) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    status = LongTermMemoryStatus{};
+
+    const esp_partition_t* partition = esp_partition_find_first(
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, kPartitionLabel);
+    status.partition_found = partition != nullptr;
+    if (partition != nullptr) {
+        status.address = partition->address;
+        status.size = partition->size;
+        if (partition->address != kExpectedOffset || partition->size != kExpectedSize) {
+            status.last_error = ESP_ERR_INVALID_STATE;
+            return;
+        }
+    } else {
+        status.last_error = ESP_ERR_NOT_FOUND;
+        return;
+    }
+
+    status.filesystem_mounted = g_ready;
+    status.last_error = g_last_error;
+    if (g_ready) {
+        const esp_err_t stats_result = esp_littlefs_info(
+            kPartitionLabel, &status.total_bytes, &status.used_bytes);
+        status.stats_available = stats_result == ESP_OK;
+        if (stats_result != ESP_OK) {
+            status.last_error = stats_result;
+        }
+    }
+}
+
 esp_err_t LongTermMemory::Upsert(const LongTermMemoryRecord& record) {
     if (!IsValidRecord(record)) return ESP_ERR_INVALID_ARG;
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -307,7 +344,9 @@ esp_err_t LongTermMemory::Upsert(const LongTermMemoryRecord& record) {
     } else {
         *existing = record;
     }
-    return SaveRecords(records);
+    result = SaveRecords(records);
+    g_last_error = result;
+    return result;
 }
 
 esp_err_t LongTermMemory::ReadAll(std::vector<LongTermMemoryRecord>& records) {
@@ -317,6 +356,7 @@ esp_err_t LongTermMemory::ReadAll(std::vector<LongTermMemoryRecord>& records) {
     std::vector<LongTermMemoryRecord> loaded;
     const esp_err_t result = LoadRecords(loaded);
     if (result == ESP_OK) records = std::move(loaded);
+    g_last_error = result;
     return result;
 }
 
@@ -335,11 +375,15 @@ esp_err_t LongTermMemory::Remove(const std::string& key) {
     if (existing == records.end()) return ESP_ERR_NOT_FOUND;
 
     records.erase(existing);
-    return SaveRecords(records);
+    const esp_err_t save_result = SaveRecords(records);
+    g_last_error = save_result;
+    return save_result;
 }
 
 esp_err_t LongTermMemory::GetStats(size_t& total_bytes, size_t& used_bytes) {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_ready) return ESP_ERR_INVALID_STATE;
-    return esp_littlefs_info(kPartitionLabel, &total_bytes, &used_bytes);
+    const esp_err_t result = esp_littlefs_info(kPartitionLabel, &total_bytes, &used_bytes);
+    g_last_error = result;
+    return result;
 }

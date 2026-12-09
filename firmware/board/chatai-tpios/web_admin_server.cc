@@ -1,6 +1,7 @@
 #include "web_admin_server.h"
 #include "prompt_store.h"
 #include "music_player.h"
+#include "long_term_memory.h"
 
 #include "settings.h"
 #include "board.h"
@@ -382,6 +383,31 @@ esp_err_t StatusHandler(httpd_req_t* req) {
         esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, nullptr));
     add_partition_info("ota1_partition",
         esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, nullptr));
+
+    LongTermMemoryStatus memory_status;
+    LongTermMemory::GetStatus(memory_status);
+    cJSON_AddBoolToObject(root, "memory_partition_found", memory_status.partition_found);
+    cJSON_AddStringToObject(root, "memory_partition_label", "memory");
+    cJSON_AddNumberToObject(root, "memory_partition_address", memory_status.address);
+    cJSON_AddNumberToObject(root, "memory_partition_size", memory_status.size);
+    cJSON_AddBoolToObject(root, "memory_filesystem_mounted", memory_status.filesystem_mounted);
+    cJSON_AddNumberToObject(root, "memory_total_bytes",
+                            static_cast<double>(memory_status.total_bytes));
+    cJSON_AddNumberToObject(root, "memory_used_bytes",
+                            static_cast<double>(memory_status.used_bytes));
+    const size_t memory_free_bytes = memory_status.stats_available &&
+        memory_status.total_bytes >= memory_status.used_bytes
+        ? memory_status.total_bytes - memory_status.used_bytes : 0;
+    cJSON_AddNumberToObject(root, "memory_free_bytes",
+                            static_cast<double>(memory_free_bytes));
+    const char* memory_state = !memory_status.partition_found ? "not_found" :
+        (memory_status.address != 0x720000 || memory_status.size != 0x0E0000)
+            ? "geometry_mismatch" :
+        !memory_status.filesystem_mounted ? "not_mounted" :
+        !memory_status.stats_available ? "filesystem_error" : "mounted";
+    cJSON_AddStringToObject(root, "memory_status", memory_state);
+    cJSON_AddStringToObject(root, "memory_last_error",
+                            esp_err_to_name(memory_status.last_error));
 #ifdef CONFIG_ESP_PHY_INIT_DATA_IN_PARTITION
     cJSON_AddBoolToObject(root, "phy_init_data_in_partition", true);
 #else
