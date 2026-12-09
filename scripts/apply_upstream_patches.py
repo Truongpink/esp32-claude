@@ -256,6 +256,18 @@ replace_once(
 # Keep ESP32-S3 LCD/touch and hub components out of this OLED-only target.
 replace_once(
     manifest,
+    '  espressif/esp_image_effects:\n'
+    '    version: ^1.1.0\n'
+    '    rules:\n'
+    '    - if: target not in [esp32]\n',
+    '  espressif/esp_image_effects:\n'
+    '    version: ^1.1.0\n'
+    '    rules:\n'
+    '    - if: target not in [esp32] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n',
+)
+
+replace_once(
+    manifest,
     '  espressif/esp_lcd_st7701:\n'
     '    version: ^2.0.2~2\n'
     '    rules:\n'
