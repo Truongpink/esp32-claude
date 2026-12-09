@@ -42,6 +42,32 @@ static LongTermMemoryRecord Record(std::string key, std::string value,
     return {std::move(key), std::move(kind), std::move(value)};
 }
 
+
+static void TestVietnameseDateSearch() {
+    MemoryFileSystem fs;
+    Store store(fs);
+    assert(store.Upsert(Record("birthday",
+        "Ngày 1 tháng 2 (01/02): sinh nhật vợ bạn của anh; năm chưa xác định",
+        "event")) == ESP_OK);
+
+    std::vector<LongTermMemoryRecord> matches;
+    assert(store.Search("Ngày 1 tháng 2 có sự kiện gì?", matches) == ESP_OK);
+    assert(matches.size() == 1 && matches[0].key == "birthday");
+    assert(store.Search("01/02", matches) == ESP_OK && matches.size() == 1);
+    assert(store.Search("ngay 1 thang 2", matches) == ESP_OK && matches.size() == 1);
+    assert(store.Search("Đầu tháng 2 có ngày gì cần nhớ không?", matches) == ESP_OK && matches.size() == 1);
+    assert(store.Search("sinh nhat vo ban", matches) == ESP_OK && matches.size() == 1);
+}
+
+static void TestIsoDateSearch() {
+    MemoryFileSystem fs;
+    Store store(fs);
+    assert(store.Upsert(Record("iso_birthday", "2026-02-01: birthday", "event")) == ESP_OK);
+    std::vector<LongTermMemoryRecord> matches;
+    assert(store.Search("ngày 1 tháng 2", matches) == ESP_OK);
+    assert(matches.size() == 1 && matches[0].key == "iso_birthday");
+}
+
 static void TestCreateReadUpdateRemove() {
     MemoryFileSystem fs;
     Store store(fs);
@@ -215,6 +241,8 @@ static void TestWriteAndReplaceFailuresPreserveCommittedData() {
 
 int main() {
     TestCreateReadUpdateRemove();
+    TestVietnameseDateSearch();
+    TestIsoDateSearch();
     TestPersistenceAcrossStoreInstances();
     TestEventKindAndMetadata();
     TestLegacyRecordsRemainReadable();

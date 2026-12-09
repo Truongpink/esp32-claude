@@ -54,6 +54,7 @@ public:
 
     // Upserts one curated fact, preference, or summary. Keys are unique.
     static esp_err_t Upsert(const LongTermMemoryRecord& record);
+    static esp_err_t Remember(const std::string& value);
     static esp_err_t ReadAll(std::vector<LongTermMemoryRecord>& records);
     static esp_err_t Search(const std::string& query, std::vector<LongTermMemoryRecord>& matches);
     static void GetRecallStatus(LongTermMemoryRecallStatus& status);

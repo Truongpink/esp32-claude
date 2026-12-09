@@ -3,7 +3,7 @@
 The device has two distinct local web entry points, depending on its Wi-Fi mode:
 
 - **Wi-Fi setup (AP mode):** hold BOOT for 2 seconds after startup. Connect the phone to `ChatAI-TPIOS-<suffix>` and open `http://192.168.4.1/`. The ChatAI page uses the existing provisioning endpoints to scan networks, test credentials, save them and exit setup mode.
-- **Device administration (station mode):** after the ESP32 joins home Wi-Fi, open `http://<device-ip>/` or the same-origin device `.local` hostname from a device on the same LAN. The station-mode Web Admin exposes status, Gemini settings and firmware OTA.
+- **Device administration (station mode):** after the ESP32 joins home Wi-Fi, open `http://<device-ip>/` or the same-origin device `.local` hostname from a device on the same LAN. The station-mode Web Admin exposes status, Gemini settings, long-term memory management and firmware OTA.
 
 The AP-mode Wi-Fi provisioning server and station-mode Web Admin are separate HTTP server instances. OTA is exposed only by the station-mode Web Admin. This prevents firmware writes while the device is in initial provisioning mode.
 
@@ -29,3 +29,8 @@ The audio controls use the existing I2S codec and add no hardware. Microphone se
 ## LongTermMemory diagnostics
 
 The station-mode `GET /api/status` response also exposes the current boot's LongTermMemory diagnostics: RAM and LittleFS pass/total counts, reboot-persistence state, overall result, bounded failure names, and the uptime when the run completed. The Overview page displays these values on iPhone and refreshes them through the existing status polling. Results are held in RAM for the current boot; diagnostics already run once during board initialization when LittleFS mounts. The reboot-persistence fixture uses isolated `.diag_*` files and does not touch `/memory/records.json`. There is deliberately no manual rerun button, avoiding repeated flash writes; the existing boot-time test performs its persistence check on the next reboot.
+
+
+## Long-term memory
+
+The **Bộ nhớ dài hạn** tab lists saved content and its source/time metadata. Users can add, edit, delete and manually refresh records. The editor does not expose internal record keys or record kinds. The panel loads records when opened and after a write/delete; it does not poll the LittleFS record file on the 1.5-second device-status timer. AI retrieval status is updated when the user refreshes or reopens the panel.

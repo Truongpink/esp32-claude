@@ -39,3 +39,15 @@
 - Added host-test cases for event records, metadata preservation and legacy schema-1 records. Tests were added but not executed in this environment.
 - Source-level review confirmed eight changed files, main only, and no OTA handler, partition-table, OTA upload or flash-write code changes. Web Admin handler capacity was raised from 20 to 22 to accommodate the two memory methods.
 - GitHub Actions, firmware build, flash, OTA and on-device AI tool-call behavior: NOT TESTED. The model's decision to invoke MCP tools and successful real conversation recall must be verified after the user runs the workflow and installs the firmware.
+
+
+## Long-term memory — Gemini Live function calling and recall correction
+
+- Root cause VERIFIED from the pinned build source: the board had registered memory MCP tools, but the active protocol selected by the build overlay is GeminiLiveProtocol. That protocol previously sent no memory function declarations in setup and ignored incoming `toolCall` messages. The MCP tools therefore were not available to the active Gemini Live session.
+- IMPLEMENTED: Gemini Live setup now declares `remember_memory` and `search_memory`, appends explicit memory-use rules to the configured system instruction, handles incoming function calls, executes the persistent memory operations, and sends matching `toolResponse.functionResponses` back to Gemini.
+- IMPLEMENTED: a simplified `LongTermMemory::Remember(value)` generates a deterministic key, so identical repeated content updates the same record without requiring the model to invent a key or kind.
+- IMPLEMENTED: the shared store searches Vietnamese with/without diacritics, natural dates (1 tháng 2), numeric dates (01/02), and month-only questions (đầu tháng 2). Search returns up to eight matching records.
+- IMPLEMENTED: Web Admin memory UI removes the key and kind fields, displays only saved content plus source/time metadata, and keeps edit/delete. Dock labels are forced onto one line at iPhone widths.
+- Root cause VERIFIED for repeated LittleFS text: the Web Admin 1.5-second status timer called `loadMemories()` while the memory tab was open; that function set the visible message "Đang đọc dữ liệu LittleFS..." and fetched all records on each poll. IMPLEMENTED: removed memory polling from that timer; memory list now loads on tab entry, after a write/delete, or explicit refresh.
+- Host test cases added for Vietnamese date and text search. Tests NOT RUN. Build, Actions, firmware installation, real Gemini function-call behavior and reboot recall NOT TESTED.
+- No partition, Littlefs format/migration, OTA handler, OTA upload UI, partition table, or flash write path was changed.

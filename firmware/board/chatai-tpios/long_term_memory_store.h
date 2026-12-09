@@ -29,6 +29,7 @@ public:
 
     esp_err_t Upsert(const LongTermMemoryRecord& record);
     esp_err_t ReadAll(std::vector<LongTermMemoryRecord>& records);
+    esp_err_t Search(const std::string& query, std::vector<LongTermMemoryRecord>& matches);
     esp_err_t Remove(const std::string& key);
 
 private:

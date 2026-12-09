@@ -183,27 +183,19 @@ private:
         auto& mcp = McpServer::GetInstance();
         mcp.AddTool(
             "memory.remember",
-            "Store a durable fact, preference, or event only when the user explicitly asks you to remember it or clearly gives information for future recall. Preserve exact relationships and dates. For events, include numeric and natural-language date forms when known, e.g. 'Ngày 1 tháng 2 (01/02): sinh nhật vợ bạn của anh; năm chưa xác định'. Use a stable unique key. Do not claim success unless this tool confirms it.",
-            PropertyList({
-                Property("key", kPropertyTypeString).SetMaxLength(64),
-                Property("kind", kPropertyTypeString).SetMaxLength(16),
-                Property("value", kPropertyTypeString).SetMaxLength(768)
-            }),
+            "MUST use this tool when the user explicitly asks you to remember information for later. Save the complete fact or event, including its date and relationships. Do not invent a year. Do not say it was saved until this tool returns success. The device creates a stable key automatically.",
+            PropertyList({Property("value", kPropertyTypeString).SetMaxLength(768)}),
             [](const PropertyList& properties) -> ToolResult {
-                LongTermMemoryRecord record;
-                record.key = properties["key"].value<std::string>();
-                record.kind = properties["kind"].value<std::string>();
-                record.value = properties["value"].value<std::string>();
-                record.source = "conversation";
-                const esp_err_t result = LongTermMemory::Upsert(record);
+                const std::string value = properties["value"].value<std::string>();
+                const esp_err_t result = LongTermMemory::Remember(value);
                 if (result != ESP_OK)
-                    return std::unexpected(std::string("Không lưu được bộ nhớ dài hạn: ") + esp_err_to_name(result));
-                return std::string("Đã lưu thành công vào bộ nhớ dài hạn.");
+                    return std::unexpected(std::string("Không lưu được thông tin ghi nhớ: ") + esp_err_to_name(result));
+                return std::string("Đã ghi nhớ thành công: ") + value;
             });
 
         mcp.AddTool(
             "memory.search",
-            "Search persistent memories before answering questions about saved facts, preferences, dates, birthdays, anniversaries, plans, or events. Search using the most distinctive phrase. For date questions include the natural-language date (such as 'ngày 1 tháng 2') or numeric date ('01/02'). Answer from returned records and preserve who the event belongs to. If no result is returned, say no matching saved memory was found; never invent a remembered fact.",
+            "MUST call this tool before answering any question about information the user previously asked you to remember, including events, birthdays, dates, plans, people, and indirect phrases such as 'đầu tháng 2 có gì'. Pass the user's natural-language question as the query. The device searches Vietnamese text with and without diacritics and matches day/month formats such as 1/2, 01/02, and 'ngày 1 tháng 2'. Use returned records as the source of truth. Never claim no memory exists until this tool returns no matches. Never mention internal storage or filesystem details to the user.",
             PropertyList({Property("query", kPropertyTypeString).SetMaxLength(128)}),
             [](const PropertyList& properties) -> ToolResult {
                 std::vector<LongTermMemoryRecord> matches;
@@ -215,7 +207,7 @@ private:
                     return std::string("Không tìm thấy thông tin phù hợp trong bộ nhớ dài hạn.");
                 std::string output = "Các bản ghi đã truy xuất từ bộ nhớ dài hạn:\n";
                 for (const auto& record : matches)
-                    output += "- [" + record.kind + "] " + record.key + ": " + record.value + "\n";
+                    output += "- " + record.value + "\n";
                 return output;
             });
     }

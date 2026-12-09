@@ -51,10 +51,11 @@ button.secondary{background:linear-gradient(120deg,rgba(86,78,155,.8),rgba(35,89
 .dock a{position:relative;min-width:0;min-height:55px;border-radius:17px;color:#c5d4f5;text-decoration:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:10px;font-weight:700;transition:background .18s,transform .18s,color .18s;text-shadow:0 1px 8px rgba(0,0,0,.3)}
 .dock a:active{transform:scale(.94);background:rgba(132,161,255,.2)}
 .dock .dock-icon{font-size:21px;line-height:1;text-shadow:0 0 12px rgba(103,215,255,.75)}
+.dock a>span:not(.dock-icon){white-space:nowrap;flex-shrink:0;letter-spacing:-.3px}
 body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .dock a[href="#wifiSection"],body:has(#geminiSection:target) .dock a[href="#geminiSection"],body:has(#otaSection:target) .dock a[href="#otaSection"],body:has(#musicSection:target) .dock a[href="#musicSection"]{color:#fff;background:linear-gradient(145deg,rgba(123,86,255,.55),rgba(40,172,228,.35));box-shadow:0 0 18px rgba(94,150,255,.34),inset 0 1px rgba(255,255,255,.2)}
 body:has(#memorySection:target) .dock a[href="#memorySection"]{color:#fff;background:linear-gradient(145deg,rgba(123,86,255,.55),rgba(40,172,228,.35));box-shadow:0 0 18px rgba(94,150,255,.34),inset 0 1px rgba(255,255,255,.2)}
 @media(min-width:760px){body{padding-top:30px}section{padding:24px;margin:17px 0}.dock{bottom:16px}}
-@media(max-width:520px){body{padding:12px 12px calc(100px + env(safe-area-inset-bottom))}header{padding:20px;border-radius:23px}header:after{right:17px;top:13px;font-size:37px}section{padding:16px;border-radius:19px;margin:12px 0}.dock{width:calc(100% - 20px);bottom:calc(7px + env(safe-area-inset-bottom));padding:7px 6px;border-radius:21px}.dock a{min-height:51px;font-size:9px}.dock .dock-icon{font-size:19px}}
+@media(max-width:520px){body{padding:12px 12px calc(100px + env(safe-area-inset-bottom))}header{padding:20px;border-radius:23px}header:after{right:17px;top:13px;font-size:37px}section{padding:16px;border-radius:19px;margin:12px 0}.dock{width:calc(100% - 20px);bottom:calc(7px + env(safe-area-inset-bottom));padding:7px 6px;border-radius:21px}.dock a{min-height:51px;font-size:8px}.dock a>span:not(.dock-icon){white-space:nowrap;font-size:8px}.dock .dock-icon{font-size:19px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition:none!important}}
 
 /* Music panel: presentation only until a verified firmware provider exists. */
@@ -486,7 +487,7 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
 
 <section id="memorySection" class="hidden">
  <div class="overview-heading">
-  <div><div class="eyebrow">LITTLEFS · AI MEMORY</div><h2>Bộ nhớ dài hạn</h2><p class="overview-lead">Thông tin AI đã lưu trên ESP32. Có thể thêm, chỉnh sửa hoặc xóa trực tiếp bằng iPhone.</p></div>
+  <div><div class="eyebrow">BỘ NHỚ AI</div><h2>Bộ nhớ dài hạn</h2><p class="overview-lead">Thông tin AI đã lưu trên ESP32. Có thể thêm, chỉnh sửa hoặc xóa trực tiếp bằng iPhone.</p></div>
   <button id="refreshMemories" class="secondary" type="button">↻ Làm mới</button>
  </div>
  <div class="overview-card overview-card-wide" style="margin-bottom:14px">
@@ -496,11 +497,7 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
  <div class="overview-card overview-card-wide" style="margin-bottom:14px">
   <h3 id="memoryFormTitle">Thêm thông tin vào bộ nhớ</h3>
   <form id="memoryForm">
-   <label for="memoryKey">Khóa bản ghi (để trống để tự tạo)</label>
-   <input id="memoryKey" maxlength="64" placeholder="Tự tạo nếu anh không nhập">
-   <label for="memoryKind">Loại thông tin</label>
-   <select id="memoryKind"><option value="fact">Thông tin</option><option value="preference">Sở thích</option><option value="event">Sự kiện / ngày quan trọng</option><option value="summary">Ghi chú</option></select>
-   <label for="memoryValue">Nội dung cần ghi nhớ</label>
+    <label for="memoryValue">Nội dung cần ghi nhớ</label>
    <textarea id="memoryValue" maxlength="768" required placeholder="Ví dụ: Ngày 1 tháng 2 (01/02): sinh nhật vợ bạn của anh; năm chưa xác định."></textarea>
    <div class="actions"><button id="saveMemory" type="submit">Lưu vào bộ nhớ</button><button id="cancelMemoryEdit" class="secondary hidden" type="button">Hủy chỉnh sửa</button></div>
   </form>
@@ -508,7 +505,7 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
  </div>
  <div class="overview-card overview-card-wide">
   <div class="overview-card-title"><span class="overview-icon icon-red">▤</span><div><h3>Thông tin đã ghi nhớ</h3><small id="memoryCount">Đang tải danh sách...</small></div></div>
-  <div id="memoryList" class="overview-metrics" aria-live="polite">Đang đọc LittleFS...</div>
+  <div id="memoryList" class="overview-metrics" aria-live="polite">Chưa tải danh sách ghi nhớ.</div>
  </div>
 </section>
 
@@ -534,17 +531,12 @@ let memoryEditingKey='';
 function resetMemoryForm(){
  memoryEditingKey='';
  $('memoryForm').reset();
- $('memoryKind').value='fact';
- $('memoryKey').disabled=false;
  $('memoryFormTitle').textContent='Thêm thông tin vào bộ nhớ';
  $('saveMemory').textContent='Lưu vào bộ nhớ';
  $('cancelMemoryEdit').classList.add('hidden');
 }
 function editMemory(record){
  memoryEditingKey=record.key;
- $('memoryKey').value=record.key;
- $('memoryKey').disabled=true;
- $('memoryKind').value=record.kind;
  $('memoryValue').value=record.value;
  $('memoryFormTitle').textContent='Chỉnh sửa thông tin đã ghi nhớ';
  $('saveMemory').textContent='Cập nhật bộ nhớ';
@@ -555,7 +547,7 @@ function editMemory(record){
 async function loadMemories(){
  if(otaInProgress||otaRestartPending)return;
  const target=$('memoryList');if(!target)return;
- target.textContent='Đang đọc dữ liệu LittleFS...';
+ target.textContent='Đang tải danh sách ghi nhớ...';
  try{
   const response=await fetch('/api/memory',{cache:'no-store'});
   const data=await response.json().catch(()=>({}));
@@ -575,14 +567,12 @@ async function loadMemories(){
   if(!records.length){target.textContent='Chưa có thông tin nào được lưu.';return;}
   for(const record of records){
    const card=document.createElement('article');card.className='overview-card';card.style.margin='10px 0';
-   const heading=document.createElement('strong');heading.textContent=({fact:'Thông tin',preference:'Sở thích',event:'Sự kiện / ngày quan trọng',summary:'Ghi chú'}[record.kind]||record.kind);
    const value=document.createElement('p');value.style.whiteSpace='pre-wrap';value.textContent=record.value;
    const meta=document.createElement('small');meta.textContent='Nguồn: '+(record.source==='conversation'?'AI lưu từ hội thoại':record.source==='manual'?'Anh nhập trên Web Admin':'Bản ghi cũ')+' · Tạo: '+memoryDate(record.created_at)+' · Cập nhật: '+memoryDate(record.updated_at);
-   const key=document.createElement('small');key.textContent='Khóa: '+record.key;
    const actions=document.createElement('div');actions.className='actions';
    const edit=document.createElement('button');edit.type='button';edit.className='secondary';edit.textContent='Chỉnh sửa';edit.addEventListener('click',()=>editMemory(record));
    const remove=document.createElement('button');remove.type='button';remove.className='secondary';remove.textContent='Xóa';remove.addEventListener('click',()=>deleteMemory(record));
-   actions.append(edit,remove);card.append(heading,value,meta,key,actions);target.append(card);
+   actions.append(edit,remove);card.append(value,meta,actions);target.append(card);
   }
  }catch(error){target.textContent='Không tải được bộ nhớ: '+error.message;}
 }
@@ -599,10 +589,9 @@ async function deleteMemory(record){
 }
 $('memoryForm').addEventListener('submit',async event=>{
  event.preventDefault();
- let key=$('memoryKey').value.trim();const kind=$('memoryKind').value,value=$('memoryValue').value.trim();
- if(!key)key='manual_'+Date.now().toString(36);
+ const key=memoryEditingKey||('manual_'+Date.now().toString(36));const kind='fact',value=$('memoryValue').value.trim();
  if(!value)return;
- $('saveMemory').disabled=true;$('memoryResult').textContent='Đang lưu vào LittleFS...';
+ $('saveMemory').disabled=true;$('memoryResult').textContent='Đang lưu thông tin ghi nhớ...';
  try{
   const response=await fetch('/api/memory',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'upsert',key,kind,value}),cache:'no-store'});
   const data=await response.json().catch(()=>({}));
@@ -1458,7 +1447,7 @@ $('config').addEventListener('submit',async e=>{
  await loadAdmin(true);
  if(location.hash==='#memorySection')await loadMemories();
  $('wifiSection').classList.remove('hidden');
- window.setInterval(()=>{if(!otaInProgress&&!otaRestartPending){loadAdmin(false);if(location.hash==='#memorySection')loadMemories();if(bluetoothAvailable&&bluetoothScanning)refreshBluetooth();}},1500);
+ window.setInterval(()=>{if(!otaInProgress&&!otaRestartPending){loadAdmin(false);if(bluetoothAvailable&&bluetoothScanning)refreshBluetooth();}},1500);
  if($('wifiSection').classList.contains('hidden')&&$('adminSection').classList.contains('hidden')){
   $('adminSection').classList.remove('hidden');$('status').textContent='Không thể tải thông tin thiết bị. Hãy kiểm tra kết nối và mở lại trang.';
  }

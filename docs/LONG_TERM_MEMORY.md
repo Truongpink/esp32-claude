@@ -38,15 +38,16 @@ OTA writes only the inactive application partition; this memory partition is out
 
 `LongTermMemory::Initialize()` is called during board initialization. The public C++ API provides:
 
-- `Upsert({key, kind, value})`
+- `Remember(value)` — generates a deterministic key for repeated identical AI memories.
+- `Upsert({key, kind, value})` — retained for Web Admin edits and compatibility.
 - `ReadAll(records)`
-- `Search(query, matches)`
+- `Search(query, matches)` — Vietnamese diacritic folding, day/month formats and month-only lookups.
 - `GetRecallStatus(status)`
 - `Remove(key)`
 - `GetStats(total_bytes, used_bytes)`
 - `IsReady()`
 
-Callers should save only durable facts, user preferences, dated events, and compact summaries. XiaoZhi receives two board-registered MCP tools: `memory.remember` for explicit durable memory requests and `memory.search` for questions about saved facts/events. The server-side model decides when to call these tools; this is tool-assisted extraction and retrieval, not a transcript archive. The Web Admin exposes `GET/POST /api/memory` for listing, manual upsert, and delete. Recall telemetry is kept in RAM for the current boot only.
+Gemini Live is the active protocol in the current firmware source. Its session setup declares `remember_memory` and `search_memory` function tools; `GeminiLiveProtocol` handles incoming `toolCall` events and returns matching `toolResponse.functionResponses` to the same live session. The system instruction requires a save tool call for explicit remember requests and a search tool call before answering questions about previously saved information. The board also retains the two XiaoZhi MCP tools (`memory.remember` and `memory.search`) for the upstream MCP path. Both paths use the same persistent store. No audio or full conversation transcript is archived. The Web Admin exposes `GET/POST /api/memory` for listing, manual upsert, and delete. Recall telemetry is kept in RAM for the current boot only. The memory panel loads on entry or explicit refresh; it does not poll the LittleFS record file.
 
 ## Device migration check
 

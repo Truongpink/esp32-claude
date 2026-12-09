@@ -3,6 +3,7 @@
 #include "settings.h"
 #include "web_admin_server.h"
 #include "prompt_store.h"
+#include "long_term_memory.h"
 #include <esp_log.h>
 #include <esp_heap_caps.h>
 #include <algorithm>
@@ -126,6 +127,39 @@ bool GeminiLiveProtocol::SendSetup() {
     cJSON* instruction = cJSON_AddObjectToObject(setup, "systemInstruction");
     cJSON* parts = cJSON_AddArrayToObject(instruction, "parts"); cJSON* part = cJSON_CreateObject();
     cJSON_AddStringToObject(part, "text", setup_instruction.c_str()); cJSON_AddItemToArray(parts, part);
+    cJSON* tools = cJSON_AddArrayToObject(setup, "tools");
+    cJSON* memory_tool = cJSON_CreateObject();
+    cJSON* declarations = cJSON_AddArrayToObject(memory_tool, "functionDeclarations");
+    auto add_memory_function = [declarations](const char* name, const char* description,
+                                               const char* argument, const char* argument_description) {
+        cJSON* function = cJSON_CreateObject();
+        cJSON_AddStringToObject(function, "name", name);
+        cJSON_AddStringToObject(function, "description", description);
+        cJSON* parameters = cJSON_AddObjectToObject(function, "parameters");
+        cJSON_AddStringToObject(parameters, "type", "OBJECT");
+        cJSON* properties = cJSON_AddObjectToObject(parameters, "properties");
+        cJSON* property = cJSON_AddObjectToObject(properties, argument);
+        cJSON_AddStringToObject(property, "type", "STRING");
+        cJSON_AddStringToObject(property, "description", argument_description);
+        cJSON* required = cJSON_AddArrayToObject(parameters, "required");
+        cJSON_AddItemToArray(required, cJSON_CreateString(argument));
+        cJSON_AddItemToArray(declarations, function);
+    };
+    add_memory_function(
+        "remember_memory",
+        "MUST call when the user explicitly asks you to remember a fact, date, birthday, event, preference, plan, or other information for future conversations. Save the full information and preserve who it refers to. Do not invent a year. Only confirm saving after success.",
+        "value",
+        "Complete information to remember, in the user's language. Include the natural-language date and numeric date when present.");
+    add_memory_function(
+        "search_memory",
+        "MUST call before answering any question about previously remembered information, dates, events, birthdays, people, plans, or indirect date questions such as 'what is happening at the beginning of February?'. Pass the user's complete natural-language question. Use returned memories as the source of truth; never claim no memory exists before searching.",
+        "query",
+        "The user's complete question or the date/event terms to retrieve.");
+    cJSON_AddItemToArray(tools, memory_tool);
+    cJSON* tool_config = cJSON_AddObjectToObject(setup, "toolConfig");
+    cJSON* calling_config = cJSON_AddObjectToObject(tool_config, "functionCallingConfig");
+    cJSON_AddStringToObject(calling_config, "mode", "AUTO");
+
     std::string msg = PrintJson(root);
     cJSON_Delete(root);
     if (msg.empty()) return false;
@@ -161,6 +195,16 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         : cfg.GetString(active_prompt_key, legacy_prompt);
     constexpr char kSpeechPacing[] = "\nKhi trả lời bằng giọng nói tiếng Việt, hãy nói chậm rãi, rõ từng từ, tốc độ vừa phải; ngắt nghỉ tự nhiên giữa các ý và không đọc dồn dập. Giữ nguyên giọng nói đã cấu hình."; 
     if (system_instruction_.find("nói chậm rãi") == std::string::npos) system_instruction_ += kSpeechPacing;
+    constexpr char kMemoryRules[] =
+        "\n\nQUY TẮC BỘ NHỚ DÀI HẠN: "
+        "Khi người dùng nói rõ muốn bạn nhớ/lưu một thông tin để dùng về sau, bắt buộc gọi remember_memory với nội dung đầy đủ. "
+        "Chỉ xác nhận đã nhớ khi công cụ trả success=true. "
+        "Khi người dùng hỏi về thông tin cũ, sự kiện, sinh nhật, ngày tháng, kế hoạch hoặc hỏi cách diễn đạt gián tiếp, bắt buộc gọi search_memory trước khi trả lời. "
+        "Nếu tìm thấy, trả lời dựa trên bản ghi và giữ nguyên mối quan hệ giữa những người liên quan. Không tự suy đoán năm. "
+        "Nếu không tìm thấy, mới nói chưa tìm thấy thông tin đã lưu. "
+        "Không bao giờ nói hoặc đọc cho người dùng nghe về LittleFS, filesystem, thao tác đọc tệp hay chi tiết kỹ thuật nội bộ.";
+    if (system_instruction_.find("QUY TẮC BỘ NHỚ DÀI HẠN") == std::string::npos)
+        system_instruction_ += kMemoryRules;
     if (api_key_.empty()) {
         WebAdminServer::AddGeminiDiagnosticLog("missing_api_key", "Chưa có API key trong NVS.");
         Fail("Gemini API key is not configured in local device settings");
@@ -429,6 +473,11 @@ void GeminiLiveProtocol::HandleServerMessage(const cJSON* root) {
         Fail(last_server_error_);
         return;
     }
+    const cJSON* tool_call = cJSON_GetObjectItem(root, "toolCall");
+    if (cJSON_IsObject(tool_call)) {
+        HandleToolCall(tool_call);
+        return;
+    }
     const cJSON* content = cJSON_GetObjectItem(root, "serverContent");
     if (cJSON_IsObject(content)) {
         HandleServerContent(content);
@@ -440,6 +489,117 @@ void GeminiLiveProtocol::HandleServerMessage(const cJSON* root) {
     }
     if (cJSON_IsObject(cJSON_GetObjectItem(root, "goAway"))) ESP_LOGW(TAG, "Gemini Live server requested session shutdown");
 }
+
+void GeminiLiveProtocol::HandleToolCall(const cJSON* tool_call) {
+    const cJSON* calls = cJSON_GetObjectItem(tool_call, "functionCalls");
+    if (!cJSON_IsArray(calls)) {
+        ESP_LOGW(TAG, "Gemini toolCall did not contain a functionCalls array");
+        return;
+    }
+
+    cJSON* root = cJSON_CreateObject();
+    if (root == nullptr) {
+        ESP_LOGE(TAG, "Could not allocate Gemini memory tool response");
+        return;
+    }
+    cJSON* tool_response = cJSON_AddObjectToObject(root, "toolResponse");
+    cJSON* responses = cJSON_AddArrayToObject(tool_response, "functionResponses");
+    if (tool_response == nullptr || responses == nullptr) {
+        cJSON_Delete(root);
+        ESP_LOGE(TAG, "Could not allocate Gemini memory tool response");
+        return;
+    }
+
+    const cJSON* call = nullptr;
+    cJSON_ArrayForEach(call, calls) {
+        const cJSON* id = cJSON_GetObjectItem(call, "id");
+        const cJSON* name = cJSON_GetObjectItem(call, "name");
+        const cJSON* args = cJSON_GetObjectItem(call, "args");
+        if (!cJSON_IsString(id) || !cJSON_IsString(name)) {
+            ESP_LOGW(TAG, "Ignoring Gemini function call without id or name");
+            continue;
+        }
+
+        cJSON* function_response = cJSON_CreateObject();
+        cJSON* response = cJSON_CreateObject();
+        if (!function_response || !response) {
+            cJSON_Delete(function_response);
+            cJSON_Delete(response);
+            continue;
+        }
+        cJSON_AddStringToObject(function_response, "id", id->valuestring);
+        cJSON_AddStringToObject(function_response, "name", name->valuestring);
+
+        const cJSON* argument = nullptr;
+        if (std::strcmp(name->valuestring, "remember_memory") == 0) {
+            argument = cJSON_IsObject(args) ? cJSON_GetObjectItem(args, "value") : nullptr;
+            if (!cJSON_IsString(argument) || argument->valuestring == nullptr) {
+                cJSON_AddBoolToObject(response, "success", false);
+                cJSON_AddStringToObject(response, "error", "Thiếu nội dung cần ghi nhớ.");
+            } else {
+                const std::string value = argument->valuestring;
+                const esp_err_t result = LongTermMemory::Remember(value);
+                cJSON_AddBoolToObject(response, "success", result == ESP_OK);
+                if (result == ESP_OK) {
+                    cJSON_AddStringToObject(response, "message", "Đã ghi nhớ thành công.");
+                    cJSON_AddStringToObject(response, "saved_value", value.c_str());
+                    ESP_LOGI(TAG, "Gemini memory write completed");
+                } else {
+                    cJSON_AddStringToObject(response, "error", esp_err_to_name(result));
+                    ESP_LOGW(TAG, "Gemini memory write failed: %s", esp_err_to_name(result));
+                }
+            }
+        } else if (std::strcmp(name->valuestring, "search_memory") == 0) {
+            argument = cJSON_IsObject(args) ? cJSON_GetObjectItem(args, "query") : nullptr;
+            if (!cJSON_IsString(argument) || argument->valuestring == nullptr) {
+                cJSON_AddBoolToObject(response, "success", false);
+                cJSON_AddStringToObject(response, "error", "Thiếu câu hỏi cần tìm.");
+            } else {
+                const std::string query = argument->valuestring;
+                std::vector<LongTermMemoryRecord> matches;
+                const esp_err_t result = LongTermMemory::Search(query, matches);
+                cJSON_AddBoolToObject(response, "success", result == ESP_OK);
+                if (result != ESP_OK) {
+                    cJSON_AddStringToObject(response, "error", esp_err_to_name(result));
+                    ESP_LOGW(TAG, "Gemini memory search failed: %s", esp_err_to_name(result));
+                } else {
+                    cJSON_AddBoolToObject(response, "found", !matches.empty());
+                    cJSON_AddNumberToObject(response, "count", static_cast<double>(matches.size()));
+                    cJSON* memories = cJSON_AddArrayToObject(response, "memories");
+                    if (memories != nullptr) {
+                        for (const auto& record : matches) {
+                            cJSON* item = cJSON_CreateObject();
+                            if (item != nullptr &&
+                                cJSON_AddStringToObject(item, "content", record.value.c_str()) != nullptr) {
+                                cJSON_AddItemToArray(memories, item);
+                            } else {
+                                cJSON_Delete(item);
+                            }
+                        }
+                    }
+                    if (matches.empty()) {
+                        cJSON_AddStringToObject(response, "message", "Không tìm thấy thông tin phù hợp đã lưu.");
+                    }
+                    ESP_LOGI(TAG, "Gemini memory search completed: %u match(es)",
+                             static_cast<unsigned>(matches.size()));
+                }
+            }
+        } else {
+            cJSON_AddBoolToObject(response, "success", false);
+            cJSON_AddStringToObject(response, "error", "Công cụ không được hỗ trợ.");
+        }
+
+        cJSON_AddItemToObject(function_response, "response", response);
+        cJSON_AddItemToArray(responses, function_response);
+    }
+
+    const std::string message = PrintJson(root);
+    cJSON_Delete(root);
+    if (message.empty() || !SendText(message)) {
+        ESP_LOGE(TAG, "Could not send Gemini function responses");
+    }
+}
+
 void GeminiLiveProtocol::HandleServerContent(const cJSON* content) {
     if (cJSON_IsTrue(cJSON_GetObjectItem(content, "interrupted"))) { audio_service_.ClearPcmPlayback(); EmitTtsStop(); }
     const cJSON* input = cJSON_GetObjectItem(content, "inputTranscription");

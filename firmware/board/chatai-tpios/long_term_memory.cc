@@ -41,10 +41,15 @@ esp_err_t g_last_error = ESP_ERR_INVALID_STATE;
 LongTermMemoryDiagnosticsStatus g_diagnostics;
 LongTermMemoryRecallStatus g_recall_status;
 
-std::string LowerAscii(std::string value) {
-    std::transform(value.begin(), value.end(), value.begin(),
-        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-    return value;
+std::string StableMemoryKey(const std::string& value) {
+    uint64_t hash = 14695981039346656037ULL;
+    for (unsigned char ch : value) {
+        hash ^= ch;
+        hash *= 1099511628211ULL;
+    }
+    char key[24]{};
+    std::snprintf(key, sizeof(key), "ai_%016llx", static_cast<unsigned long long>(hash));
+    return key;
 }
 
 esp_err_t CheckPartitionBlank(const esp_partition_t* partition, bool& is_blank) {
@@ -386,6 +391,24 @@ esp_err_t LongTermMemory::Upsert(const LongTermMemoryRecord& record) {
     return result;
 }
 
+esp_err_t LongTermMemory::Remember(const std::string& value) {
+    if (value.empty() || value.size() > 768 || value.find('\0') != std::string::npos)
+        return ESP_ERR_INVALID_ARG;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_ready) {
+        g_last_error = ESP_ERR_INVALID_STATE;
+        return ESP_ERR_INVALID_STATE;
+    }
+    LongTermMemoryRecord record;
+    record.key = StableMemoryKey(value);
+    record.kind = "fact";
+    record.value = value;
+    record.source = "conversation";
+    const esp_err_t result = g_store.Upsert(record);
+    g_last_error = result;
+    return result;
+}
+
 esp_err_t LongTermMemory::ReadAll(std::vector<LongTermMemoryRecord>& records) {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_ready) return ESP_ERR_INVALID_STATE;
@@ -400,42 +423,10 @@ esp_err_t LongTermMemory::Search(const std::string& query,
     if (query.empty() || query.size() > 128) return ESP_ERR_INVALID_ARG;
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_ready) return ESP_ERR_INVALID_STATE;
-    std::vector<LongTermMemoryRecord> records;
-    const esp_err_t result = g_store.ReadAll(records);
-    if (result != ESP_OK) { g_last_error = result; return result; }
-
-    const std::string normalized_query = LowerAscii(query);
-    std::vector<std::string> terms;
-    size_t start = 0;
-    while (start < normalized_query.size()) {
-        while (start < normalized_query.size() && normalized_query[start] == ' ') ++start;
-        size_t end = normalized_query.find(' ', start);
-        if (end == std::string::npos) end = normalized_query.size();
-        if (end > start) {
-            std::string term = normalized_query.substr(start, end - start);
-            while (!term.empty() && std::ispunct(static_cast<unsigned char>(term.front()))) term.erase(term.begin());
-            while (!term.empty() && std::ispunct(static_cast<unsigned char>(term.back()))) term.pop_back();
-            if (!term.empty() && term != "ngay" && term != "ngày" && term != "thang" && term != "tháng" &&
-                term != "su" && term != "sự" && term != "kien" && term != "kiện" &&
-                term != "co" && term != "có" && term != "la" && term != "là" &&
-                term != "cua" && term != "của" && term != "ve" && term != "về" &&
-                term != "anh" && term != "gi" && term != "gì" && term != "nao" && term != "nào") {
-                terms.push_back(std::move(term));
-            }
-        }
-        start = end + 1;
-    }
-
-    matches.clear();
-    for (const auto& record : records) {
-        const std::string searchable = LowerAscii(record.key + " " + record.value);
-        bool matched = searchable.find(normalized_query) != std::string::npos;
-        if (!matched && !terms.empty()) {
-            matched = std::all_of(terms.begin(), terms.end(), [&](const auto& term) {
-                return searchable.find(term) != std::string::npos;
-            });
-        }
-        if (matched) matches.push_back(record);
+    const esp_err_t result = g_store.Search(query, matches);
+    if (result != ESP_OK) {
+        g_last_error = result;
+        return result;
     }
     g_recall_status.attempted = true;
     g_recall_status.query = query.substr(0, 128);
