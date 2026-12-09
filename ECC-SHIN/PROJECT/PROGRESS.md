@@ -27,3 +27,15 @@
 1. Verify every added/updated file on GitHub and inspect the resulting commit diff.
 2. Keep architecture and status memory synchronized with future source-level findings.
 3. Validate firmware claims only when an explicitly authorized build/device test is performed.
+
+
+## Long-term memory MCP integration and Web Admin manager — source implementation
+
+- Added memory.remember and memory.search as board-registered XiaoZhi MCP tools. The model can store explicit durable memories and search them before answering questions about saved dates, events, facts, and preferences.
+- Added the event record kind and optional source/created_at/updated_at metadata while retaining schema version 1 and reading legacy records without those fields.
+- Added LongTermMemory::Search and in-RAM last-recall telemetry; recall status does not write to flash.
+- Added same-origin protected POST /api/memory for manual upsert/delete and GET /api/memory for listing records and recall status.
+- Added an iPhone-oriented Web Admin memory panel with add/edit/delete, source and timestamp display, and refresh while the panel is open.
+- Added host-test cases for event records, metadata preservation and legacy schema-1 records. Tests were added but not executed in this environment.
+- Source-level review confirmed eight changed files, main only, and no OTA handler, partition-table, OTA upload or flash-write code changes. Web Admin handler capacity was raised from 20 to 22 to accommodate the two memory methods.
+- GitHub Actions, firmware build, flash, OTA and on-device AI tool-call behavior: NOT TESTED. The model's decision to invoke MCP tools and successful real conversation recall must be verified after the user runs the workflow and installs the firmware.
