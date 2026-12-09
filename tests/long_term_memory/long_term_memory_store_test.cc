@@ -1,0 +1,171 @@
+#include "long_term_memory_store.h"
+
+#include <cassert>
+#include <iostream>
+#include <string>
+#include <vector>
+
+using chatai::memory::FileSystem;
+using chatai::memory::Store;
+
+class MemoryFileSystem final : public FileSystem {
+public:
+    esp_err_t ReadDocument(std::string& output) override {
+        if (!exists) return ESP_ERR_NOT_FOUND;
+        output = document;
+        return ESP_OK;
+    }
+
+    esp_err_t WriteDocumentAtomically(const std::string& input) override {
+        if (fail_write || fail_replace) return ESP_FAIL;
+        document = input;
+        exists = true;
+        return ESP_OK;
+    }
+
+    void Seed(std::string input) {
+        document = std::move(input);
+        exists = true;
+    }
+
+    std::string document;
+    bool exists = false;
+    bool fail_write = false;
+    bool fail_replace = false;
+};
+
+static LongTermMemoryRecord Record(std::string key, std::string value,
+                                   std::string kind = "fact") {
+    return {std::move(key), std::move(kind), std::move(value)};
+}
+
+static void TestCreateReadUpdateRemove() {
+    MemoryFileSystem fs;
+    Store store(fs);
+    std::vector<LongTermMemoryRecord> records;
+
+    assert(store.ReadAll(records) == ESP_OK);
+    assert(records.empty());
+    assert(store.Upsert(Record("city", "HCMC")) == ESP_OK);
+    assert(store.ReadAll(records) == ESP_OK);
+    assert(records.size() == 1 && records[0].value == "HCMC");
+
+    assert(store.Upsert(Record("city", "Da Nang", "preference")) == ESP_OK);
+    assert(store.ReadAll(records) == ESP_OK);
+    assert(records.size() == 1);
+    assert(records[0].value == "Da Nang");
+    assert(records[0].kind == "preference");
+
+    assert(store.Remove("city") == ESP_OK);
+    assert(store.ReadAll(records) == ESP_OK && records.empty());
+    assert(store.Remove("city") == ESP_ERR_NOT_FOUND);
+}
+
+static void TestPersistenceAcrossStoreInstances() {
+    MemoryFileSystem fs;
+    Store first_boot(fs);
+    assert(first_boot.Upsert(Record("persist", "survives")) == ESP_OK);
+
+    Store after_reboot(fs);
+    std::vector<LongTermMemoryRecord> records;
+    assert(after_reboot.ReadAll(records) == ESP_OK);
+    assert(records.size() == 1 && records[0].value == "survives");
+}
+
+static void TestInvalidRecordsAndBoundaries() {
+    MemoryFileSystem fs;
+    Store store(fs);
+
+    assert(store.Upsert(Record("", "value")) == ESP_ERR_INVALID_ARG);
+    assert(store.Upsert(Record("key", "")) == ESP_ERR_INVALID_ARG);
+    assert(store.Upsert(Record("key", "value", "unknown")) == ESP_ERR_INVALID_ARG);
+    assert(store.Upsert(Record("key", "value\0hidden")) == ESP_ERR_INVALID_ARG);
+    assert(store.Remove(std::string("x\0y", 3)) == ESP_ERR_INVALID_ARG);
+
+    assert(store.Upsert(Record(std::string(64, 'k'), "v")) == ESP_OK);
+    assert(store.Upsert(Record(std::string(65, 'k'), "v")) == ESP_ERR_INVALID_ARG);
+    assert(store.Upsert(Record("value-limit", std::string(768, 'v'))) == ESP_OK);
+    assert(store.Upsert(Record("value-too-long", std::string(769, 'v'))) == ESP_ERR_INVALID_ARG);
+}
+
+static void TestRecordLimit() {
+    MemoryFileSystem fs;
+    Store store(fs);
+    for (int i = 0; i < 64; ++i) {
+        assert(store.Upsert(Record("k" + std::to_string(i), "v")) == ESP_OK);
+    }
+    assert(store.Upsert(Record("overflow", "v")) == ESP_ERR_NO_MEM);
+
+    std::vector<LongTermMemoryRecord> records;
+    assert(store.ReadAll(records) == ESP_OK);
+    assert(records.size() == 64);
+}
+
+static void TestMalformedAndDuplicateDocuments() {
+    MemoryFileSystem fs;
+    Store store(fs);
+    std::vector<LongTermMemoryRecord> records{Record("sentinel", "unchanged")};
+
+    fs.Seed("{\"schema\":1,\"records\":[");
+    assert(store.ReadAll(records) == ESP_ERR_INVALID_RESPONSE);
+    assert(records.size() == 1 && records[0].key == "sentinel");
+    assert(store.Upsert(Record("new", "value")) == ESP_ERR_INVALID_RESPONSE);
+
+    fs.Seed("{\"schema\":1,\"records\":["
+            "{\"key\":\"same\",\"kind\":\"fact\",\"value\":\"one\"},"
+            "{\"key\":\"same\",\"kind\":\"fact\",\"value\":\"two\"}]}");
+    assert(store.ReadAll(records) == ESP_ERR_INVALID_RESPONSE);
+}
+
+static void TestDocumentLimit() {
+    MemoryFileSystem fs;
+    Store store(fs);
+    fs.Seed(std::string(64 * 1024 + 1, ' '));
+    std::vector<LongTermMemoryRecord> records;
+    assert(store.ReadAll(records) == ESP_ERR_INVALID_SIZE);
+
+    fs = MemoryFileSystem{};
+    Store serialized_store(fs);
+    assert(serialized_store.Upsert(Record("anchor", "kept")) == ESP_OK);
+    const std::string committed = fs.document;
+    esp_err_t result = ESP_OK;
+    for (int i = 0; i < 64 && result == ESP_OK; ++i) {
+        result = serialized_store.Upsert(Record("quoted" + std::to_string(i),
+                                                std::string(768, '"')));
+    }
+    assert(result == ESP_ERR_INVALID_SIZE);
+    assert(fs.document == committed);
+}
+
+static void TestWriteAndReplaceFailuresPreserveCommittedData() {
+    MemoryFileSystem fs;
+    Store store(fs);
+    assert(store.Upsert(Record("stable", "old")) == ESP_OK);
+    const std::string committed = fs.document;
+
+    fs.fail_write = true;
+    assert(store.Upsert(Record("stable", "new")) == ESP_FAIL);
+    assert(fs.document == committed);
+
+    fs.fail_write = false;
+    fs.fail_replace = true;
+    assert(store.Upsert(Record("stable", "new")) == ESP_FAIL);
+    assert(fs.document == committed);
+
+    fs.fail_replace = false;
+    std::vector<LongTermMemoryRecord> records;
+    assert(store.ReadAll(records) == ESP_OK);
+    assert(records.size() == 1 && records[0].value == "old");
+}
+
+int main() {
+    TestCreateReadUpdateRemove();
+    TestPersistenceAcrossStoreInstances();
+    TestInvalidRecordsAndBoundaries();
+    TestRecordLimit();
+    TestMalformedAndDuplicateDocuments();
+    TestDocumentLimit();
+    TestWriteAndReplaceFailuresPreserveCommittedData();
+    std::cout << "LongTermMemoryStore host tests: PASS\n";
+    return 0;
+}

@@ -1,12 +1,15 @@
 #include "long_term_memory.h"
+#include "long_term_memory_store.h"
 
 #include <esp_log.h>
 #include <esp_littlefs.h>
 #include <esp_partition.h>
-#include <cJSON.h>
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -21,10 +24,6 @@ constexpr char kDataPath[] = "/memory/records.json";
 constexpr char kTempPath[] = "/memory/records.tmp";
 constexpr uint32_t kExpectedOffset = 0x720000;
 constexpr uint32_t kExpectedSize = 0x0E0000;
-constexpr size_t kMaxRecords = 64;
-constexpr size_t kMaxKeyBytes = 64;
-constexpr size_t kMaxValueBytes = 768;
-constexpr size_t kMaxDocumentBytes = 64 * 1024;
 constexpr size_t kProbeBytes = 512;
 
 std::mutex g_mutex;
@@ -32,20 +31,6 @@ bool g_init_attempted = false;
 bool g_ready = false;
 esp_err_t g_init_result = ESP_ERR_INVALID_STATE;
 esp_err_t g_last_error = ESP_ERR_INVALID_STATE;
-
-bool IsAllowedKind(const std::string& kind) {
-    return kind == "fact" || kind == "preference" || kind == "summary";
-}
-
-bool IsValidRecord(const LongTermMemoryRecord& record) {
-    return !record.key.empty() &&
-           record.key.size() <= kMaxKeyBytes &&
-           record.key.find('\0') == std::string::npos &&
-           IsAllowedKind(record.kind) &&
-           !record.value.empty() &&
-           record.value.size() <= kMaxValueBytes &&
-           record.value.find('\0') == std::string::npos;
-}
 
 esp_err_t CheckPartitionBlank(const esp_partition_t* partition, bool& is_blank) {
     if (partition == nullptr) return ESP_ERR_INVALID_ARG;
@@ -77,150 +62,55 @@ esp_err_t MountLittleFS() {
     return esp_vfs_littlefs_register(&config);
 }
 
-esp_err_t LoadRecords(std::vector<LongTermMemoryRecord>& records) {
-    FILE* file = std::fopen(kDataPath, "rb");
-    if (file == nullptr) {
-        if (errno == ENOENT) {
-            records.clear();
-            return ESP_OK;
+class LittleFsFileSystem final : public chatai::memory::FileSystem {
+public:
+    esp_err_t ReadDocument(std::string& document) override {
+        FILE* file = std::fopen(kDataPath, "rb");
+        if (file == nullptr) return errno == ENOENT ? ESP_ERR_NOT_FOUND : ESP_FAIL;
+
+        if (std::fseek(file, 0, SEEK_END) != 0) {
+            std::fclose(file);
+            return ESP_FAIL;
         }
-        return ESP_FAIL;
-    }
-
-    if (std::fseek(file, 0, SEEK_END) != 0) {
-        std::fclose(file);
-        return ESP_FAIL;
-    }
-    const long file_size = std::ftell(file);
-    if (file_size <= 0 || static_cast<size_t>(file_size) > kMaxDocumentBytes) {
-        std::fclose(file);
-        return ESP_ERR_INVALID_SIZE;
-    }
-    if (std::fseek(file, 0, SEEK_SET) != 0) {
-        std::fclose(file);
-        return ESP_FAIL;
-    }
-
-    std::string document(static_cast<size_t>(file_size), '\0');
-    const size_t bytes_read = std::fread(document.data(), 1, document.size(), file);
-    const int close_result = std::fclose(file);
-    if (bytes_read != document.size() || close_result != 0) return ESP_FAIL;
-
-    cJSON* root = cJSON_Parse(document.c_str());
-    if (root == nullptr) return ESP_ERR_INVALID_RESPONSE;
-
-    esp_err_t result = ESP_OK;
-    const cJSON* schema = cJSON_GetObjectItemCaseSensitive(root, "schema");
-    const cJSON* array = cJSON_GetObjectItemCaseSensitive(root, "records");
-    if (!cJSON_IsNumber(schema) || schema->valueint != 1 || !cJSON_IsArray(array)) {
-        result = ESP_ERR_INVALID_RESPONSE;
-    } else if (static_cast<size_t>(cJSON_GetArraySize(array)) > kMaxRecords) {
-        result = ESP_ERR_INVALID_SIZE;
-    } else {
-        std::vector<LongTermMemoryRecord> loaded;
-        loaded.reserve(static_cast<size_t>(cJSON_GetArraySize(array)));
-        const cJSON* item = nullptr;
-        cJSON_ArrayForEach(item, array) {
-            if (!cJSON_IsObject(item)) {
-                result = ESP_ERR_INVALID_RESPONSE;
-                break;
-            }
-            const cJSON* key = cJSON_GetObjectItemCaseSensitive(item, "key");
-            const cJSON* kind = cJSON_GetObjectItemCaseSensitive(item, "kind");
-            const cJSON* value = cJSON_GetObjectItemCaseSensitive(item, "value");
-            if (!cJSON_IsString(key) || !cJSON_IsString(kind) || !cJSON_IsString(value)) {
-                result = ESP_ERR_INVALID_RESPONSE;
-                break;
-            }
-
-            LongTermMemoryRecord record{key->valuestring, kind->valuestring, value->valuestring};
-            if (!IsValidRecord(record) ||
-                std::any_of(loaded.begin(), loaded.end(), [&](const auto& existing) {
-                    return existing.key == record.key;
-                })) {
-                result = ESP_ERR_INVALID_RESPONSE;
-                break;
-            }
-            loaded.push_back(std::move(record));
+        const long file_size = std::ftell(file);
+        if (file_size <= 0 || static_cast<size_t>(file_size) > 64 * 1024) {
+            std::fclose(file);
+            return ESP_ERR_INVALID_SIZE;
         }
-        if (result == ESP_OK) records = std::move(loaded);
-    }
-
-    cJSON_Delete(root);
-    return result;
-}
-
-esp_err_t SaveRecords(const std::vector<LongTermMemoryRecord>& records) {
-    if (records.size() > kMaxRecords) return ESP_ERR_NO_MEM;
-
-    cJSON* root = cJSON_CreateObject();
-    cJSON* array = cJSON_CreateArray();
-    if (root == nullptr || array == nullptr) {
-        cJSON_Delete(root);
-        cJSON_Delete(array);
-        return ESP_ERR_NO_MEM;
-    }
-
-    bool json_ok = cJSON_AddNumberToObject(root, "schema", 1) != nullptr;
-    for (const auto& record : records) {
-        if (!IsValidRecord(record)) {
-            json_ok = false;
-            break;
+        if (std::fseek(file, 0, SEEK_SET) != 0) {
+            std::fclose(file);
+            return ESP_FAIL;
         }
-        cJSON* item = cJSON_CreateObject();
-        if (item == nullptr ||
-            cJSON_AddStringToObject(item, "key", record.key.c_str()) == nullptr ||
-            cJSON_AddStringToObject(item, "kind", record.kind.c_str()) == nullptr ||
-            cJSON_AddStringToObject(item, "value", record.value.c_str()) == nullptr) {
-            cJSON_Delete(item);
-            json_ok = false;
-            break;
+
+        std::string loaded(static_cast<size_t>(file_size), '\0');
+        const size_t bytes_read = std::fread(loaded.data(), 1, loaded.size(), file);
+        const int close_result = std::fclose(file);
+        if (bytes_read != loaded.size() || close_result != 0) return ESP_FAIL;
+        document = std::move(loaded);
+        return ESP_OK;
+    }
+
+    esp_err_t WriteDocumentAtomically(const std::string& document) override {
+        FILE* file = std::fopen(kTempPath, "wb");
+        if (file == nullptr) return ESP_FAIL;
+
+        const size_t written = std::fwrite(document.data(), 1, document.size(), file);
+        const int flush_result = std::fflush(file);
+        const int close_result = std::fclose(file);
+        if (written != document.size() || flush_result != 0 || close_result != 0) {
+            std::remove(kTempPath);
+            return ESP_FAIL;
         }
-        if (!cJSON_AddItemToArray(array, item)) {
-            cJSON_Delete(item);
-            json_ok = false;
-            break;
+        if (std::rename(kTempPath, kDataPath) != 0) {
+            std::remove(kTempPath);
+            return ESP_FAIL;
         }
+        return ESP_OK;
     }
+};
 
-    if (json_ok && cJSON_AddItemToObject(root, "records", array)) {
-        array = nullptr;  // Ownership transferred to root.
-    } else {
-        json_ok = false;
-    }
-
-    char* serialized = json_ok ? cJSON_PrintUnformatted(root) : nullptr;
-    cJSON_Delete(root);
-    cJSON_Delete(array);
-    if (serialized == nullptr) return ESP_ERR_NO_MEM;
-
-    const size_t length = std::strlen(serialized);
-    if (length == 0 || length > kMaxDocumentBytes) {
-        cJSON_free(serialized);
-        return ESP_ERR_INVALID_SIZE;
-    }
-
-    FILE* file = std::fopen(kTempPath, "wb");
-    if (file == nullptr) {
-        cJSON_free(serialized);
-        return ESP_FAIL;
-    }
-
-    const size_t written = std::fwrite(serialized, 1, length, file);
-    const int flush_result = std::fflush(file);
-    const int close_result = std::fclose(file);
-    cJSON_free(serialized);
-
-    if (written != length || flush_result != 0 || close_result != 0) {
-        std::remove(kTempPath);
-        return ESP_FAIL;
-    }
-    if (std::rename(kTempPath, kDataPath) != 0) {
-        std::remove(kTempPath);
-        return ESP_FAIL;
-    }
-    return ESP_OK;
-}
+LittleFsFileSystem g_file_system;
+chatai::memory::Store g_store(g_file_system);
 }  // namespace
 
 esp_err_t LongTermMemory::Initialize() {
@@ -327,33 +217,12 @@ void LongTermMemory::GetStatus(LongTermMemoryStatus& status) {
 }
 
 esp_err_t LongTermMemory::Upsert(const LongTermMemoryRecord& record) {
-    if (!IsValidRecord(record)) return ESP_ERR_INVALID_ARG;
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_ready) {
         g_last_error = ESP_ERR_INVALID_STATE;
         return ESP_ERR_INVALID_STATE;
     }
-
-    std::vector<LongTermMemoryRecord> records;
-    esp_err_t result = LoadRecords(records);
-    if (result != ESP_OK) {
-        g_last_error = result;
-        return result;
-    }
-
-    auto existing = std::find_if(records.begin(), records.end(), [&](const auto& item) {
-        return item.key == record.key;
-    });
-    if (existing == records.end()) {
-        if (records.size() >= kMaxRecords) {
-            g_last_error = ESP_ERR_NO_MEM;
-            return ESP_ERR_NO_MEM;
-        }
-        records.push_back(record);
-    } else {
-        *existing = record;
-    }
-    result = SaveRecords(records);
+    const esp_err_t result = g_store.Upsert(record);
     g_last_error = result;
     return result;
 }
@@ -362,40 +231,20 @@ esp_err_t LongTermMemory::ReadAll(std::vector<LongTermMemoryRecord>& records) {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_ready) return ESP_ERR_INVALID_STATE;
 
-    std::vector<LongTermMemoryRecord> loaded;
-    const esp_err_t result = LoadRecords(loaded);
-    if (result == ESP_OK) records = std::move(loaded);
+    const esp_err_t result = g_store.ReadAll(records);
     g_last_error = result;
     return result;
 }
 
 esp_err_t LongTermMemory::Remove(const std::string& key) {
-    if (key.empty() || key.size() > kMaxKeyBytes) return ESP_ERR_INVALID_ARG;
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_ready) {
         g_last_error = ESP_ERR_INVALID_STATE;
         return ESP_ERR_INVALID_STATE;
     }
-
-    std::vector<LongTermMemoryRecord> records;
-    esp_err_t result = LoadRecords(records);
-    if (result != ESP_OK) {
-        g_last_error = result;
-        return result;
-    }
-
-    const auto existing = std::find_if(records.begin(), records.end(), [&](const auto& item) {
-        return item.key == key;
-    });
-    if (existing == records.end()) {
-        g_last_error = ESP_ERR_NOT_FOUND;
-        return ESP_ERR_NOT_FOUND;
-    }
-
-    records.erase(existing);
-    const esp_err_t save_result = SaveRecords(records);
-    g_last_error = save_result;
-    return save_result;
+    const esp_err_t result = g_store.Remove(key);
+    g_last_error = result;
+    return result;
 }
 
 esp_err_t LongTermMemory::GetStats(size_t& total_bytes, size_t& used_bytes) {
