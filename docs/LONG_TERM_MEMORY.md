@@ -48,9 +48,9 @@ Callers should save only durable facts, user preferences, and compact summaries.
 
 ## Device migration check
 
-The partition CSV is compiled into the firmware build, but the existing release workflow publishes an application-only OTA BIN. An application-only OTA update does not rewrite the physical partition table. After the user installs a firmware build, check the device status:
+The partition CSV is used to generate `partition-table.bin`, but the existing release workflow publishes only an application-only OTA BIN. An application-only OTA update does not rewrite the physical partition table. The physical table has not been read back from the device in this change.
 
 - Expected OTA slot capacity with the new table: 3,670,016 bytes.
 - Historical old-table value: 4,128,768 bytes.
 
-If the device still reports the old capacity, the physical partition table has not been migrated; do not expect the `memory` partition to be available until the approved partition table is installed through the appropriate recovery/USB procedure. Do not erase the full flash to perform this migration.
+If the device still reports the old capacity, the physical partition table has not been migrated and the `memory` partition will remain unavailable. **Do not flash only the new partition-table binary onto a device still running the old layout**: the OTA slot offsets move, so the bootloader may no longer find the running image at the new slot address. A migration must coordinate the new partition table, a firmware image written to its new slot, and valid OTA boot-selection metadata while preserving NVS, Prompt Store, and Assets. That recovery package/procedure is not part of this commit. Do not erase the full flash to perform this migration.
