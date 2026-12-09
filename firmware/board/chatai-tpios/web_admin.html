@@ -46,12 +46,13 @@ button.secondary{background:linear-gradient(120deg,rgba(86,78,155,.8),rgba(35,89
 .hidden{display:none!important}.network{padding:10px 0;border-bottom:1px solid rgba(154,183,242,.16)}
 .actions{display:flex;flex-wrap:wrap;gap:8px}
 .bluetooth-device{padding:10px 0;border-bottom:1px solid rgba(154,183,242,.16);overflow-wrap:anywhere}.bluetooth-device strong{display:block;color:#eef5ff}.bluetooth-device small{display:block;color:var(--muted);margin-top:3px}.wifi-status{padding:14px;border:1px solid var(--line);border-radius:15px;background:rgba(5,12,30,.48);white-space:pre-wrap;line-height:1.7;overflow-wrap:anywhere}.bluetooth-meta{display:block;color:var(--muted);font-size:12px;line-height:1.55;margin-top:5px}
-.dock{position:fixed;z-index:20;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(650px,calc(100% - 28px));display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:9px 9px;border:1px solid rgba(171,202,255,.4);border-radius:25px;background:linear-gradient(115deg,rgba(26,27,72,.83),rgba(17,45,77,.78),rgba(49,24,84,.82));backdrop-filter:blur(28px) saturate(155%);-webkit-backdrop-filter:blur(28px) saturate(155%);box-shadow:0 0 0 1px rgba(133,100,255,.16),0 0 26px rgba(78,118,255,.26),0 16px 48px rgba(0,0,0,.5),inset 0 1px rgba(255,255,255,.2)}
+.dock{position:fixed;z-index:20;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(650px,calc(100% - 28px));display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;padding:9px 9px;border:1px solid rgba(171,202,255,.4);border-radius:25px;background:linear-gradient(115deg,rgba(26,27,72,.83),rgba(17,45,77,.78),rgba(49,24,84,.82));backdrop-filter:blur(28px) saturate(155%);-webkit-backdrop-filter:blur(28px) saturate(155%);box-shadow:0 0 0 1px rgba(133,100,255,.16),0 0 26px rgba(78,118,255,.26),0 16px 48px rgba(0,0,0,.5),inset 0 1px rgba(255,255,255,.2)}
 .dock:before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1px;background:linear-gradient(100deg,#53dfff,#9672ff,#e58cff,#54e5ef);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;opacity:.8}
 .dock a{position:relative;min-width:0;min-height:55px;border-radius:17px;color:#c5d4f5;text-decoration:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:10px;font-weight:700;transition:background .18s,transform .18s,color .18s;text-shadow:0 1px 8px rgba(0,0,0,.3)}
 .dock a:active{transform:scale(.94);background:rgba(132,161,255,.2)}
 .dock .dock-icon{font-size:21px;line-height:1;text-shadow:0 0 12px rgba(103,215,255,.75)}
 body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .dock a[href="#wifiSection"],body:has(#geminiSection:target) .dock a[href="#geminiSection"],body:has(#otaSection:target) .dock a[href="#otaSection"],body:has(#musicSection:target) .dock a[href="#musicSection"]{color:#fff;background:linear-gradient(145deg,rgba(123,86,255,.55),rgba(40,172,228,.35));box-shadow:0 0 18px rgba(94,150,255,.34),inset 0 1px rgba(255,255,255,.2)}
+body:has(#memorySection:target) .dock a[href="#memorySection"]{color:#fff;background:linear-gradient(145deg,rgba(123,86,255,.55),rgba(40,172,228,.35));box-shadow:0 0 18px rgba(94,150,255,.34),inset 0 1px rgba(255,255,255,.2)}
 @media(min-width:760px){body{padding-top:30px}section{padding:24px;margin:17px 0}.dock{bottom:16px}}
 @media(max-width:520px){body{padding:12px 12px calc(100px + env(safe-area-inset-bottom))}header{padding:20px;border-radius:23px}header:after{right:17px;top:13px;font-size:37px}section{padding:16px;border-radius:19px;margin:12px 0}.dock{width:calc(100% - 20px);bottom:calc(7px + env(safe-area-inset-bottom));padding:7px 6px;border-radius:21px}.dock a{min-height:51px;font-size:9px}.dock .dock-icon{font-size:19px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition:none!important}}
@@ -482,18 +483,136 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
 <p>Muốn đổi Wi-Fi, giữ nút BOOT khoảng 2 giây để mở lại mạng cấu hình ChatAI TPIOS.</p>
 </section>
 
+
+<section id="memorySection" class="hidden">
+ <div class="overview-heading">
+  <div><div class="eyebrow">LITTLEFS · AI MEMORY</div><h2>Bộ nhớ dài hạn</h2><p class="overview-lead">Thông tin AI đã lưu trên ESP32. Có thể thêm, chỉnh sửa hoặc xóa trực tiếp bằng iPhone.</p></div>
+  <button id="refreshMemories" class="secondary" type="button">↻ Làm mới</button>
+ </div>
+ <div class="overview-card overview-card-wide" style="margin-bottom:14px">
+  <div class="overview-card-title"><span class="overview-icon icon-orange">⌕</span><div><h3>Theo dõi truy xuất AI</h3><small>Chỉ cập nhật khi AI gọi công cụ tìm bộ nhớ</small></div></div>
+  <div id="memoryRecallStatus" class="overview-metrics" aria-live="polite">Chưa có lần truy xuất bộ nhớ nào trong phiên khởi động này.</div>
+ </div>
+ <div class="overview-card overview-card-wide" style="margin-bottom:14px">
+  <h3 id="memoryFormTitle">Thêm thông tin vào bộ nhớ</h3>
+  <form id="memoryForm">
+   <label for="memoryKey">Khóa bản ghi (duy nhất)</label>
+   <input id="memoryKey" maxlength="64" required placeholder="Ví dụ: event_birthday_friend_wife_0201">
+   <label for="memoryKind">Loại thông tin</label>
+   <select id="memoryKind"><option value="fact">Thông tin</option><option value="preference">Sở thích</option><option value="event">Sự kiện / ngày quan trọng</option><option value="summary">Ghi chú</option></select>
+   <label for="memoryValue">Nội dung cần ghi nhớ</label>
+   <textarea id="memoryValue" maxlength="768" required placeholder="Ví dụ: Ngày 1 tháng 2 (01/02): sinh nhật vợ bạn của anh; năm chưa xác định."></textarea>
+   <div class="actions"><button id="saveMemory" type="submit">Lưu vào bộ nhớ</button><button id="cancelMemoryEdit" class="secondary hidden" type="button">Hủy chỉnh sửa</button></div>
+  </form>
+  <div id="memoryResult" role="status" aria-live="polite"></div>
+ </div>
+ <div class="overview-card overview-card-wide">
+  <div class="overview-card-title"><span class="overview-icon icon-red">▤</span><div><h3>Thông tin đã ghi nhớ</h3><small id="memoryCount">Đang tải danh sách...</small></div></div>
+  <div id="memoryList" class="overview-metrics" aria-live="polite">Đang đọc LittleFS...</div>
+ </div>
+</section>
+
 <nav class="dock" aria-label="Điều hướng nhanh">
 <a href="#"><span class="dock-icon" aria-hidden="true">⌂</span><span>Tổng quan</span></a>
 <a href="#wifiSection"><span class="dock-icon" aria-hidden="true">⌁</span><span>Wi-Fi</span></a>
 <a href="#geminiSection"><span class="dock-icon" aria-hidden="true">✧</span><span>Gemini</span></a>
  <a href="#musicSection"><span class="dock-icon" aria-hidden="true">♫</span><span>Âm nhạc</span></a>
 <a href="#otaSection"><span class="dock-icon" aria-hidden="true">↥</span><span>OTA</span></a>
+<a href="#memorySection"><span class="dock-icon" aria-hidden="true">▤</span><span>Bộ nhớ</span></a>
 </nav>
 
 <script>
 const $=id=>document.getElementById(id);
 let otaInProgress=false,otaRestartPending=false,statusController=null,statusRequestInFlight=false,geminiLogsRequestInFlight=false;
 let wifiProvisioningAvailable=false,wifiStationModeAvailable=false,bluetoothAvailable=false,bluetoothScanning=false,bluetoothRequestInFlight=false,bluetoothLastError=0;
+
+function memoryDate(value){
+ const stamp=Number(value||0);
+ return stamp>0?new Date(stamp*1000).toLocaleString('vi-VN'):'Chưa có thời gian đồng bộ';
+}
+let memoryEditingKey='';
+function resetMemoryForm(){
+ memoryEditingKey='';
+ $('memoryForm').reset();
+ $('memoryKind').value='fact';
+ $('memoryKey').disabled=false;
+ $('memoryFormTitle').textContent='Thêm thông tin vào bộ nhớ';
+ $('saveMemory').textContent='Lưu vào bộ nhớ';
+ $('cancelMemoryEdit').classList.add('hidden');
+}
+function editMemory(record){
+ memoryEditingKey=record.key;
+ $('memoryKey').value=record.key;
+ $('memoryKey').disabled=true;
+ $('memoryKind').value=record.kind;
+ $('memoryValue').value=record.value;
+ $('memoryFormTitle').textContent='Chỉnh sửa thông tin đã ghi nhớ';
+ $('saveMemory').textContent='Cập nhật bộ nhớ';
+ $('cancelMemoryEdit').classList.remove('hidden');
+ $('memoryResult').textContent='Đang chỉnh sửa: '+record.key;
+ $('memoryFormTitle').scrollIntoView({behavior:'smooth',block:'start'});
+}
+async function loadMemories(){
+ if(otaInProgress||otaRestartPending)return;
+ const target=$('memoryList');if(!target)return;
+ target.textContent='Đang đọc dữ liệu LittleFS...';
+ try{
+  const response=await fetch('/api/memory',{cache:'no-store'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||'HTTP '+response.status);
+  const records=Array.isArray(data.records)?data.records:[];
+  $('memoryCount').textContent=records.length+' bản ghi · tối đa 64';
+  const recall=$('memoryRecallStatus');recall.replaceChildren();
+  if(data.recall_attempted){
+   const query=document.createElement('div');query.textContent='Truy vấn gần nhất: '+(data.last_recall_query||'');
+   const result=document.createElement('strong');result.textContent='Số bản ghi khớp: '+Number(data.last_recall_matches||0);
+   const age=document.createElement('small');age.textContent='Thời điểm: '+Math.floor(Number(data.last_recall_uptime_ms||0)/1000)+' giây sau khi khởi động';
+   recall.append(query,result,age);
+  }else recall.textContent='Chưa có lần truy xuất bộ nhớ nào trong phiên khởi động này.';
+  target.replaceChildren();
+  if(!records.length){target.textContent='Chưa có thông tin nào được lưu.';return;}
+  for(const record of records){
+   const card=document.createElement('article');card.className='overview-card';card.style.margin='10px 0';
+   const heading=document.createElement('strong');heading.textContent=({fact:'Thông tin',preference:'Sở thích',event:'Sự kiện / ngày quan trọng',summary:'Ghi chú'}[record.kind]||record.kind);
+   const value=document.createElement('p');value.style.whiteSpace='pre-wrap';value.textContent=record.value;
+   const meta=document.createElement('small');meta.textContent='Nguồn: '+(record.source==='conversation'?'AI lưu từ hội thoại':record.source==='manual'?'Anh nhập trên Web Admin':'Bản ghi cũ')+' · Tạo: '+memoryDate(record.created_at)+' · Cập nhật: '+memoryDate(record.updated_at);
+   const key=document.createElement('small');key.textContent='Khóa: '+record.key;
+   const actions=document.createElement('div');actions.className='actions';
+   const edit=document.createElement('button');edit.type='button';edit.className='secondary';edit.textContent='Chỉnh sửa';edit.addEventListener('click',()=>editMemory(record));
+   const remove=document.createElement('button');remove.type='button';remove.className='secondary';remove.textContent='Xóa';remove.addEventListener('click',()=>deleteMemory(record));
+   actions.append(edit,remove);card.append(heading,value,meta,key,actions);target.append(card);
+  }
+ }catch(error){target.textContent='Không tải được bộ nhớ: '+error.message;}
+}
+async function deleteMemory(record){
+ if(!window.confirm('Xóa thông tin này khỏi bộ nhớ dài hạn?\n\n'+record.value))return;
+ try{
+  const response=await fetch('/api/memory',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'delete',key:record.key}),cache:'no-store'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||'HTTP '+response.status);
+  $('memoryResult').textContent=data.message||'Đã xóa.';
+  if(memoryEditingKey===record.key)resetMemoryForm();
+  await loadMemories();
+ }catch(error){$('memoryResult').textContent='Không xóa được: '+error.message;}
+}
+$('memoryForm').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const key=$('memoryKey').value.trim(),kind=$('memoryKind').value,value=$('memoryValue').value.trim();
+ if(!key||!value)return;
+ $('saveMemory').disabled=true;$('memoryResult').textContent='Đang lưu vào LittleFS...';
+ try{
+  const response=await fetch('/api/memory',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'upsert',key,kind,value}),cache:'no-store'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||'HTTP '+response.status);
+  $('memoryResult').textContent=data.message||'Đã lưu.';
+  resetMemoryForm();await loadMemories();
+ }catch(error){$('memoryResult').textContent='Không lưu được: '+error.message;}
+ finally{$('saveMemory').disabled=false;}
+});
+$('cancelMemoryEdit').addEventListener('click',resetMemoryForm);
+$('refreshMemories').addEventListener('click',loadMemories);
+window.addEventListener('hashchange',()=>{if(location.hash==='#memorySection')loadMemories();});
+
 function wifiSecurityName(mode){
  return ({0:'Không mật khẩu',1:'WEP',2:'WPA',3:'WPA2',4:'WPA/WPA2',5:'WPA2 doanh nghiệp',6:'WPA3',7:'WPA2/WPA3',8:'WAPI',9:'OWE'})[Number(mode)]||'Bảo mật không rõ';
 }
@@ -1334,8 +1453,9 @@ $('config').addEventListener('submit',async e=>{
  const bleAvailable=await refreshBluetooth();
  if(bleAvailable)$('wifiSection').classList.remove('hidden');
  await loadAdmin(true);
+ if(location.hash==='#memorySection')await loadMemories();
  $('wifiSection').classList.remove('hidden');
- window.setInterval(()=>{if(!otaInProgress&&!otaRestartPending){loadAdmin(false);if(bluetoothAvailable&&bluetoothScanning)refreshBluetooth();}},1500);
+ window.setInterval(()=>{if(!otaInProgress&&!otaRestartPending){loadAdmin(false);if(location.hash==='#memorySection')loadMemories();if(bluetoothAvailable&&bluetoothScanning)refreshBluetooth();}},1500);
  if($('wifiSection').classList.contains('hidden')&&$('adminSection').classList.contains('hidden')){
   $('adminSection').classList.remove('hidden');$('status').textContent='Không thể tải thông tin thiết bị. Hãy kiểm tra kết nối và mở lại trang.';
  }

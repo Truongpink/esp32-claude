@@ -64,6 +64,43 @@ static void TestCreateReadUpdateRemove() {
     assert(store.Remove("city") == ESP_ERR_NOT_FOUND);
 }
 
+
+static void TestEventKindAndMetadata() {
+    MemoryFileSystem fs;
+    Store store(fs);
+    auto event = Record("event_birthday_0201",
+                        "Ngày 1 tháng 2 (01/02): sinh nhật vợ bạn; năm chưa xác định",
+                        "event");
+    event.source = "conversation";
+    event.created_at = 1790899200;
+    assert(store.Upsert(event) == ESP_OK);
+
+    std::vector<LongTermMemoryRecord> records;
+    assert(store.ReadAll(records) == ESP_OK && records.size() == 1);
+    assert(records[0].kind == "event");
+    assert(records[0].source == "conversation");
+    assert(records[0].created_at == event.created_at);
+
+    auto edited = event;
+    edited.value = "Ngày 1 tháng 2 (01/02): sinh nhật vợ bạn thân";
+    edited.source = "manual";
+    assert(store.Upsert(edited) == ESP_OK);
+    assert(store.ReadAll(records) == ESP_OK && records.size() == 1);
+    assert(records[0].created_at == event.created_at);
+    assert(records[0].source == "manual");
+    assert(records[0].value == edited.value);
+}
+
+static void TestLegacyRecordsRemainReadable() {
+    MemoryFileSystem fs;
+    fs.Seed(R"({"schema":1,"records":[{"key":"old","kind":"fact","value":"legacy value"}]})");
+    Store store(fs);
+    std::vector<LongTermMemoryRecord> records;
+    assert(store.ReadAll(records) == ESP_OK && records.size() == 1);
+    assert(records[0].source == "legacy");
+    assert(records[0].created_at == 0 && records[0].updated_at == 0);
+}
+
 static void TestPersistenceAcrossStoreInstances() {
     MemoryFileSystem fs;
     Store first_boot(fs);
@@ -179,6 +216,8 @@ static void TestWriteAndReplaceFailuresPreserveCommittedData() {
 int main() {
     TestCreateReadUpdateRemove();
     TestPersistenceAcrossStoreInstances();
+    TestEventKindAndMetadata();
+    TestLegacyRecordsRemainReadable();
     TestInvalidRecordsAndBoundaries();
     TestRecordLimit();
     TestMalformedAndDuplicateDocuments();

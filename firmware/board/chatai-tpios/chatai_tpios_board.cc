@@ -16,6 +16,8 @@
 #include <esp_err.h>
 #include <utility>
 #include <memory>
+#include <string>
+#include <vector>
 #include <driver/gpio.h>
 #include <driver/i2c_master.h>
 #include <esp_lcd_panel_ops.h>
@@ -178,6 +180,44 @@ private:
     // 物联网初始化，逐步迁移到 MCP 协议
     void InitializeTools() {
         static LampController lamp(LAMP_GPIO);
+        auto& mcp = McpServer::GetInstance();
+        mcp.AddTool(
+            "memory.remember",
+            "Store a durable fact, preference, or event only when the user explicitly asks you to remember it or clearly gives information for future recall. Preserve exact relationships and dates. For events, include numeric and natural-language date forms when known, e.g. 'Ngày 1 tháng 2 (01/02): sinh nhật vợ bạn của anh; năm chưa xác định'. Use a stable unique key. Do not claim success unless this tool confirms it.",
+            PropertyList({
+                Property("key", kPropertyTypeString).SetMaxLength(64),
+                Property("kind", kPropertyTypeString).SetMaxLength(16),
+                Property("value", kPropertyTypeString).SetMaxLength(768)
+            }),
+            [](const PropertyList& properties) -> ToolResult {
+                LongTermMemoryRecord record;
+                record.key = properties["key"].value<std::string>();
+                record.kind = properties["kind"].value<std::string>();
+                record.value = properties["value"].value<std::string>();
+                record.source = "conversation";
+                const esp_err_t result = LongTermMemory::Upsert(record);
+                if (result != ESP_OK)
+                    return std::unexpected(std::string("Không lưu được bộ nhớ dài hạn: ") + esp_err_to_name(result));
+                return std::string("Đã lưu thành công vào bộ nhớ dài hạn.");
+            });
+
+        mcp.AddTool(
+            "memory.search",
+            "Search persistent memories before answering questions about saved facts, preferences, dates, birthdays, anniversaries, plans, or events. Search using the most distinctive phrase. For date questions include the natural-language date (such as 'ngày 1 tháng 2') or numeric date ('01/02'). Answer from returned records and preserve who the event belongs to. If no result is returned, say no matching saved memory was found; never invent a remembered fact.",
+            PropertyList({Property("query", kPropertyTypeString).SetMaxLength(128)}),
+            [](const PropertyList& properties) -> ToolResult {
+                std::vector<LongTermMemoryRecord> matches;
+                const std::string query = properties["query"].value<std::string>();
+                const esp_err_t result = LongTermMemory::Search(query, matches);
+                if (result != ESP_OK)
+                    return std::unexpected(std::string("Không truy xuất được bộ nhớ dài hạn: ") + esp_err_to_name(result));
+                if (matches.empty())
+                    return std::string("Không tìm thấy thông tin phù hợp trong bộ nhớ dài hạn.");
+                std::string output = "Các bản ghi đã truy xuất từ bộ nhớ dài hạn:\n";
+                for (const auto& record : matches)
+                    output += "- [" + record.kind + "] " + record.key + ": " + record.value + "\n";
+                return output;
+            });
     }
 
 public:

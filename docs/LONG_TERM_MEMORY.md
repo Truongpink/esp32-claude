@@ -17,11 +17,11 @@ The `memory` partition label is mounted by LittleFS. Its existing data subtype i
 
 - LittleFS component: `joltwallet/littlefs==1.23.4`.
 - Mount point: `/memory`; data file: `/memory/records.json`.
-- The store supports curated `fact`, `preference`, and `summary` records with a unique key.
+- The store supports curated `fact`, `preference`, `summary`, and `event` records with a unique key.
 - Limits: 64 records, 64 KiB serialized document, 64-byte key and 768-byte value.
 - Writes use a temporary file followed by rename so an interrupted update leaves the previous committed file available.
 - No audio or unbounded conversation transcripts are stored.
-- No timestamp is required, so the store does not depend on the device clock.
+- Records carry source (`conversation`, `manual`, or `legacy`) plus creation/update Unix timestamps. If device time is not synchronized, timestamps remain zero and the Web Admin labels them as unavailable; memory persistence does not depend on clock synchronization.
 
 ## Data-preservation rules
 
@@ -32,7 +32,7 @@ If mounting fails, firmware reads the entire 896 KiB partition:
 - If any data exists, it refuses to format, erase, or overwrite the partition and leaves memory unavailable for that boot.
 - If the partition is absent or has different geometry, it remains disabled.
 
-OTA writes only the inactive application partition; this memory partition is outside both OTA slots. No OTA handler or Web Admin code is changed by this feature.
+OTA writes only the inactive application partition; this memory partition is outside both OTA slots. No OTA upload/flash handler, OTA UI flow, or partition-table code is changed. The Web Admin receives a separate memory-management panel and API.
 
 ## API
 
@@ -40,11 +40,13 @@ OTA writes only the inactive application partition; this memory partition is out
 
 - `Upsert({key, kind, value})`
 - `ReadAll(records)`
+- `Search(query, matches)`
+- `GetRecallStatus(status)`
 - `Remove(key)`
 - `GetStats(total_bytes, used_bytes)`
 - `IsReady()`
 
-Callers should save only durable facts, user preferences, and compact summaries. The API is a persistence layer; automatic fact extraction and injecting stored records into the XiaoZhi/Gemini conversation prompt are not implemented in this change because the current XiaoZhi conversation path is server-side and has no local memory-extraction callback.
+Callers should save only durable facts, user preferences, dated events, and compact summaries. XiaoZhi receives two board-registered MCP tools: `memory.remember` for explicit durable memory requests and `memory.search` for questions about saved facts/events. The server-side model decides when to call these tools; this is tool-assisted extraction and retrieval, not a transcript archive. The Web Admin exposes `GET/POST /api/memory` for listing, manual upsert, and delete. Recall telemetry is kept in RAM for the current boot only.
 
 ## Device migration check
 

@@ -8,8 +8,11 @@
 
 struct LongTermMemoryRecord {
     std::string key;
-    std::string kind;   // "fact", "preference", or "summary"
+    std::string kind;   // "fact", "preference", "summary", or "event"
     std::string value;
+    std::string source = "conversation";
+    uint64_t created_at = 0;
+    uint64_t updated_at = 0;
 };
 
 struct LongTermMemoryStatus {
@@ -21,6 +24,13 @@ struct LongTermMemoryStatus {
     size_t total_bytes = 0;
     size_t used_bytes = 0;
     esp_err_t last_error = ESP_ERR_INVALID_STATE;
+};
+
+struct LongTermMemoryRecallStatus {
+    bool attempted = false;
+    std::string query;
+    size_t match_count = 0;
+    uint64_t uptime_ms = 0;
 };
 
 struct LongTermMemoryDiagnosticsStatus {
@@ -45,6 +55,8 @@ public:
     // Upserts one curated fact, preference, or summary. Keys are unique.
     static esp_err_t Upsert(const LongTermMemoryRecord& record);
     static esp_err_t ReadAll(std::vector<LongTermMemoryRecord>& records);
+    static esp_err_t Search(const std::string& query, std::vector<LongTermMemoryRecord>& matches);
+    static void GetRecallStatus(LongTermMemoryRecallStatus& status);
     static esp_err_t Remove(const std::string& key);
     static esp_err_t GetStats(size_t& total_bytes, size_t& used_bytes);
     static void RunDiagnostics();

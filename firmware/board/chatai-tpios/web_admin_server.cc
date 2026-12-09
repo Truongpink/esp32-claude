@@ -1017,6 +1017,118 @@ bool IsSameOriginBrowserRequest(httpd_req_t* req) {
            normalized_host == "chatai-tpios.local";
 }
 
+
+esp_err_t MemoryHandler(httpd_req_t* req) {
+    if (req->method == HTTP_GET) {
+        if (!LongTermMemory::IsReady()) {
+            SendError(req, "503 Service Unavailable", "Bộ nhớ dài hạn chưa sẵn sàng.");
+            return ESP_OK;
+        }
+        std::vector<LongTermMemoryRecord> records;
+        const esp_err_t result = LongTermMemory::ReadAll(records);
+        if (result != ESP_OK) {
+            SendError(req, "500 Internal Server Error", esp_err_to_name(result));
+            return ESP_OK;
+        }
+        cJSON* root = cJSON_CreateObject();
+        cJSON* array = cJSON_CreateArray();
+        if (root == nullptr || array == nullptr) {
+            cJSON_Delete(root); cJSON_Delete(array);
+            SendError(req, "500 Internal Server Error", "Không đủ bộ nhớ để tạo danh sách.");
+            return ESP_OK;
+        }
+        cJSON_AddBoolToObject(root, "ready", true);
+        cJSON_AddNumberToObject(root, "count", static_cast<double>(records.size()));
+        for (const auto& record : records) {
+            cJSON* item = cJSON_CreateObject();
+            if (item == nullptr ||
+                cJSON_AddStringToObject(item, "key", record.key.c_str()) == nullptr ||
+                cJSON_AddStringToObject(item, "kind", record.kind.c_str()) == nullptr ||
+                cJSON_AddStringToObject(item, "value", record.value.c_str()) == nullptr ||
+                cJSON_AddStringToObject(item, "source", record.source.c_str()) == nullptr ||
+                cJSON_AddNumberToObject(item, "created_at", static_cast<double>(record.created_at)) == nullptr ||
+                cJSON_AddNumberToObject(item, "updated_at", static_cast<double>(record.updated_at)) == nullptr ||
+                !cJSON_AddItemToArray(array, item)) {
+                cJSON_Delete(item); cJSON_Delete(array); cJSON_Delete(root);
+                SendError(req, "500 Internal Server Error", "Không thể tạo bản ghi bộ nhớ.");
+                return ESP_OK;
+            }
+        }
+        cJSON_AddItemToObject(root, "records", array);
+        LongTermMemoryRecallStatus recall;
+        LongTermMemory::GetRecallStatus(recall);
+        cJSON_AddBoolToObject(root, "recall_attempted", recall.attempted);
+        cJSON_AddStringToObject(root, "last_recall_query", recall.query.c_str());
+        cJSON_AddNumberToObject(root, "last_recall_matches", static_cast<double>(recall.match_count));
+        cJSON_AddNumberToObject(root, "last_recall_uptime_ms", static_cast<double>(recall.uptime_ms));
+        SendJson(req, root);
+        return ESP_OK;
+    }
+
+    if (!IsSameOriginBrowserRequest(req)) {
+        SendError(req, "403 Forbidden", "Yêu cầu chỉnh sửa bộ nhớ không cùng nguồn.");
+        return ESP_OK;
+    }
+    if (IsOtaBusy()) {
+        SendError(req, "409 Conflict", "Không chỉnh sửa bộ nhớ trong khi OTA đang chạy.");
+        return ESP_OK;
+    }
+    if (!LongTermMemory::IsReady()) {
+        SendError(req, "503 Service Unavailable", "Bộ nhớ dài hạn chưa sẵn sàng.");
+        return ESP_OK;
+    }
+    if (req->content_len <= 0 || req->content_len > 2048) {
+        SendError(req, "400 Bad Request", "Dữ liệu bộ nhớ không hợp lệ hoặc vượt giới hạn.");
+        return ESP_OK;
+    }
+    std::string body(static_cast<size_t>(req->content_len), '\0');
+    size_t received = 0;
+    while (received < body.size()) {
+        const int count = httpd_req_recv(req, body.data() + received, body.size() - received);
+        if (count <= 0) {
+            SendError(req, "400 Bad Request", "Không nhận đủ dữ liệu bộ nhớ.");
+            return ESP_OK;
+        }
+        received += static_cast<size_t>(count);
+    }
+    cJSON* root = cJSON_ParseWithLength(body.data(), body.size());
+    std::fill(body.begin(), body.end(), '\0');
+    if (!cJSON_IsObject(root)) {
+        cJSON_Delete(root);
+        SendError(req, "400 Bad Request", "JSON bộ nhớ không hợp lệ.");
+        return ESP_OK;
+    }
+    auto string_value = [root](const char* name) -> std::string {
+        const cJSON* item = cJSON_GetObjectItemCaseSensitive(root, name);
+        return cJSON_IsString(item) && item->valuestring ? item->valuestring : "";
+    };
+    const std::string action = string_value("action");
+    esp_err_t result = ESP_ERR_INVALID_ARG;
+    if (action == "delete") {
+        result = LongTermMemory::Remove(string_value("key"));
+    } else if (action == "upsert") {
+        LongTermMemoryRecord record;
+        record.key = string_value("key");
+        record.kind = string_value("kind");
+        record.value = string_value("value");
+        record.source = "manual";
+        result = LongTermMemory::Upsert(record);
+    }
+    cJSON_Delete(root);
+    if (result != ESP_OK) {
+        const char* status = result == ESP_ERR_NOT_FOUND ? "404 Not Found" :
+            (result == ESP_ERR_NO_MEM ? "507 Insufficient Storage" : "400 Bad Request");
+        SendError(req, status, esp_err_to_name(result));
+        return ESP_OK;
+    }
+    cJSON* response = cJSON_CreateObject();
+    cJSON_AddBoolToObject(response, "success", true);
+    cJSON_AddStringToObject(response, "message",
+        action == "delete" ? "Đã xóa bản ghi bộ nhớ." : "Đã lưu bản ghi bộ nhớ.");
+    SendJson(req, response);
+    return ESP_OK;
+}
+
 void RestartAfterResponseTask(void*) {
     // Do not restart until the HTTP acknowledgement has been sent successfully.
     while (restart_requested.load() && !restart_armed.load()) {
@@ -1732,7 +1844,7 @@ void WebAdminServer::Start() {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
     config.max_uri_len = 1536;
-    config.max_uri_handlers = 20;
+    config.max_uri_handlers = 22;
     config.stack_size = 8192;
 
     if (httpd_start(&server, &config) != ESP_OK) {
@@ -1750,6 +1862,8 @@ void WebAdminServer::Start() {
         {.uri = "/api/bluetooth/scan/stop", .method = HTTP_POST, .handler = BluetoothScanStopHandler, .user_ctx = nullptr},
         {.uri = "/", .method = HTTP_GET, .handler = IndexHandler, .user_ctx = nullptr},
         {.uri = "/api/status", .method = HTTP_GET, .handler = StatusHandler, .user_ctx = nullptr},
+        {.uri = "/api/memory", .method = HTTP_GET, .handler = MemoryHandler, .user_ctx = nullptr},
+        {.uri = "/api/memory", .method = HTTP_POST, .handler = MemoryHandler, .user_ctx = nullptr},
         {.uri = "/api/audio", .method = HTTP_POST, .handler = AudioConfigPostHandler, .user_ctx = nullptr},
         {.uri = "/api/config", .method = HTTP_GET, .handler = ConfigGetHandler, .user_ctx = nullptr},
         {.uri = "/api/config", .method = HTTP_POST, .handler = ConfigPostHandler, .user_ctx = nullptr},

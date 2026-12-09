@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <ctime>
 #include <utility>
 #include <vector>
 
@@ -15,7 +16,7 @@ constexpr size_t kMaxValueBytes = 768;
 constexpr size_t kMaxDocumentBytes = 64 * 1024;
 
 bool IsAllowedKind(const std::string& kind) {
-    return kind == "fact" || kind == "preference" || kind == "summary";
+    return kind == "fact" || kind == "preference" || kind == "summary" || kind == "event";
 }
 }  // namespace
 
@@ -72,6 +73,15 @@ esp_err_t Store::Load(std::vector<LongTermMemoryRecord>& records) {
             }
 
             LongTermMemoryRecord record{key->valuestring, kind->valuestring, value->valuestring};
+            record.source = "legacy";
+            const cJSON* source = cJSON_GetObjectItemCaseSensitive(item, "source");
+            const cJSON* created_at = cJSON_GetObjectItemCaseSensitive(item, "created_at");
+            const cJSON* updated_at = cJSON_GetObjectItemCaseSensitive(item, "updated_at");
+            if (cJSON_IsString(source) && source->valuestring != nullptr) record.source = source->valuestring;
+            if (cJSON_IsNumber(created_at) && created_at->valuedouble >= 0)
+                record.created_at = static_cast<uint64_t>(created_at->valuedouble);
+            if (cJSON_IsNumber(updated_at) && updated_at->valuedouble >= 0)
+                record.updated_at = static_cast<uint64_t>(updated_at->valuedouble);
             if (!IsValidRecord(record) ||
                 std::any_of(loaded.begin(), loaded.end(), [&](const auto& existing) {
                     return existing.key == record.key;
@@ -109,7 +119,10 @@ esp_err_t Store::Save(const std::vector<LongTermMemoryRecord>& records) {
         if (item == nullptr ||
             cJSON_AddStringToObject(item, "key", record.key.c_str()) == nullptr ||
             cJSON_AddStringToObject(item, "kind", record.kind.c_str()) == nullptr ||
-            cJSON_AddStringToObject(item, "value", record.value.c_str()) == nullptr) {
+            cJSON_AddStringToObject(item, "value", record.value.c_str()) == nullptr ||
+            cJSON_AddStringToObject(item, "source", record.source.c_str()) == nullptr ||
+            cJSON_AddNumberToObject(item, "created_at", static_cast<double>(record.created_at)) == nullptr ||
+            cJSON_AddNumberToObject(item, "updated_at", static_cast<double>(record.updated_at)) == nullptr) {
             cJSON_Delete(item);
             json_ok = false;
             break;
@@ -150,14 +163,21 @@ esp_err_t Store::Upsert(const LongTermMemoryRecord& record) {
     esp_err_t result = Load(records);
     if (result != ESP_OK) return result;
 
+    LongTermMemoryRecord stored = record;
+    const std::time_t now = std::time(nullptr);
+    const uint64_t timestamp = now >= 1700000000 ? static_cast<uint64_t>(now) : 0;
     auto existing = std::find_if(records.begin(), records.end(), [&](const auto& item) {
-        return item.key == record.key;
+        return item.key == stored.key;
     });
     if (existing == records.end()) {
         if (records.size() >= kMaxRecords) return ESP_ERR_NO_MEM;
-        records.push_back(record);
+        if (stored.created_at == 0) stored.created_at = timestamp;
+        stored.updated_at = timestamp;
+        records.push_back(std::move(stored));
     } else {
-        *existing = record;
+        if (stored.created_at == 0) stored.created_at = existing->created_at != 0 ? existing->created_at : timestamp;
+        stored.updated_at = timestamp;
+        *existing = std::move(stored);
     }
     return Save(records);
 }
