@@ -177,11 +177,8 @@ replace_once(
 )
 # uart-uhci is a transitive dependency of 78/esp-ml307 and is retained
 # with that shared WebSocket component; do not exclude it for ChatAI TPIOS.
-replace_once(
-    manifest,
-    '  78/uart-eth-modem:\n    version: ~0.7.1\n    rules:\n    - if: target not in [esp32]\n',
-    '  78/uart-eth-modem:\n    version: ~0.7.1\n    rules:\n    - if: target not in [esp32] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n',
-)
+# Keep 78/uart-eth-modem enabled for ESP32-S3: nt26_board.cc is still
+# compiled by the shared upstream board source list and includes its public header.
 replace_once(
     manifest,
     '  espressif/esp32-camera:\n    version: ^2.1.7\n    rules:\n    - if: target in [esp32s3]\n',
