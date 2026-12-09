@@ -309,6 +309,18 @@ esp_err_t Store::Upsert(const LongTermMemoryRecord& record) {
     auto existing = std::find_if(records.begin(), records.end(), [&](const auto& item) {
         return item.key == stored.key;
     });
+    if (existing == records.end() && stored.source == "conversation") {
+        auto duplicate = std::find_if(records.begin(), records.end(), [&](const auto& item) {
+            return NormalizeVietnamese(item.value) == NormalizeVietnamese(stored.value);
+        });
+        if (duplicate != records.end()) {
+            stored.key = duplicate->key;
+            stored.kind = duplicate->kind;
+            stored.value = duplicate->value;
+            stored.source = duplicate->source;
+            existing = duplicate;
+        }
+    }
     if (existing == records.end()) {
         if (records.size() >= kMaxRecords) return ESP_ERR_NO_MEM;
         if (stored.created_at == 0) stored.created_at = timestamp;

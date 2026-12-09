@@ -38,7 +38,7 @@ OTA writes only the inactive application partition; this memory partition is out
 
 `LongTermMemory::Initialize()` is called during board initialization. The public C++ API provides:
 
-- `Remember(value)` — generates a deterministic key for repeated identical AI memories.
+- `Remember(value)` — generates a deterministic key and reuses normalized-equivalent existing records for repeated AI memories.
 - `Upsert({key, kind, value})` — retained for Web Admin edits and compatibility.
 - `ReadAll(records)`
 - `Search(query, matches)` — Vietnamese diacritic folding, day/month formats and month-only lookups.

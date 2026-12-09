@@ -68,6 +68,24 @@ static void TestIsoDateSearch() {
     assert(matches.size() == 1 && matches[0].key == "iso_birthday");
 }
 
+static void TestConversationDuplicateContentDoesNotCreateAnotherRecord() {
+    MemoryFileSystem fs;
+    Store store(fs);
+    auto manual = Record("manual_birthday", "Ngày 1 tháng 2 là sinh nhật bạn", "event");
+    manual.source = "manual";
+    assert(store.Upsert(manual) == ESP_OK);
+
+    auto remembered = Record("ai_generated_key", "ngay 1 thang 2 la sinh nhat ban", "fact");
+    remembered.source = "conversation";
+    assert(store.Upsert(remembered) == ESP_OK);
+
+    std::vector<LongTermMemoryRecord> records;
+    assert(store.ReadAll(records) == ESP_OK && records.size() == 1);
+    assert(records[0].key == "manual_birthday");
+    assert(records[0].source == "manual");
+    assert(records[0].value == manual.value);
+}
+
 static void TestCreateReadUpdateRemove() {
     MemoryFileSystem fs;
     Store store(fs);
@@ -243,6 +261,7 @@ int main() {
     TestCreateReadUpdateRemove();
     TestVietnameseDateSearch();
     TestIsoDateSearch();
+    TestConversationDuplicateContentDoesNotCreateAnotherRecord();
     TestPersistenceAcrossStoreInstances();
     TestEventKindAndMetadata();
     TestLegacyRecordsRemainReadable();

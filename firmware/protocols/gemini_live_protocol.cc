@@ -135,6 +135,7 @@ bool GeminiLiveProtocol::SendSetup() {
         cJSON* function = cJSON_CreateObject();
         cJSON_AddStringToObject(function, "name", name);
         cJSON_AddStringToObject(function, "description", description);
+        cJSON_AddStringToObject(function, "behavior", "BLOCKING");
         cJSON* parameters = cJSON_AddObjectToObject(function, "parameters");
         cJSON_AddStringToObject(parameters, "type", "OBJECT");
         cJSON* properties = cJSON_AddObjectToObject(parameters, "properties");
