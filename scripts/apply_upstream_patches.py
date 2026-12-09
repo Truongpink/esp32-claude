@@ -520,7 +520,14 @@ bt_symbols = (
 bt_lines = [
     line for line in bt_current.splitlines()
     if not line.startswith(bt_symbols)
-    and line != "# ChatAI TPIOS: active BLE scan (Scan Response enabled) with Wi-Fi coexistence"
+    and line not in (
+        "# ChatAI TPIOS: active BLE scan (Scan Response enabled) with Wi-Fi coexistence",
+        "# ChatAI TPIOS: Bluetooth host/controller libraries are excluded.",
+        "# ChatAI TPIOS: Bluetooth is intentionally excluded from this firmware.",
+        "# CONFIG_BT_ENABLED is not set",
+        "# CONFIG_BT_NIMBLE_ENABLED is not set",
+        "# CONFIG_BT_CONTROLLER_ENABLED is not set",
+    )
 ]
 bt_lines.extend([
     "",
