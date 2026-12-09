@@ -144,6 +144,65 @@ replace_once(
     "  espressif/mdns: ^1.15.1\n",
 )
 
+
+# Keep optional camera/video/RNDIS/4G stacks out of ChatAI TPIOS only.
+# Upstream source files remain untouched and every other board keeps its
+# original source/dependency selection.
+replace_once(
+    cmake,
+    'set(MAIN_PRIV_REQUIRES_EXTRA "")\n',
+    '# ChatAI TPIOS is Wi-Fi/audio-only: omit unused camera, video, USB-RNDIS, and ML307 sources.\n'
+    'if(CONFIG_BOARD_TYPE_CHAT_AI_TPIOS)\n'
+    '    list(REMOVE_ITEM SOURCES\n'
+    '        "boards/common/ml307_board.cc"\n'
+    '        "boards/common/esp_video.cc"\n'
+    '        "boards/common/rndis_board.cc"\n'
+    '        "boards/common/esp32_camera.cc"\n'
+    '    )\n'
+    'endif()\n'
+    'set(MAIN_PRIV_REQUIRES_EXTRA "")\n',
+)
+
+# Match Component Manager dependencies to the ChatAI-only CMake exclusion.
+replace_once(
+    manifest,
+    '  78/esp-ml307: ~3.8.2\n',
+    '  78/esp-ml307:\n'
+    '    version: ~3.8.2\n'
+    '    rules:\n'
+    '    - if: target not in [esp32] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n',
+)
+replace_once(
+    manifest,
+    '  78/uart-uhci:\n    version: ^0.4.1\n    rules:\n    - if: target not in [esp32]\n',
+    '  78/uart-uhci:\n    version: ^0.4.1\n    rules:\n    - if: target not in [esp32] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n',
+)
+replace_once(
+    manifest,
+    '  78/uart-eth-modem:\n    version: ~0.7.1\n    rules:\n    - if: target not in [esp32]\n',
+    '  78/uart-eth-modem:\n    version: ~0.7.1\n    rules:\n    - if: target not in [esp32] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n',
+)
+replace_once(
+    manifest,
+    '  espressif/esp32-camera:\n    version: ^2.1.7\n    rules:\n    - if: target in [esp32s3]\n',
+    '  espressif/esp32-camera:\n    version: ^2.1.7\n    rules:\n    - if: target in [esp32s3] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n',
+)
+replace_once(
+    manifest,
+    '  espressif/esp_video:\n    version: ^2.4.1\n    rules:\n    - if: target in [esp32c5, esp32p4, esp32s3, esp32s31]\n    matches:\n    - if: target in [esp32p4, esp32s3, esp32s31]\n',
+    '  espressif/esp_video:\n    version: ^2.4.1\n    rules:\n    - if: target in [esp32c5, esp32p4, esp32s3, esp32s31] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n    matches:\n    - if: target in [esp32p4, esp32s3, esp32s31] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n',
+)
+replace_once(
+    manifest,
+    '  wvirgil123/sscma_client:\n    version: ~1.0.4\n    rules:\n    - if: target in [esp32s3]\n',
+    '  wvirgil123/sscma_client:\n    version: ~1.0.4\n    rules:\n    - if: target in [esp32s3] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n',
+)
+replace_once(
+    manifest,
+    '  espressif/iot_usbh_rndis:\n    version: ^0.3.1\n    rules:\n    - if: target in [esp32s3, esp32p4]\n',
+    '  espressif/iot_usbh_rndis:\n    version: ^0.3.1\n    rules:\n    - if: target in [esp32s3, esp32p4] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n',
+)
+
 replace_once(
     cmake,
     'set(MAIN_PRIV_REQUIRES_EXTRA "")\n',
