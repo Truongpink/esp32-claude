@@ -170,6 +170,7 @@ replace_once(
     '        "led/gpio_led.cc"\n'
     '        "display/lcd_display.cc"\n'
     '        "display/emote_display.cc"\n'
+    '        "display/lvgl_display/jpg/image_to_jpeg.cpp"\n'
     '        "boards/common/esp_video.cc"\n'
     '        "boards/common/rndis_board.cc"\n'
     '        "boards/common/esp32_camera.cc"\n'
