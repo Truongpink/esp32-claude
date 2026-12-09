@@ -70,64 +70,60 @@ jobs:
           restore-keys: |
             esp-idf-6.1-esp32s3-ccache-
 
-      - name: Build application-only OTA firmware with ESP-IDF 6.1
+      - name: Build application, OTA and standard merged USB image with ESP-IDF 6.1
         uses: espressif/esp-idf-ci-action@v1
         with:
           esp_idf_version: v6.1
           target: esp32s3
           path: xiaozhi-src
           extra_docker_args: -v ${{ github.workspace }}/.ccache:/root/.ccache -e CCACHE_DIR=/root/.ccache -e CCACHE_MAXSIZE=1G -e IDF_CCACHE_ENABLE=1
-          command: ccache -z && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} reconfigure && python3 ../scripts/patch_wifi_portal.py && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} build && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} size && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} size-components && ccache -s
+          command: ccache -z && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} reconfigure && python3 ../scripts/patch_wifi_portal.py && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} build && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} size && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} size-components && ccache -s && idf.py merge-bin
 
       - name: Restore build output ownership for artifact preparation
         run: sudo chown -R "$(id -u):$(id -g)" xiaozhi-src/build
 
-      - name: Create one merged USB factory firmware BIN
+      - name: Prepare standard USB BIN from ESP-IDF merged-binary.bin
         shell: bash
         env:
           FIRMWARE_VERSION: ${{ steps.firmware_version.outputs.value }}
         run: |
           set -euo pipefail
           BUILD_DIR="xiaozhi-src/build"
+          SOURCE_IMAGE="${BUILD_DIR}/merged-binary.bin"
           USB_NAME="ChatAI-TPIOS-${FIRMWARE_VERSION}-USB.bin"
           USB_IMAGE="${BUILD_DIR}/${USB_NAME}"
 
+          test -s "${SOURCE_IMAGE}"
           test -s "${BUILD_DIR}/flash_args"
-          grep -Eq '0x0[[:space:]]+bootloader/bootloader.bin' "${BUILD_DIR}/flash_args"
-          grep -Eq '0x8000[[:space:]]+partition_table/partition-table.bin' "${BUILD_DIR}/flash_args"
-          grep -Eq '0x[dD]000[[:space:]]+ota_data_initial.bin' "${BUILD_DIR}/flash_args"
-          grep -Eq '0x20000[[:space:]]+xiaozhi.bin' "${BUILD_DIR}/flash_args"
-
-          # ESP-IDF flash_args carries the real flash offsets from this build.
-          # Raw merge output is intended to be written once at address 0x0.
-          (
-            cd "${BUILD_DIR}"
-            esptool --chip ESP32-S3 merge-bin -o "${USB_NAME}" @flash_args
-          )
-
-          test -s "${USB_IMAGE}"
-          python3 - "${USB_IMAGE}" <<'PY'
+          python3 - "${SOURCE_IMAGE}" "${BUILD_DIR}/flash_args" <<'PY'
           from pathlib import Path
           import sys
 
-          image = Path(sys.argv[1]).read_bytes()
-          ota0 = 0x20000
-          ota1 = 0x3A0000
-          slot_size = 0x380000
+          image_path = Path(sys.argv[1])
+          image = image_path.read_bytes()
+          entries = {}
+          for line in Path(sys.argv[2]).read_text(encoding="utf-8").splitlines():
+              fields = line.split()
+              if len(fields) >= 2 and fields[0].lower().startswith("0x"):
+                  entries[int(fields[0], 16)] = fields[1]
 
-          assert len(image) > ota0, "Merged USB image is missing the OTA0 application"
-          assert len(image) <= ota1, (
-              f"USB image ends at 0x{len(image):X}, crossing OTA1 start 0x{ota1:X}"
-          )
-          assert image[0] == 0xE9, "Missing ESP bootloader image header at 0x0"
-          assert image[ota0] == 0xE9, "Missing ESP application image header at 0x20000"
-          assert len(image) - ota0 <= slot_size, "Application exceeds the OTA0 partition"
-          print(f"USB factory BIN: {Path(sys.argv[1]).name} ({len(image)} bytes)")
-          print("Flash target: 0x000000")
-          print("Includes bootloader, partition table, OTA initialization data and OTA0 app from ESP-IDF flash_args.")
-          print("Factory image padding erases NVS/PHY/PromptStore gaps before OTA0; it does not issue erase_flash.")
+          required = {0x0, 0x8000, 0xD000, 0x20000, 0x800000}
+          missing = sorted(required - entries.keys())
+          assert not missing, f"ESP-IDF flash_args missing required offsets: {[hex(x) for x in missing]}"
+          assert len(image) <= 0x1000000, f"USB image exceeds 16 MB flash: {len(image)} bytes"
+          assert len(image) > 0x800000, "USB image does not include the Assets segment at 0x800000"
+          assert image[0] == 0xE9, "Missing ESP32-S3 bootloader image header at 0x0"
+          assert image[0x20000] == 0xE9, "Missing OTA0 application image header at 0x20000"
+          print(f"Verified standard USB image: {len(image)} bytes")
+          print("Included offsets:", ", ".join(hex(x) for x in sorted(required)))
+          print("Assets segment is present at 0x800000.")
+          print("Flash this merged image once at offset 0x0.")
+          print("WARNING: merged BIN fills address gaps with 0xFF; NVS, PHY-init, PromptStore and other data in those gaps are not preserved.")
           PY
-
+          cp "${SOURCE_IMAGE}" "${USB_IMAGE}"
+          test -s "${USB_IMAGE}"
+          echo "USB output: ${USB_NAME} ($(stat -c%s "${USB_IMAGE}") bytes)"
+          
       - name: Prepare one application-only OTA ZIP
         shell: bash
         env:
@@ -171,7 +167,7 @@ jobs:
           gh release create "chatai-tpios-${FIRMWARE_VERSION}" "$USB_IMAGE" "$OTA_ARCHIVE" \
             --target main \
             --title "ChatAI TPIOS ${FIRMWARE_VERSION}" \
-            --notes "USB first-install: one merged ESP32-S3 factory BIN, written at flash offset 0x0. It contains the bootloader, partition table, OTA initialization data and OTA0 application. The raw merged image fills gaps with 0xFF, so NVS, PHY-init and PromptStore in those gaps are reset. No full-chip erase is issued; memory/assets above the image end are not written. After USB installation, use the OTA ZIP with Web Admin for subsequent firmware updates. OTA ZIP contains exactly one application-only BIN."
+            --notes "USB first-install: standard ESP-IDF merged-binary.bin output, renamed ChatAI-TPIOS-${FIRMWARE_VERSION}-USB.bin. It is built by idf.py merge-bin inside the ESP-IDF 6.1 build container from the generated flash_args, including the Assets segment at 0x800000. Flash once at offset 0x0. ESP-IDF pads gaps with 0xFF, so NVS, PHY-init, PromptStore and other stored data in those gaps are not preserved; back up/reconfigure as needed. OTA ZIP remains an application-only ZIP containing exactly one BIN for Web Admin updates."
           RELEASE_URL="$(gh release view "chatai-tpios-${FIRMWARE_VERSION}" --json url --jq .url)"
           echo "### ChatAI TPIOS ${FIRMWARE_VERSION}" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
