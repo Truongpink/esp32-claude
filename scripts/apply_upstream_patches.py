@@ -212,8 +212,8 @@ for dependency, version in [
 
 replace_once(
     manifest,
-    "  espressif/bq27220:\\n    public: true\\n    version: '*'\\n",
-    "  espressif/bq27220:\\n    public: true\\n    version: '*'\\n    rules:\\n    - if: $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\\n",
+    "  espressif/bq27220:\n    public: true\n    version: '*'\n",
+    "  espressif/bq27220:\n    public: true\n    version: '*'\n    rules:\n    - if: $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n",
 )
 
 # The NT26 and dual-network sources are not part of this Wi-Fi-only board.
