@@ -77,7 +77,7 @@ jobs:
           target: esp32s3
           path: xiaozhi-src
           extra_docker_args: -v ${{ github.workspace }}/.ccache:/root/.ccache -e CCACHE_DIR=/root/.ccache -e CCACHE_MAXSIZE=1G -e IDF_CCACHE_ENABLE=1
-          command: ccache -z && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} reconfigure && python3 ../scripts/patch_wifi_portal.py && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} reconfigure && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} build && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} size && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} size-components && ccache -s
+          command: ccache -z && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} reconfigure && python3 ../scripts/patch_wifi_portal.py && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} build && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} size && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} size-components && ccache -s
 
       - name: Restore build output ownership for artifact preparation
         run: sudo chown -R "$(id -u):$(id -g)" xiaozhi-src/build
