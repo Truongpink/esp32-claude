@@ -917,8 +917,8 @@ function renderOverview(status){
  const overallLabel={PASS:'PASS',PASS_PENDING_REBOOT:'Đạt · chờ reboot xác minh',FAIL:'FAIL',SKIPPED:'Đã bỏ qua',NOT_RUN:'Chưa chạy'}[overallStatus]||overallStatus;
  const overallTone=overallStatus==='PASS'?'metric-good':overallStatus==='FAIL'?'metric-bad':'';
  $('overviewMemoryDiagnostics').innerHTML=[
-  overviewMetric('RAM Test',diagnosticsReady?ramPassed+'/'+ramTotal+' đạt':'Chưa có kết quả',diagnosticsReady?(ramPassed===ramTotal?'PASS':'Có lỗi'):'Đang chờ firmware'),
-  overviewMetric('LittleFS Test',diagnosticsReady?fsPassed+'/'+fsTotal+' đạt':'Chưa có kết quả',diagnosticsReady?(fsPassed===fsTotal?'PASS':'Có lỗi'):'Đang chờ firmware'),
+  overviewMetric('RAM Test',diagnosticsReady?(ramPassed+'/'+ramTotal+' đạt'):'Chưa có kết quả',diagnosticsReady?(ramTotal===0?'SKIPPED':(ramPassed===ramTotal?'PASS':'Có lỗi')):'Đang chờ firmware'),
+  overviewMetric('LittleFS Test',diagnosticsReady?(fsPassed+'/'+fsTotal+' đạt'):'Chưa có kết quả',diagnosticsReady?(fsTotal===0?'SKIPPED':(fsPassed===fsTotal?'PASS':'Có lỗi')):'Đang chờ firmware'),
   overviewMetric('Reboot Persistence',diagnosticsReady?rebootLabel:'Chưa có kết quả'),
   overviewMetric('Tổng kết',diagnosticsReady?overallLabel:'Chưa có kết quả','',overallTone),
   overviewMetric('Lỗi chi tiết',diagnosticsReady?(status.memory_diagnostics_failures||'Không có lỗi được ghi nhận'):'Chưa có dữ liệu'),

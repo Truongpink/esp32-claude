@@ -177,7 +177,10 @@ bool WriteMarkerAtomically(const char* path, const char* temp_path, const char* 
 void AppendDiagnosticFailure(std::string& failures, const char* name) {
     constexpr size_t kMaxFailureText = 512;
     if (failures.size() >= kMaxFailureText) return;
-    if (!failures.empty()) failures += "; ";
+    if (!failures.empty()) {
+        if (failures.size() + 2 >= kMaxFailureText) return;
+        failures += "; ";
+    }
     const size_t remaining = kMaxFailureText - failures.size();
     failures.append(name, std::min(std::strlen(name), remaining));
 }
