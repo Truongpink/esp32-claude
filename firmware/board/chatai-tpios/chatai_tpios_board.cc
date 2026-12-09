@@ -8,6 +8,7 @@
 #include "config.h"
 #include "mcp_server.h"
 #include "lamp_controller.h"
+#include "long_term_memory.h"
 #include "led/single_led.h"
 #include "assets/lang_config.h"
 
@@ -191,6 +192,11 @@ public:
         }
         InitializeButtons();
         InitializeTools();
+
+        const esp_err_t memory_result = LongTermMemory::Initialize();
+        if (memory_result != ESP_OK) {
+            ESP_LOGW(TAG, "Long-term memory is unavailable: %s", esp_err_to_name(memory_result));
+        }
     }
 
     void SetNetworkEventCallback(NetworkEventCallback callback) override {
