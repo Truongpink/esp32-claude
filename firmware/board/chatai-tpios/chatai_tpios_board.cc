@@ -233,6 +233,13 @@ public:
         }
     }
 
+    // Keep the station radio fully awake even when the application enters idle mode.
+    // The upstream LOW_POWER request would otherwise enable Wi-Fi modem power saving.
+    void SetPowerSaveLevel(PowerSaveLevel level) override {
+        (void)level;
+        WifiBoard::SetPowerSaveLevel(PowerSaveLevel::PERFORMANCE);
+    }
+
     void SetNetworkEventCallback(NetworkEventCallback callback) override {
         WifiBoard::SetNetworkEventCallback(
             [callback = std::move(callback)](NetworkEvent event, const std::string& data) {
