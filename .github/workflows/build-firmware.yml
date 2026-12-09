@@ -91,8 +91,8 @@ jobs:
           BUILD_DIR="xiaozhi-src/build"
           PARTITION_SOURCE="${BUILD_DIR}/partition_table/partition-table.bin"
           FIRMWARE_SOURCE="${BUILD_DIR}/xiaozhi.bin"
-          USB_FIRMWARE="${BUILD_DIR}/chatai-tpios-usb-${FIRMWARE_VERSION}.bin"
-          USB_PARTITION="${BUILD_DIR}/chatai-tpios-partition-table-${FIRMWARE_VERSION}.bin"
+          USB_FIRMWARE="${BUILD_DIR}/firmware-usb.bin"
+          USB_PARTITION="${BUILD_DIR}/partition-table.bin"
           test -s "$PARTITION_SOURCE"
           test -s "$FIRMWARE_SOURCE"
           test "$(stat -c%s "$FIRMWARE_SOURCE")" -le $((0x380000))
@@ -112,9 +112,9 @@ jobs:
           fi
           python -m esptool --chip esp32s3 --port "$PORT" --baud 460800 write_flash \
             --flash_mode keep --flash_size detect \
-            0x8000 "$DIR/chatai-tpios-partition-table-${FIRMWARE_VERSION}.bin" \
-            0x20000 "$DIR/chatai-tpios-usb-${FIRMWARE_VERSION}.bin" \
-            0x3A0000 "$DIR/chatai-tpios-usb-${FIRMWARE_VERSION}.bin"
+            0x8000 "$DIR/partition-table.bin" \
+            0x20000 "$DIR/firmware-usb.bin" \
+            0x3A0000 "$DIR/firmware-usb.bin"
           SH
           chmod +x "${BUILD_DIR}/flash-chatai-usb.sh"
           cat > "${BUILD_DIR}/README-USB-MIGRATION.txt" <<EOF
@@ -123,13 +123,13 @@ jobs:
           Board: ESP32-S3 N16R8, 16 MB Flash
 
           Files:
-          - chatai-tpios-usb-${FIRMWARE_VERSION}.bin: application image (direct BIN)
-          - chatai-tpios-partition-table-${FIRMWARE_VERSION}.bin: partition table
+          - firmware-usb.bin: application image (direct BIN)
+          - partition-table.bin: partition table
           - chatai-tpios-16m.csv: partition layout
           - flash-chatai-usb.sh: flash helper
 
           Flash with esptool:
-          python -m esptool --chip esp32s3 --port PORT --baud 460800 write_flash --flash_mode keep --flash_size detect 0x8000 chatai-tpios-partition-table-${FIRMWARE_VERSION}.bin 0x20000 chatai-tpios-usb-${FIRMWARE_VERSION}.bin 0x3A0000 chatai-tpios-usb-${FIRMWARE_VERSION}.bin
+          python -m esptool --chip esp32s3 --port PORT --baud 460800 write_flash --flash_mode keep --flash_size detect 0x8000 partition-table.bin 0x20000 firmware-usb.bin 0x3A0000 firmware-usb.bin
 
           Or run: bash flash-chatai-usb.sh PORT
 
@@ -193,8 +193,8 @@ jobs:
           set -euo pipefail
           OTA_ARCHIVE="xiaozhi-src/build/chatai-tpios-${FIRMWARE_VERSION}.zip"
           test -s "$OTA_ARCHIVE"
-          USB_FIRMWARE="xiaozhi-src/build/chatai-tpios-usb-${FIRMWARE_VERSION}.bin"
-          USB_PARTITION="xiaozhi-src/build/chatai-tpios-partition-table-${FIRMWARE_VERSION}.bin"
+          USB_FIRMWARE="xiaozhi-src/build/firmware-usb.bin"
+          USB_PARTITION="xiaozhi-src/build/partition-table.bin"
           USB_SCRIPT="xiaozhi-src/build/flash-chatai-usb.sh"
           USB_README="xiaozhi-src/build/README-USB-MIGRATION.txt"
           USB_CSV="xiaozhi-src/build/chatai-tpios-16m.csv"
