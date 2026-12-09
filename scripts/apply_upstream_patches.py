@@ -388,6 +388,13 @@ replace_once(
     '#include "settings.h"\n',
 )
 
+replace_once(
+    UPSTREAM / "main" / "application.cc",
+    '#include "websocket_protocol.h"\\n#include "gemini_live_protocol.h"\\n#include <esp_ota_ops.h>\\n',
+    '#include "gemini_live_protocol.h"\\n#include <esp_ota_ops.h>\\n',
+)
+
+
 # Keep the basic firmware independent from XiaoZhi cloud version/assets services.
 replace_once(
     UPSTREAM / "main" / "application.cc",
