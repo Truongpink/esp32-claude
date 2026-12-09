@@ -105,7 +105,7 @@ jobs:
 
           cp "$BOOTLOADER_SOURCE" "${BUILD_DIR}/bootloader.bin"
           cp "$PARTITION_SOURCE" "${BUILD_DIR}/partition-table.bin"
-          cp "$OTA_DATA_SOURCE" "${BUILD_DIR}/ota_data_initial.bin"
+          # ota_data_initial.bin is already generated at the required build-root path.
           cp "$FIRMWARE_SOURCE" "${BUILD_DIR}/firmware-usb.bin"
           cp firmware/partitions/chatai-tpios-16m.csv "${BUILD_DIR}/chatai-tpios-16m.csv"
 
