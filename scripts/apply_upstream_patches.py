@@ -170,7 +170,6 @@ replace_once(
     '        "led/gpio_led.cc"\n'
     '        "display/lcd_display.cc"\n'
     '        "display/emote_display.cc"\n'
-    '        "display/lvgl_display/jpg/image_to_jpeg.cpp"\n'
     '        "boards/common/esp_video.cc"\n'
     '        "boards/common/rndis_board.cc"\n'
     '        "boards/common/esp32_camera.cc"\n'
@@ -255,17 +254,8 @@ replace_once(
 )
 
 # Keep ESP32-S3 LCD/touch and hub components out of this OLED-only target.
-replace_once(
-    manifest,
-    '  espressif/esp_image_effects:\n'
-    '    version: ^1.1.0\n'
-    '    rules:\n'
-    '    - if: target not in [esp32]\n',
-    '  espressif/esp_image_effects:\n'
-    '    version: ^1.1.0\n'
-    '    rules:\n'
-    '    - if: target not in [esp32] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n',
-)
+# Keep esp_image_effects enabled: lvgl_display.cc references image_to_jpeg_cb,
+# implemented by image_to_jpeg.cpp. Removing either side breaks final linking.
 
 replace_once(
     manifest,
