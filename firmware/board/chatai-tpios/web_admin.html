@@ -496,8 +496,8 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
  <div class="overview-card overview-card-wide" style="margin-bottom:14px">
   <h3 id="memoryFormTitle">Thêm thông tin vào bộ nhớ</h3>
   <form id="memoryForm">
-   <label for="memoryKey">Khóa bản ghi (duy nhất)</label>
-   <input id="memoryKey" maxlength="64" required placeholder="Ví dụ: event_birthday_friend_wife_0201">
+   <label for="memoryKey">Khóa bản ghi (để trống để tự tạo)</label>
+   <input id="memoryKey" maxlength="64" placeholder="Tự tạo nếu anh không nhập">
    <label for="memoryKind">Loại thông tin</label>
    <select id="memoryKind"><option value="fact">Thông tin</option><option value="preference">Sở thích</option><option value="event">Sự kiện / ngày quan trọng</option><option value="summary">Ghi chú</option></select>
    <label for="memoryValue">Nội dung cần ghi nhớ</label>
@@ -565,9 +565,11 @@ async function loadMemories(){
   const recall=$('memoryRecallStatus');recall.replaceChildren();
   if(data.recall_attempted){
    const query=document.createElement('div');query.textContent='Truy vấn gần nhất: '+(data.last_recall_query||'');
-   const result=document.createElement('strong');result.textContent='Số bản ghi khớp: '+Number(data.last_recall_matches||0);
+   const count=Number(data.last_recall_matches||0);
+   const verdict=document.createElement('strong');verdict.textContent=count>0?'AI đã truy xuất được bộ nhớ':'Truy xuất không tìm thấy bản ghi';
+   const result=document.createElement('div');result.textContent='Số bản ghi khớp: '+count;
    const age=document.createElement('small');age.textContent='Thời điểm: '+Math.floor(Number(data.last_recall_uptime_ms||0)/1000)+' giây sau khi khởi động';
-   recall.append(query,result,age);
+   recall.append(query,verdict,result,age);
   }else recall.textContent='Chưa có lần truy xuất bộ nhớ nào trong phiên khởi động này.';
   target.replaceChildren();
   if(!records.length){target.textContent='Chưa có thông tin nào được lưu.';return;}
@@ -597,8 +599,9 @@ async function deleteMemory(record){
 }
 $('memoryForm').addEventListener('submit',async event=>{
  event.preventDefault();
- const key=$('memoryKey').value.trim(),kind=$('memoryKind').value,value=$('memoryValue').value.trim();
- if(!key||!value)return;
+ let key=$('memoryKey').value.trim();const kind=$('memoryKind').value,value=$('memoryValue').value.trim();
+ if(!key)key='manual_'+Date.now().toString(36);
+ if(!value)return;
  $('saveMemory').disabled=true;$('memoryResult').textContent='Đang lưu vào LittleFS...';
  try{
   const response=await fetch('/api/memory',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'upsert',key,kind,value}),cache:'no-store'});
