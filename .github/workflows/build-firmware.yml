@@ -47,13 +47,23 @@ jobs:
       - name: Prepare pinned XiaoZhi source and ChatAI overlay
         run: python3 scripts/prepare_upstream.py
 
+      # Reuse the exact managed component set for the pinned upstream + overlay.
+      # This avoids downloading and extracting the same ESP-IDF components on every run.
+      - name: Cache ESP-IDF managed components
+        uses: actions/cache@v4
+        with:
+          path: |
+            xiaozhi-src/managed_components
+            xiaozhi-src/dependencies.lock
+          key: esp-idf-6.1-esp32s3-${{ hashFiles('scripts/prepare_upstream.py', 'scripts/apply_upstream_patches.py') }}
+
       - name: Build application-only OTA firmware with ESP-IDF 6.1
         uses: espressif/esp-idf-ci-action@v1
         with:
           esp_idf_version: v6.1
           target: esp32s3
           path: xiaozhi-src
-          command: idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} reconfigure && python3 ../scripts/patch_wifi_portal.py && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} reconfigure && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} build
+          command: idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} reconfigure && python3 ../scripts/patch_wifi_portal.py && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} reconfigure && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} build && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} size && idf.py -DCHATAI_FIRMWARE_VERSION=${{ steps.firmware_version.outputs.value }} size-components
 
       - name: Restore build output ownership for artifact preparation
         run: sudo chown -R "$(id -u):$(id -g)" xiaozhi-src/build
