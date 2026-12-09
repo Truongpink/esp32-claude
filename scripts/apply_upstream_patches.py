@@ -145,9 +145,9 @@ replace_once(
 )
 
 
-# Keep optional camera/video/RNDIS/4G stacks out of ChatAI TPIOS only.
-# Upstream source files remain untouched and every other board keeps its
-# original source/dependency selection.
+# Keep board-incompatible drivers, unused codec implementations, legacy
+# chatbot transports, and non-OLED display stacks out of ChatAI TPIOS only.
+# Upstream files remain untouched; every other board keeps its original build.
 replace_once(
     cmake,
     'set(MAIN_PRIV_REQUIRES_EXTRA "")\n',
@@ -313,8 +313,8 @@ replace_once(
 )
 # uart-uhci is a transitive dependency of 78/esp-ml307 and is retained
 # with that shared WebSocket component; do not exclude it for ChatAI TPIOS.
-# Keep 78/uart-eth-modem enabled for ESP32-S3: nt26_board.cc is still
-# compiled by the shared upstream board source list and includes its public header.
+# The NT26 and dual-network board sources are removed above for ChatAI TPIOS,
+# so their UART Ethernet modem dependency is not needed by this Wi-Fi-only board.
 replace_once(
     manifest,
     '  espressif/esp32-camera:\n    version: ^2.1.7\n    rules:\n    - if: target in [esp32s3]\n',
