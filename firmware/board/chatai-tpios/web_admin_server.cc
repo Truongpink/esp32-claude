@@ -408,6 +408,17 @@ esp_err_t StatusHandler(httpd_req_t* req) {
     cJSON_AddStringToObject(root, "memory_status", memory_state);
     cJSON_AddStringToObject(root, "memory_last_error",
                             esp_err_to_name(memory_status.last_error));
+    LongTermMemoryDiagnosticsStatus memory_diagnostics;
+    LongTermMemory::GetDiagnosticsStatus(memory_diagnostics);
+    cJSON_AddBoolToObject(root, "memory_diagnostics_completed", memory_diagnostics.completed);
+    cJSON_AddNumberToObject(root, "memory_diagnostics_ram_passed", static_cast<double>(memory_diagnostics.ram_passed));
+    cJSON_AddNumberToObject(root, "memory_diagnostics_ram_total", static_cast<double>(memory_diagnostics.ram_total));
+    cJSON_AddNumberToObject(root, "memory_diagnostics_littlefs_passed", static_cast<double>(memory_diagnostics.littlefs_passed));
+    cJSON_AddNumberToObject(root, "memory_diagnostics_littlefs_total", static_cast<double>(memory_diagnostics.littlefs_total));
+    cJSON_AddStringToObject(root, "memory_diagnostics_reboot_status", memory_diagnostics.reboot_status.c_str());
+    cJSON_AddStringToObject(root, "memory_diagnostics_overall", memory_diagnostics.overall_status.c_str());
+    cJSON_AddStringToObject(root, "memory_diagnostics_failures", memory_diagnostics.failures.c_str());
+    cJSON_AddNumberToObject(root, "memory_diagnostics_uptime_ms", static_cast<double>(memory_diagnostics.uptime_ms));
 #ifdef CONFIG_ESP_PHY_INIT_DATA_IN_PARTITION
     cJSON_AddBoolToObject(root, "phy_init_data_in_partition", true);
 #else

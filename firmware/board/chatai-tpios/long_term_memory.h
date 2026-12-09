@@ -23,6 +23,18 @@ struct LongTermMemoryStatus {
     esp_err_t last_error = ESP_ERR_INVALID_STATE;
 };
 
+struct LongTermMemoryDiagnosticsStatus {
+    bool completed = false;
+    size_t ram_passed = 0;
+    size_t ram_total = 0;
+    size_t littlefs_passed = 0;
+    size_t littlefs_total = 0;
+    std::string reboot_status = "NOT_RUN";
+    std::string overall_status = "NOT_RUN";
+    std::string failures;
+    uint64_t uptime_ms = 0;
+};
+
 class LongTermMemory {
 public:
     // Mounts the dedicated "memory" LittleFS partition. Safe to call once at boot.
@@ -36,4 +48,5 @@ public:
     static esp_err_t Remove(const std::string& key);
     static esp_err_t GetStats(size_t& total_bytes, size_t& used_bytes);
     static void RunDiagnostics();
+    static void GetDiagnosticsStatus(LongTermMemoryDiagnosticsStatus& status);
 };

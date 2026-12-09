@@ -4,6 +4,7 @@
 #include <esp_log.h>
 #include <esp_littlefs.h>
 #include <esp_partition.h>
+#include <esp_timer.h>
 
 #include <algorithm>
 #include <array>
@@ -36,6 +37,7 @@ bool g_init_attempted = false;
 bool g_ready = false;
 esp_err_t g_init_result = ESP_ERR_INVALID_STATE;
 esp_err_t g_last_error = ESP_ERR_INVALID_STATE;
+LongTermMemoryDiagnosticsStatus g_diagnostics;
 
 esp_err_t CheckPartitionBlank(const esp_partition_t* partition, bool& is_blank) {
     if (partition == nullptr) return ESP_ERR_INVALID_ARG;
@@ -172,7 +174,15 @@ bool WriteMarkerAtomically(const char* path, const char* temp_path, const char* 
     return true;
 }
 
-bool RunRamDiagnostics(size_t& passed, size_t& total) {
+void AppendDiagnosticFailure(std::string& failures, const char* name) {
+    constexpr size_t kMaxFailureText = 512;
+    if (failures.size() >= kMaxFailureText) return;
+    if (!failures.empty()) failures += "; ";
+    const size_t remaining = kMaxFailureText - failures.size();
+    failures.append(name, std::min(std::strlen(name), remaining));
+}
+
+bool RunRamDiagnostics(size_t& passed, size_t& total, std::string& failures) {
     bool all_ok = true;
     auto check = [&](bool ok, const char* name) {
         ++total;
@@ -182,6 +192,7 @@ bool RunRamDiagnostics(size_t& passed, size_t& total) {
         } else {
             all_ok = false;
             ESP_LOGE(TAG, "RAM_TEST FAIL: %s", name);
+            AppendDiagnosticFailure(failures, name);
         }
     };
 
@@ -387,14 +398,22 @@ esp_err_t LongTermMemory::Remove(const std::string& key) {
 
 void LongTermMemory::RunDiagnostics() {
     std::lock_guard<std::mutex> lock(g_mutex);
+    g_diagnostics = LongTermMemoryDiagnosticsStatus{};
     if (!g_ready) {
+        g_diagnostics.completed = true;
+        g_diagnostics.overall_status = "SKIPPED";
+        g_diagnostics.failures = "LittleFS is not mounted";
+        g_diagnostics.uptime_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
         ESP_LOGW(TAG, "DIAGNOSTICS SKIPPED: LittleFS is not mounted");
         return;
     }
 
     ESP_LOGI(TAG, "========== LongTermMemory diagnostics START ==========");
+    std::string failures;
     size_t ram_passed = 0, ram_total = 0;
-    const bool ram_ok = RunRamDiagnostics(ram_passed, ram_total);
+    const bool ram_ok = RunRamDiagnostics(ram_passed, ram_total, failures);
+    g_diagnostics.ram_passed = ram_passed;
+    g_diagnostics.ram_total = ram_total;
     ESP_LOGI(TAG, "RAM_TEST SUMMARY: %u/%u passed",
              static_cast<unsigned>(ram_passed), static_cast<unsigned>(ram_total));
 
@@ -410,6 +429,7 @@ void LongTermMemory::RunDiagnostics() {
             ESP_LOGI(TAG, "LITTLEFS_TEST PASS: %s", name);
         } else {
             ESP_LOGE(TAG, "LITTLEFS_TEST FAIL: %s", name);
+            AppendDiagnosticFailure(failures, name);
         }
     };
 
@@ -438,12 +458,15 @@ void LongTermMemory::RunDiagnostics() {
              "reject malformed JSON");
     std::remove(kDiagCrudTempPath);
     std::remove(kDiagCrudPath);
+    g_diagnostics.littlefs_passed = fs_passed;
+    g_diagnostics.littlefs_total = fs_total;
     ESP_LOGI(TAG, "LITTLEFS_TEST SUMMARY: %u/%u passed",
              static_cast<unsigned>(fs_passed), static_cast<unsigned>(fs_total));
 
     bool persistence_ok = true;
     bool persistence_pending = false;
     if (ReadMarker(kDiagDonePath, "v1")) {
+        g_diagnostics.reboot_status = "PASS";
         std::remove(kDiagPendingPath);
         std::remove(kDiagPendingTempPath);
         std::remove(kDiagPersistTempPath);
@@ -459,6 +482,7 @@ void LongTermMemory::RunDiagnostics() {
                 return record.key == "__chatai_diag_reboot" && record.value == "persist-v1";
             });
         if (found && WriteMarkerAtomically(kDiagDonePath, kDiagDoneTempPath, "v1")) {
+            g_diagnostics.reboot_status = "PASS";
             std::remove(kDiagPendingPath);
             std::remove(kDiagPendingTempPath);
             std::remove(kDiagPersistTempPath);
@@ -466,6 +490,8 @@ void LongTermMemory::RunDiagnostics() {
             ESP_LOGI(TAG, "REBOOT_PERSIST PASS: isolated record survived reboot");
         } else {
             persistence_ok = false;
+            g_diagnostics.reboot_status = "FAIL";
+            AppendDiagnosticFailure(failures, "reboot persistence record not verified");
             ESP_LOGE(TAG, "REBOOT_PERSIST FAIL: pending record not verified; fixture retained");
         }
     } else {
@@ -479,9 +505,12 @@ void LongTermMemory::RunDiagnostics() {
             WriteMarkerAtomically(kDiagPendingPath, kDiagPendingTempPath, "pending-v1");
         if (marker_written) {
             persistence_pending = true;
+            g_diagnostics.reboot_status = "PENDING";
             ESP_LOGW(TAG, "REBOOT_PERSIST PENDING: restart device once to verify persistence");
         } else {
             persistence_ok = false;
+            g_diagnostics.reboot_status = "FAIL";
+            AppendDiagnosticFailure(failures, "could not prepare reboot persistence fixture");
             ESP_LOGE(TAG, "REBOOT_PERSIST FAIL: could not prepare isolated fixture");
             std::remove(kDiagPersistTempPath);
             std::remove(kDiagPersistPath);
@@ -494,11 +523,20 @@ void LongTermMemory::RunDiagnostics() {
     const char* reboot_status = !persistence_ok ? "FAIL" :
         (persistence_pending ? "PENDING" :
          (ReadMarker(kDiagDonePath, "v1") ? "PASS" : "NOT_REQUIRED"));
+    g_diagnostics.completed = true;
+    g_diagnostics.overall_status = overall;
+    g_diagnostics.failures = failures;
+    g_diagnostics.uptime_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
     ESP_LOGI(TAG, "DIAGNOSTICS SUMMARY: RAM=%u/%u LittleFS=%u/%u reboot=%s overall=%s",
              static_cast<unsigned>(ram_passed), static_cast<unsigned>(ram_total),
              static_cast<unsigned>(fs_passed), static_cast<unsigned>(fs_total),
              reboot_status, overall);
     ESP_LOGI(TAG, "========== LongTermMemory diagnostics END ==========");
+}
+
+void LongTermMemory::GetDiagnosticsStatus(LongTermMemoryDiagnosticsStatus& status) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    status = g_diagnostics;
 }
 
 esp_err_t LongTermMemory::GetStats(size_t& total_bytes, size_t& used_bytes) {

@@ -278,6 +278,10 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
   <div id="overviewResources" class="overview-metrics"></div>
  </article>
  <article class="overview-card overview-card-wide">
+  <div class="overview-card-title"><span class="overview-icon icon-orange">✓</span><div><h3>Kiểm thử bộ nhớ dài hạn</h3><small>Kết quả thực tế của lần khởi động hiện tại · tự cập nhật</small></div></div>
+  <div id="overviewMemoryDiagnostics" class="overview-metrics" aria-live="polite"><div class="overview-metric"><span class="overview-metric-label">Trạng thái</span><strong class="overview-metric-value">Đang chờ dữ liệu từ ESP32...</strong></div></div>
+ </article>
+ <article class="overview-card overview-card-wide">
   <div class="overview-card-title"><span class="overview-icon icon-orange">✧</span><div><h3>Trạng thái Gemini</h3><small>Thông tin phiên AI do ESP32 báo cáo</small></div></div>
   <div id="overviewAi" class="overview-metrics"></div>
  </article>
@@ -901,6 +905,24 @@ function renderOverview(status){
   overviewMetric('Khối Heap lớn nhất',formatBytes(status.heap_largest_block_bytes)),
   overviewMetric('PSRAM còn trống',formatBytes(status.psram_free_bytes)),
   overviewMetric('Khối PSRAM lớn nhất',formatBytes(status.psram_largest_block_bytes))
+ ].join('');
+ const diagnosticsReady=status.memory_diagnostics_completed===true;
+ const ramPassed=Number(status.memory_diagnostics_ram_passed||0);
+ const ramTotal=Number(status.memory_diagnostics_ram_total||0);
+ const fsPassed=Number(status.memory_diagnostics_littlefs_passed||0);
+ const fsTotal=Number(status.memory_diagnostics_littlefs_total||0);
+ const rebootStatus=String(status.memory_diagnostics_reboot_status||'NOT_RUN');
+ const overallStatus=String(status.memory_diagnostics_overall||'NOT_RUN');
+ const rebootLabel={PASS:'PASS · dữ liệu còn sau reboot',PENDING:'Chờ khởi động lại để xác minh',FAIL:'FAIL · không xác minh được',NOT_RUN:'Chưa kiểm tra'}[rebootStatus]||rebootStatus;
+ const overallLabel={PASS:'PASS',PASS_PENDING_REBOOT:'Đạt · chờ reboot xác minh',FAIL:'FAIL',SKIPPED:'Đã bỏ qua',NOT_RUN:'Chưa chạy'}[overallStatus]||overallStatus;
+ const overallTone=overallStatus==='PASS'?'metric-good':overallStatus==='FAIL'?'metric-bad':'';
+ $('overviewMemoryDiagnostics').innerHTML=[
+  overviewMetric('RAM Test',diagnosticsReady?ramPassed+'/'+ramTotal+' đạt':'Chưa có kết quả',diagnosticsReady?(ramPassed===ramTotal?'PASS':'Có lỗi'):'Đang chờ firmware'),
+  overviewMetric('LittleFS Test',diagnosticsReady?fsPassed+'/'+fsTotal+' đạt':'Chưa có kết quả',diagnosticsReady?(fsPassed===fsTotal?'PASS':'Có lỗi'):'Đang chờ firmware'),
+  overviewMetric('Reboot Persistence',diagnosticsReady?rebootLabel:'Chưa có kết quả'),
+  overviewMetric('Tổng kết',diagnosticsReady?overallLabel:'Chưa có kết quả','',overallTone),
+  overviewMetric('Lỗi chi tiết',diagnosticsReady?(status.memory_diagnostics_failures||'Không có lỗi được ghi nhận'):'Chưa có dữ liệu'),
+  overviewMetric('Thời điểm kiểm thử',diagnosticsReady?formatUptime(status.memory_diagnostics_uptime_ms)+' kể từ khi khởi động':'—')
  ].join('');
  const age=Number(status.gemini_status_age_ms||0);
  const eventAge=status.gemini_phase==='not_started'?'Chưa thử kết nối':(age<1000?'Vừa cập nhật':Math.floor(age/1000)+' giây trước');
