@@ -3,6 +3,7 @@
 #include <cJSON.h>
 
 #include <algorithm>
+#include <cstring>
 #include <utility>
 #include <vector>
 
@@ -16,8 +17,9 @@ constexpr size_t kMaxDocumentBytes = 64 * 1024;
 bool IsAllowedKind(const std::string& kind) {
     return kind == "fact" || kind == "preference" || kind == "summary";
 }
+}  // namespace
 
-bool IsValidRecord(const LongTermMemoryRecord& record) {
+bool Store::IsValidRecord(const LongTermMemoryRecord& record) {
     return !record.key.empty() &&
            record.key.size() <= kMaxKeyBytes &&
            record.key.find('\0') == std::string::npos &&
@@ -26,7 +28,10 @@ bool IsValidRecord(const LongTermMemoryRecord& record) {
            record.value.size() <= kMaxValueBytes &&
            record.value.find('\0') == std::string::npos;
 }
-}  // namespace
+
+bool Store::IsValidKey(const std::string& key) {
+    return !key.empty() && key.size() <= kMaxKeyBytes;
+}
 
 esp_err_t Store::Load(std::vector<LongTermMemoryRecord>& records) {
     std::string document;
@@ -36,12 +41,8 @@ esp_err_t Store::Load(std::vector<LongTermMemoryRecord>& records) {
         return ESP_OK;
     }
     if (read_result != ESP_OK) return read_result;
-    if (document.empty() || document.size() > kMaxDocumentBytes ||
-        document.find('\0') != std::string::npos) {
-        return document.size() > kMaxDocumentBytes
-                   ? ESP_ERR_INVALID_SIZE
-                   : ESP_ERR_INVALID_RESPONSE;
-    }
+    if (document.empty() || document.size() > kMaxDocumentBytes) return ESP_ERR_INVALID_SIZE;
+    if (document.find('\0') != std::string::npos) return ESP_ERR_INVALID_RESPONSE;
 
     cJSON* root = cJSON_Parse(document.c_str());
     if (root == nullptr) return ESP_ERR_INVALID_RESPONSE;
@@ -169,8 +170,7 @@ esp_err_t Store::ReadAll(std::vector<LongTermMemoryRecord>& records) {
 }
 
 esp_err_t Store::Remove(const std::string& key) {
-    if (key.empty() || key.size() > kMaxKeyBytes ||
-        key.find('\0') != std::string::npos) {
+    if (!IsValidKey(key)) {
         return ESP_ERR_INVALID_ARG;
     }
 

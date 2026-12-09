@@ -10,9 +10,6 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
-#include <cerrno>
-#include <cstdio>
-#include <cstring>
 #include <mutex>
 #include <utility>
 
@@ -217,6 +214,7 @@ void LongTermMemory::GetStatus(LongTermMemoryStatus& status) {
 }
 
 esp_err_t LongTermMemory::Upsert(const LongTermMemoryRecord& record) {
+    if (!chatai::memory::Store::IsValidRecord(record)) return ESP_ERR_INVALID_ARG;
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_ready) {
         g_last_error = ESP_ERR_INVALID_STATE;
@@ -237,6 +235,7 @@ esp_err_t LongTermMemory::ReadAll(std::vector<LongTermMemoryRecord>& records) {
 }
 
 esp_err_t LongTermMemory::Remove(const std::string& key) {
+    if (!chatai::memory::Store::IsValidKey(key)) return ESP_ERR_INVALID_ARG;
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_ready) {
         g_last_error = ESP_ERR_INVALID_STATE;

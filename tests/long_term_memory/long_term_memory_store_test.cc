@@ -79,7 +79,7 @@ static void TestInvalidRecordsAndBoundaries() {
     assert(store.Upsert(Record("", "value")) == ESP_ERR_INVALID_ARG);
     assert(store.Upsert(Record("key", "")) == ESP_ERR_INVALID_ARG);
     assert(store.Upsert(Record("key", "value", "unknown")) == ESP_ERR_INVALID_ARG);
-    assert(store.Upsert(Record("key", "value\0hidden")) == ESP_ERR_INVALID_ARG);
+    assert(store.Upsert(Record("key", std::string("value\\0hidden", 12))) == ESP_ERR_INVALID_ARG);
     assert(store.Remove(std::string("x\0y", 3)) == ESP_ERR_INVALID_ARG);
 
     assert(store.Upsert(Record(std::string(64, 'k'), "v")) == ESP_OK);
@@ -127,14 +127,14 @@ static void TestDocumentLimit() {
     fs = MemoryFileSystem{};
     Store serialized_store(fs);
     assert(serialized_store.Upsert(Record("anchor", "kept")) == ESP_OK);
-    const std::string committed = fs.document;
     esp_err_t result = ESP_OK;
     for (int i = 0; i < 64 && result == ESP_OK; ++i) {
+        const std::string committed_before_attempt = fs.document;
         result = serialized_store.Upsert(Record("quoted" + std::to_string(i),
                                                 std::string(768, '"')));
+        if (result != ESP_OK) assert(fs.document == committed_before_attempt);
     }
     assert(result == ESP_ERR_INVALID_SIZE);
-    assert(fs.document == committed);
 }
 
 static void TestWriteAndReplaceFailuresPreserveCommittedData() {

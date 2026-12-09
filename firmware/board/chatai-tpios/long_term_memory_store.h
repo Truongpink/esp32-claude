@@ -24,6 +24,9 @@ class Store {
 public:
     explicit Store(FileSystem& filesystem) : filesystem_(filesystem) {}
 
+    static bool IsValidRecord(const LongTermMemoryRecord& record);
+    static bool IsValidKey(const std::string& key);
+
     esp_err_t Upsert(const LongTermMemoryRecord& record);
     esp_err_t ReadAll(std::vector<LongTermMemoryRecord>& records);
     esp_err_t Remove(const std::string& key);
