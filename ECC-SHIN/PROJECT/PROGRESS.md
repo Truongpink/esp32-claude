@@ -28,7 +28,6 @@
 2. Keep architecture and status memory synchronized with future source-level findings.
 3. Validate firmware claims only when an explicitly authorized build/device test is performed.
 
-
 ## Long-term memory MCP integration and Web Admin manager — source implementation
 
 - Added memory.remember and memory.search as board-registered XiaoZhi MCP tools. The model can store explicit durable memories and search them before answering questions about saved dates, events, facts, and preferences.
@@ -40,7 +39,6 @@
 - Source-level review confirmed eight changed files, main only, and no OTA handler, partition-table, OTA upload or flash-write code changes. Web Admin handler capacity was raised from 20 to 22 to accommodate the two memory methods.
 - GitHub Actions, firmware build, flash, OTA and on-device AI tool-call behavior: NOT TESTED. The model's decision to invoke MCP tools and successful real conversation recall must be verified after the user runs the workflow and installs the firmware.
 
-
 ## Long-term memory — Gemini Live function calling and recall correction
 
 - Root cause VERIFIED from the pinned build source: the board had registered memory MCP tools, but the active protocol selected by the build overlay is GeminiLiveProtocol. That protocol previously sent no memory function declarations in setup and ignored incoming `toolCall` messages. The MCP tools therefore were not available to the active Gemini Live session.
@@ -51,3 +49,33 @@
 - Root cause VERIFIED for the repeated LittleFS status message in Web Admin: the prior 1.5-second status timer also called `loadMemories()` while the memory tab was open, repeatedly replacing the panel status and reading the record list. IMPLEMENTED: removed memory polling from that timer; the list loads on tab entry, after a write/delete, or explicit refresh. This source finding concerns Web Admin status text; whether the device also spoke that phrase through TTS is NOT TESTED.
 - Host test cases added for Vietnamese date and text search. Tests NOT RUN. Build, Actions, firmware installation, real Gemini function-call behavior and reboot recall NOT TESTED.
 - No partition, Littlefs format/migration, OTA handler, OTA upload UI, partition table, or flash write path was changed.
+
+## Stable checkpoint — Gemini Live + LongTermMemory (2026-12-09)
+
+### Current source baseline
+- **Gemini Live setup correction:** commit `d3831919752f52e22e82dbf57f60aa261c3e2473` (`fix: remove unsupported Gemini Live toolConfig`).
+- **Current repository HEAD observed before this documentation update:** `2e745f45392bf04efcd684d3bed774c335556558` (`chore(release): reserve ChatAI TPIOS firmware 75`). This later release commit changes only `firmware-version.txt` from 74 to 75; it does not alter the Gemini or memory implementation.
+- The code checkpoint above is the source baseline for the working Gemini Live + memory integration. Do not confuse the source fix commit with the later firmware-version reservation commit.
+
+### Gemini Live connection failure and minimal correction
+- **VERIFIED — source diagnosis:** Gemini Live setup failed before `setupComplete` with the Web Admin diagnostic `setup_failed` / `Gemini Live setup failed before setupComplete`.
+- The setup payload included `toolConfig.functionCallingConfig.mode = "AUTO"`. That field was incompatible with the `BidiGenerateContentSetup` setup schema used by this implementation.
+- **IMPLEMENTED — commit d383191:** removed only the three `toolConfig` construction lines from `firmware/protocols/gemini_live_protocol.cc`.
+- Preserved the supported function declarations for `remember_memory` and `search_memory`, `BLOCKING` behavior, incoming `HandleToolCall` handling, and matching `toolResponse` response flow.
+- The corrective commit changed one source file and did not intentionally alter WebSocket/TLS, API key handling, audio streaming, LittleFS storage, partition layout, Web Admin UI, or OTA paths.
+
+### User-reported device result after installing the corrected firmware
+- **USER-REPORTED:** Gemini Live now connects and runs normally.
+- **USER-REPORTED:** LongTermMemory saves information and answers follow-up questions about saved information correctly.
+- **USER-REPORTED:** Overall operation is currently “running fairly steadily” / “khá ổn”.
+- These are successful real-device observations reported by the user. They are not independently reproduced or measured by the assistant; preserve the evidence label as USER-REPORTED.
+- Earlier source-level host tests were added but were not run in this environment. Do not mark those tests as passed.
+- This report updates the earlier “Gemini function-call behavior and recall NOT TESTED” status: the user has now exercised the integrated behavior on-device and reported success. It does not establish exhaustive edge-case, long-duration, reboot, or stress-test coverage.
+
+### Regression-protection rules for follow-up work
+- Treat Gemini Live setup and LongTermMemory function calling/recall as a working baseline.
+- Do not casually modify the setup payload, function declarations, `BLOCKING` mode, `HandleToolCall`, or `toolResponse` flow.
+- Do not replace or rewrite the persistent LittleFS store, change its schema/partition, format/erase it, or risk existing saved records without a specifically approved migration plan.
+- Keep the current Web Admin memory editor behavior; do not expose the internal key/kind fields again unless explicitly requested.
+- Any future change must be narrow, source-reviewed, and checked for regressions against connection, saving, recall, and existing records.
+- No GitHub Actions, build, flash, or OTA was run as part of this documentation checkpoint. The user remains responsible for manually running the workflow and installing firmware unless separately authorizing those operations.
