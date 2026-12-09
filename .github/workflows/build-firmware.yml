@@ -169,8 +169,12 @@ jobs:
           Windows:
             flash-chatai-usb.bat COM5
 
+          Windows (PowerShell or CMD):
+            py -m pip install esptool
+            flash-chatai-usb.bat COM5
+
           macOS/Linux:
-            python -m pip install esptool
+            python3 -m pip install esptool
             bash flash-chatai-usb.sh /dev/ttyUSB0
 
           Replace the port with the actual serial port. Close serial monitors
@@ -268,4 +272,4 @@ jobs:
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "OTA download: $RELEASE_URL" >> "$GITHUB_STEP_SUMMARY"
           echo "OTA asset: application-only ZIP for Web Admin." >> "$GITHUB_STEP_SUMMARY"
-          echo "USB assets: direct firmware BIN + separate partition-table BIN + flash instructions." >> "$GITHUB_STEP_SUMMARY"
+          echo "USB assets: bootloader, partition table, OTA initialization data, application BIN, Windows/macOS/Linux flash helpers, and migration instructions." >> "$GITHUB_STEP_SUMMARY"
