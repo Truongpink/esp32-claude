@@ -212,6 +212,8 @@ for dependency, version in [
     ("espressif/esp_lcd_touch_cst816s", "^1.1.2"),
     ("espressif/esp_io_expander_tca95xx_16bit", "^2.0.2"),
     ("espressif/esp_lcd_touch_st7123", "^1.0.2"),
+    ("espressif2022/image_player", "^1.1.1"),
+    ("espressif2022/esp_emote_expression", "^1.0.2"),
     ("espressif/knob", "^1.1.0"),
     ("m5stack/m5ioe1", "^1.0.9"),
     ("m5stack/m5pm1", "^1.0.7"),
@@ -224,6 +226,19 @@ replace_once(
     "  espressif/bq27220:\n    public: true\n    version: '*'\n",
     "  espressif/bq27220:\n    public: true\n    version: '*'\n    rules:\n    - if: $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n",
 )
+
+replace_once(
+    manifest,
+    '  txp666/otto-emoji-gif-component:\n'
+    '    version: ^1.4.0\n'
+    '    rules:\n'
+    '    - if: target in [esp32s3]\n',
+    '  txp666/otto-emoji-gif-component:\n'
+    '    version: ^1.4.0\n'
+    '    rules:\n'
+    '    - if: target in [esp32s3] && $CONFIG{BOARD_TYPE_CHAT_AI_TPIOS} != True\n',
+)
+
 
 # The NT26 and dual-network sources are not part of this Wi-Fi-only board.
 replace_once(
