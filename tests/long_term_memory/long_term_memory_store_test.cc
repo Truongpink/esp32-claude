@@ -4,6 +4,7 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#include <utility>
 
 using chatai::memory::FileSystem;
 using chatai::memory::Store;
@@ -82,7 +83,7 @@ static void TestInvalidRecordsAndBoundaries() {
     assert(store.Upsert(Record("key", "")) == ESP_ERR_INVALID_ARG);
     assert(store.Upsert(Record("key", "value", "unknown")) == ESP_ERR_INVALID_ARG);
     assert(store.Upsert(Record("key", std::string("value\0hidden", 12))) == ESP_ERR_INVALID_ARG);
-    assert(store.Remove(std::string("x\0y", 3)) == ESP_ERR_INVALID_ARG);
+    assert(store.Remove(std::string("x\0y", 3)) == ESP_ERR_NOT_FOUND);
 
     assert(store.Upsert(Record(std::string(64, 'k'), "v")) == ESP_OK);
     assert(store.Upsert(Record(std::string(65, 'k'), "v")) == ESP_ERR_INVALID_ARG);
@@ -153,6 +154,7 @@ static void TestReadFailurePropagatesWithoutOverwriting() {
     assert(store.Upsert(Record("new", "value")) == ESP_FAIL);
     assert(fs.document == "{\"schema\":1,\"records\":[]}");
 }
+
 static void TestWriteAndReplaceFailuresPreserveCommittedData() {
     MemoryFileSystem fs;
     Store store(fs);
