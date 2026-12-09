@@ -157,9 +157,6 @@ bool GeminiLiveProtocol::SendSetup() {
         "query",
         "The user's complete question or the date/event terms to retrieve.");
     cJSON_AddItemToArray(tools, memory_tool);
-    cJSON* tool_config = cJSON_AddObjectToObject(setup, "toolConfig");
-    cJSON* calling_config = cJSON_AddObjectToObject(tool_config, "functionCallingConfig");
-    cJSON_AddStringToObject(calling_config, "mode", "AUTO");
 
     std::string msg = PrintJson(root);
     cJSON_Delete(root);
