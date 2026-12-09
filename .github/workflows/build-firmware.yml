@@ -82,129 +82,52 @@ jobs:
       - name: Restore build output ownership for artifact preparation
         run: sudo chown -R "$(id -u):$(id -g)" xiaozhi-src/build
 
-      - name: Prepare complete USB migration files
+      - name: Create one merged USB factory firmware BIN
         shell: bash
         env:
           FIRMWARE_VERSION: ${{ steps.firmware_version.outputs.value }}
         run: |
           set -euo pipefail
           BUILD_DIR="xiaozhi-src/build"
-          BOOTLOADER_SOURCE="${BUILD_DIR}/bootloader/bootloader.bin"
-          PARTITION_SOURCE="${BUILD_DIR}/partition_table/partition-table.bin"
-          OTA_DATA_SOURCE="${BUILD_DIR}/ota_data_initial.bin"
-          FIRMWARE_SOURCE="${BUILD_DIR}/xiaozhi.bin"
+          USB_NAME="ChatAI-TPIOS-${FIRMWARE_VERSION}-USB.bin"
+          USB_IMAGE="${BUILD_DIR}/${USB_NAME}"
 
-          for file in "$BOOTLOADER_SOURCE" "$PARTITION_SOURCE" "$OTA_DATA_SOURCE" "$FIRMWARE_SOURCE"; do
-            test -s "$file"
-          done
+          test -s "${BUILD_DIR}/flash_args"
+          grep -Eq '0x0[[:space:]]+bootloader/bootloader.bin' "${BUILD_DIR}/flash_args"
+          grep -Eq '0x8000[[:space:]]+partition_table/partition-table.bin' "${BUILD_DIR}/flash_args"
+          grep -Eq '0x[dD]000[[:space:]]+ota_data_initial.bin' "${BUILD_DIR}/flash_args"
+          grep -Eq '0x20000[[:space:]]+xiaozhi.bin' "${BUILD_DIR}/flash_args"
 
-          test "$(stat -c%s "$BOOTLOADER_SOURCE")" -le $((0x8000))
-          test "$(stat -c%s "$PARTITION_SOURCE")" -le $((0x1000))
-          test "$(stat -c%s "$OTA_DATA_SOURCE")" -le $((0x2000))
-          test "$(stat -c%s "$FIRMWARE_SOURCE")" -le $((0x380000))
-
-          cp "$BOOTLOADER_SOURCE" "${BUILD_DIR}/bootloader.bin"
-          cp "$PARTITION_SOURCE" "${BUILD_DIR}/partition-table.bin"
-          # ota_data_initial.bin is already generated at the required build-root path.
-          cp "$FIRMWARE_SOURCE" "${BUILD_DIR}/firmware-usb.bin"
-          cp firmware/partitions/chatai-tpios-16m.csv "${BUILD_DIR}/chatai-tpios-16m.csv"
-
-          cat > "${BUILD_DIR}/flash-chatai-usb.sh" <<'SH'
-          #!/usr/bin/env bash
-          set -euo pipefail
-          PORT="${1:-}"
-          DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
-          if [[ -z "$PORT" ]]; then
-            echo "Usage: bash flash-chatai-usb.sh PORT" >&2
-            echo "Example: bash flash-chatai-usb.sh COM5" >&2
-            exit 2
-          fi
-          for file in bootloader.bin partition-table.bin ota_data_initial.bin firmware-usb.bin; do
-            test -s "$DIR/$file" || { echo "Missing USB file: $file" >&2; exit 3; }
-          done
-          python -m esptool --chip esp32s3 --port "$PORT" --baud 460800 \
-            --before default-reset --after hard-reset write-flash \
-            --flash-mode dio --flash-size 16MB --flash-freq 80m \
-            0x0 "$DIR/bootloader.bin" \
-            0x8000 "$DIR/partition-table.bin" \
-            0xD000 "$DIR/ota_data_initial.bin" \
-            0x20000 "$DIR/firmware-usb.bin" \
-            0x3A0000 "$DIR/firmware-usb.bin"
-          SH
-          chmod +x "${BUILD_DIR}/flash-chatai-usb.sh"
-
-          cat > "${BUILD_DIR}/flash-chatai-usb.bat" <<'BAT'
-          @echo off
-          setlocal
-          if "%~1"=="" (
-            echo Usage: flash-chatai-usb.bat COM5
-            exit /b 2
+          # ESP-IDF flash_args carries the real flash offsets from this build.
+          # Raw merge output is intended to be written once at address 0x0.
+          (
+            cd "${BUILD_DIR}"
+            esptool --chip ESP32-S3 merge-bin -o "${USB_NAME}" @flash_args
           )
-          for %%F in (bootloader.bin partition-table.bin ota_data_initial.bin firmware-usb.bin) do (
-            if not exist "%~dp0%%F" (
-              echo Missing USB file: %%F
-              exit /b 3
-            )
+
+          test -s "${USB_IMAGE}"
+          python3 - "${USB_IMAGE}" <<'PY'
+          from pathlib import Path
+          import sys
+
+          image = Path(sys.argv[1]).read_bytes()
+          ota0 = 0x20000
+          ota1 = 0x3A0000
+          slot_size = 0x380000
+
+          assert len(image) > ota0, "Merged USB image is missing the OTA0 application"
+          assert len(image) <= ota1, (
+              f"USB image ends at 0x{len(image):X}, crossing OTA1 start 0x{ota1:X}"
           )
-          python -m esptool --chip esp32s3 --port "%~1" --baud 460800 --before default-reset --after hard-reset write-flash --flash-mode dio --flash-size 16MB --flash-freq 80m 0x0 "%~dp0bootloader.bin" 0x8000 "%~dp0partition-table.bin" 0xD000 "%~dp0ota_data_initial.bin" 0x20000 "%~dp0firmware-usb.bin" 0x3A0000 "%~dp0firmware-usb.bin"
-          if errorlevel 1 exit /b %errorlevel%
-          echo USB migration flash completed.
-          BAT
+          assert image[0] == 0xE9, "Missing ESP bootloader image header at 0x0"
+          assert image[ota0] == 0xE9, "Missing ESP application image header at 0x20000"
+          assert len(image) - ota0 <= slot_size, "Application exceeds the OTA0 partition"
+          print(f"USB factory BIN: {Path(sys.argv[1]).name} ({len(image)} bytes)")
+          print("Flash target: 0x000000")
+          print("Includes bootloader, partition table, OTA initialization data and OTA0 app from ESP-IDF flash_args.")
+          print("Factory image padding erases NVS/PHY/PromptStore gaps before OTA0; it does not issue erase_flash.")
+          PY
 
-          cat > "${BUILD_DIR}/README-USB-MIGRATION.txt" <<EOF
-          ChatAI TPIOS — complete USB one-time migration package
-          Firmware: ${FIRMWARE_VERSION}
-          Board: ESP32-S3 N16R8, 16 MB Flash
-
-          Required files:
-          - bootloader.bin       -> 0x000000
-          - partition-table.bin  -> 0x008000
-          - ota_data_initial.bin -> 0x00D000
-          - firmware-usb.bin    -> 0x020000 (ota_0) and 0x3A0000 (ota_1)
-
-          The USB package intentionally contains separate BIN files, not one
-          contiguous merged image. A contiguous image would span protected
-          gaps and overwrite NVS, PromptStore, or other user data.
-
-          Windows:
-            flash-chatai-usb.bat COM5
-
-          Windows (PowerShell or CMD):
-            py -m pip install esptool
-            flash-chatai-usb.bat COM5
-
-          macOS/Linux:
-            python3 -m pip install esptool
-            bash flash-chatai-usb.sh /dev/ttyUSB0
-
-          Replace the port with the actual serial port. Close serial monitors
-          before flashing. Do not run erase_flash.
-
-          Written regions:
-          0x000000-0x007FFF bootloader
-          0x008000-0x008FFF partition table
-          0x00D000-0x00EFFF OTA selection data
-          0x020000-0x71FFFF both OTA application slots
-
-          Preserved regions:
-          NVS 0x009000-0x00CFFF
-          PHY init 0x00F000-0x00FFFF
-          PromptStore raw Flash 0x010000-0x01FFFF
-          memory partition 0x720000-0x7FFFFF (not preformatted)
-          Assets 0x800000-0xFFFFFF
-
-          The app image is checked against the 0x380000-byte OTA slot size.
-          The package does not erase the flash chip. Back up important data
-          before migration. This workflow does not perform a physical-device
-          flash test.
-          EOF
-
-          echo "USB bootloader BIN: $(stat -c%s "${BUILD_DIR}/bootloader.bin") bytes"
-          echo "USB partition BIN: $(stat -c%s "${BUILD_DIR}/partition-table.bin") bytes"
-          echo "USB OTA data BIN: $(stat -c%s "${BUILD_DIR}/ota_data_initial.bin") bytes"
-          echo "USB application BIN: $(stat -c%s "${BUILD_DIR}/firmware-usb.bin") bytes"
-          echo "USB migration package validated; protected data partitions are not written."
-          
       - name: Prepare one application-only OTA ZIP
         shell: bash
         env:
@@ -235,41 +158,23 @@ jobs:
           print(f"OTA ZIP: {archive.name} ({archive.stat().st_size} bytes)")
           PY
 
-      - name: Upload application-only OTA BIN to GitHub Actions Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: chatai-tpios-${{ steps.firmware_version.outputs.value }}
-          path: xiaozhi-src/build/chatai-tpios-${{ steps.firmware_version.outputs.value }}.bin
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 30
-
-      - name: Publish OTA ZIP as GitHub Release asset
+      - name: Publish USB factory BIN and OTA ZIP
         env:
           GH_TOKEN: ${{ github.token }}
           FIRMWARE_VERSION: ${{ steps.firmware_version.outputs.value }}
         run: |
           set -euo pipefail
           OTA_ARCHIVE="xiaozhi-src/build/chatai-tpios-${FIRMWARE_VERSION}.zip"
+          USB_IMAGE="xiaozhi-src/build/ChatAI-TPIOS-${FIRMWARE_VERSION}-USB.bin"
           test -s "$OTA_ARCHIVE"
-          USB_BOOTLOADER="xiaozhi-src/build/bootloader.bin"
-          USB_FIRMWARE="xiaozhi-src/build/firmware-usb.bin"
-          USB_PARTITION="xiaozhi-src/build/partition-table.bin"
-          USB_OTA_DATA="xiaozhi-src/build/ota_data_initial.bin"
-          USB_SCRIPT_SH="xiaozhi-src/build/flash-chatai-usb.sh"
-          USB_SCRIPT_BAT="xiaozhi-src/build/flash-chatai-usb.bat"
-          USB_README="xiaozhi-src/build/README-USB-MIGRATION.txt"
-          USB_CSV="xiaozhi-src/build/chatai-tpios-16m.csv"
-          for file in "$OTA_ARCHIVE" "$USB_BOOTLOADER" "$USB_FIRMWARE" "$USB_PARTITION" "$USB_OTA_DATA" "$USB_SCRIPT_SH" "$USB_SCRIPT_BAT" "$USB_README" "$USB_CSV"; do
-            test -s "$file"
-          done
-          gh release create "chatai-tpios-${FIRMWARE_VERSION}" "$OTA_ARCHIVE" "$USB_BOOTLOADER" "$USB_FIRMWARE" "$USB_PARTITION" "$USB_OTA_DATA" "$USB_SCRIPT_SH" "$USB_SCRIPT_BAT" "$USB_README" "$USB_CSV" \
+          test -s "$USB_IMAGE"
+          gh release create "chatai-tpios-${FIRMWARE_VERSION}" "$USB_IMAGE" "$OTA_ARCHIVE" \
             --target main \
             --title "ChatAI TPIOS ${FIRMWARE_VERSION}" \
-            --notes "OTA: unchanged application-only ZIP for Web Admin OTA. USB migration: complete multi-BIN package with bootloader, partition table, OTA initialization data, application for both OTA slots, and Windows/macOS/Linux flash helpers. Protected NVS, PromptStore, memory, and Assets regions are not written. No erase_flash."
+            --notes "USB first-install: one merged ESP32-S3 factory BIN, written at flash offset 0x0. It contains the bootloader, partition table, OTA initialization data and OTA0 application. The raw merged image fills gaps with 0xFF, so NVS, PHY-init and PromptStore in those gaps are reset. No full-chip erase is issued; memory/assets above the image end are not written. After USB installation, use the OTA ZIP with Web Admin for subsequent firmware updates. OTA ZIP contains exactly one application-only BIN."
           RELEASE_URL="$(gh release view "chatai-tpios-${FIRMWARE_VERSION}" --json url --jq .url)"
           echo "### ChatAI TPIOS ${FIRMWARE_VERSION}" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "OTA download: $RELEASE_URL" >> "$GITHUB_STEP_SUMMARY"
-          echo "OTA asset: application-only ZIP for Web Admin." >> "$GITHUB_STEP_SUMMARY"
-          echo "USB assets: bootloader, partition table, OTA initialization data, application BIN, Windows/macOS/Linux flash helpers, and migration instructions." >> "$GITHUB_STEP_SUMMARY"
+          echo "USB first-install BIN: $RELEASE_URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "Web Admin OTA ZIP: $RELEASE_URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "The release contains exactly one USB factory BIN and one OTA ZIP." >> "$GITHUB_STEP_SUMMARY"
