@@ -329,17 +329,26 @@ void LongTermMemory::GetStatus(LongTermMemoryStatus& status) {
 esp_err_t LongTermMemory::Upsert(const LongTermMemoryRecord& record) {
     if (!IsValidRecord(record)) return ESP_ERR_INVALID_ARG;
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!g_ready) return ESP_ERR_INVALID_STATE;
+    if (!g_ready) {
+        g_last_error = ESP_ERR_INVALID_STATE;
+        return ESP_ERR_INVALID_STATE;
+    }
 
     std::vector<LongTermMemoryRecord> records;
     esp_err_t result = LoadRecords(records);
-    if (result != ESP_OK) return result;
+    if (result != ESP_OK) {
+        g_last_error = result;
+        return result;
+    }
 
     auto existing = std::find_if(records.begin(), records.end(), [&](const auto& item) {
         return item.key == record.key;
     });
     if (existing == records.end()) {
-        if (records.size() >= kMaxRecords) return ESP_ERR_NO_MEM;
+        if (records.size() >= kMaxRecords) {
+            g_last_error = ESP_ERR_NO_MEM;
+            return ESP_ERR_NO_MEM;
+        }
         records.push_back(record);
     } else {
         *existing = record;
@@ -363,16 +372,25 @@ esp_err_t LongTermMemory::ReadAll(std::vector<LongTermMemoryRecord>& records) {
 esp_err_t LongTermMemory::Remove(const std::string& key) {
     if (key.empty() || key.size() > kMaxKeyBytes) return ESP_ERR_INVALID_ARG;
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!g_ready) return ESP_ERR_INVALID_STATE;
+    if (!g_ready) {
+        g_last_error = ESP_ERR_INVALID_STATE;
+        return ESP_ERR_INVALID_STATE;
+    }
 
     std::vector<LongTermMemoryRecord> records;
     esp_err_t result = LoadRecords(records);
-    if (result != ESP_OK) return result;
+    if (result != ESP_OK) {
+        g_last_error = result;
+        return result;
+    }
 
     const auto existing = std::find_if(records.begin(), records.end(), [&](const auto& item) {
         return item.key == key;
     });
-    if (existing == records.end()) return ESP_ERR_NOT_FOUND;
+    if (existing == records.end()) {
+        g_last_error = ESP_ERR_NOT_FOUND;
+        return ESP_ERR_NOT_FOUND;
+    }
 
     records.erase(existing);
     const esp_err_t save_result = SaveRecords(records);
@@ -382,7 +400,10 @@ esp_err_t LongTermMemory::Remove(const std::string& key) {
 
 esp_err_t LongTermMemory::GetStats(size_t& total_bytes, size_t& used_bytes) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!g_ready) return ESP_ERR_INVALID_STATE;
+    if (!g_ready) {
+        g_last_error = ESP_ERR_INVALID_STATE;
+        return ESP_ERR_INVALID_STATE;
+    }
     const esp_err_t result = esp_littlefs_info(kPartitionLabel, &total_bytes, &used_bytes);
     g_last_error = result;
     return result;
