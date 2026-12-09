@@ -7,6 +7,8 @@ import { getSupabase } from "./supabase/client.js";
 import { issueDeviceToken, hashMatchesSecret } from "./auth/device-auth.js";
 import { healthRouter } from "./routes/health.js";
 import { toolsRouter } from "./routes/tools.js";
+import { memoryRouter } from "./routes/memory.js";
+import { sessionsRouter } from "./routes/sessions.js";
 const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
@@ -30,6 +32,8 @@ app.post("/v1/auth/token", rateLimit({ windowMs: 60_000, limit: 8, standardHeade
   }
 });
 app.use(toolsRouter);
+app.use(memoryRouter);
+app.use(sessionsRouter);
 app.use((_req, res) => res.status(404).json({ ok: false, error: { code: "not_found", message: "Route not found." } }));
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   const malformed = error instanceof SyntaxError;
