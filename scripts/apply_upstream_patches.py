@@ -203,7 +203,6 @@ for dependency, version in [
     ("espressif/esp_io_expander_tca95xx_16bit", "^2.0.2"),
     ("espressif/esp_lcd_touch_st7123", "^1.0.2"),
     ("espressif/knob", "^1.1.0"),
-    ("tny-robotics/sh1106-esp-idf", "^1.0.1"),
     ("m5stack/m5ioe1", "^1.0.9"),
     ("m5stack/m5pm1", "^1.0.7"),
     ("cube32esp/xpowerslib", "^0.3.3"),
