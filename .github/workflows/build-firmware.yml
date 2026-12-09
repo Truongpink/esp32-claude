@@ -82,119 +82,69 @@ jobs:
       - name: Restore build output ownership for artifact preparation
         run: sudo chown -R "$(id -u):$(id -g)" xiaozhi-src/build
 
-      - name: Prepare one-time USB migration ZIP
+      - name: Prepare direct USB migration BIN files
         shell: bash
         env:
           FIRMWARE_VERSION: ${{ steps.firmware_version.outputs.value }}
         run: |
           set -euo pipefail
           BUILD_DIR="xiaozhi-src/build"
-          PARTITION_BIN="${BUILD_DIR}/partition_table/partition-table.bin"
-          FIRMWARE_BIN="${BUILD_DIR}/xiaozhi.bin"
-          USB_ARCHIVE="${BUILD_DIR}/chatai-tpios-usb-migration-${FIRMWARE_VERSION}.zip"
-          test -s "$PARTITION_BIN"
-          test -s "$FIRMWARE_BIN"
-          python3 - "$BUILD_DIR" "$FIRMWARE_VERSION" <<'PY'
-          from pathlib import Path
-          import sys
-          from zipfile import ZIP_STORED, ZipFile
-
-          build = Path(sys.argv[1])
-          version = sys.argv[2]
-          partition = build / "partition_table" / "partition-table.bin"
-          firmware = build / "xiaozhi.bin"
-          archive = build / f"chatai-tpios-usb-migration-{version}.zip"
-          if firmware.stat().st_size > 0x380000:
-              raise SystemExit(f"Firmware ({firmware.stat().st_size} bytes) exceeds 3.5 MiB OTA slot")
-          if partition.stat().st_size > 0x1000:
-              raise SystemExit("Partition table binary exceeds its 4 KiB reserved region")
-
-          (build / "firmware.bin").write_bytes(firmware.read_bytes())
-          (build / "flash-usb.sh").write_text("""#!/usr/bin/env bash
+          PARTITION_SOURCE="${BUILD_DIR}/partition_table/partition-table.bin"
+          FIRMWARE_SOURCE="${BUILD_DIR}/xiaozhi.bin"
+          USB_FIRMWARE="${BUILD_DIR}/chatai-tpios-usb-${FIRMWARE_VERSION}.bin"
+          USB_PARTITION="${BUILD_DIR}/chatai-tpios-partition-table-${FIRMWARE_VERSION}.bin"
+          test -s "$PARTITION_SOURCE"
+          test -s "$FIRMWARE_SOURCE"
+          test "$(stat -c%s "$FIRMWARE_SOURCE")" -le $((0x380000))
+          test "$(stat -c%s "$PARTITION_SOURCE")" -le $((0x1000))
+          cp "$FIRMWARE_SOURCE" "$USB_FIRMWARE"
+          cp "$PARTITION_SOURCE" "$USB_PARTITION"
+          cp firmware/partitions/chatai-tpios-16m.csv "${BUILD_DIR}/chatai-tpios-16m.csv"
+          cat > "${BUILD_DIR}/flash-chatai-usb.sh" <<'SH'
+          #!/usr/bin/env bash
           set -euo pipefail
           PORT="${1:-}"
+          DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
           if [[ -z "$PORT" ]]; then
-            echo "Usage: bash flash-usb.sh /dev/ttyUSB0" >&2
-            echo "Windows example: bash flash-usb.sh COM5" >&2
+            echo "Usage: bash flash-chatai-usb.sh PORT" >&2
+            echo "Example: bash flash-chatai-usb.sh COM5" >&2
             exit 2
           fi
-          python -m esptool --chip esp32s3 --port "$PORT" --baud 460800 write_flash \\
-            --flash_mode keep --flash_size detect \\
-            0x8000 partition-table.bin \\
-            0x20000 firmware.bin \\
-            0x3A0000 firmware.bin
-          """, encoding="utf-8")
-          (build / "README-USB-MIGRATION.txt").write_text(f"""ChatAI TPIOS — USB partition migration
-          Firmware version: {version}
-          Target: ESP32-S3, 16 MB Flash
+          python -m esptool --chip esp32s3 --port "$PORT" --baud 460800 write_flash \
+            --flash_mode keep --flash_size detect \
+            0x8000 "$DIR/chatai-tpios-partition-table-${FIRMWARE_VERSION}.bin" \
+            0x20000 "$DIR/chatai-tpios-usb-${FIRMWARE_VERSION}.bin" \
+            0x3A0000 "$DIR/chatai-tpios-usb-${FIRMWARE_VERSION}.bin"
+          SH
+          chmod +x "${BUILD_DIR}/flash-chatai-usb.sh"
+          cat > "${BUILD_DIR}/README-USB-MIGRATION.txt" <<EOF
+          ChatAI TPIOS — USB one-time partition migration
+          Firmware: ${FIRMWARE_VERSION}
+          Board: ESP32-S3 N16R8, 16 MB Flash
 
-          IMPORTANT
-          - This is a one-time partition-layout migration package.
-          - Use only with the ChatAI TPIOS ESP32-S3 N16R8 16 MB board.
-          - Back up any important data before flashing.
-          - Do NOT run erase_flash and do NOT erase the whole chip.
-          - Close Web Admin/serial monitor before flashing.
+          Files:
+          - chatai-tpios-usb-${FIRMWARE_VERSION}.bin: application image (direct BIN)
+          - chatai-tpios-partition-table-${FIRMWARE_VERSION}.bin: partition table
+          - chatai-tpios-16m.csv: partition layout
+          - flash-chatai-usb.sh: flash helper
 
-          HOW TO FLASH
-          1. Install Python 3 and esptool: python -m pip install esptool
-          2. Put the board into USB download/bootloader mode and connect it.
-          3. Run: bash flash-usb.sh PORT
-             Linux example: bash flash-usb.sh /dev/ttyUSB0
-             macOS example: bash flash-usb.sh /dev/cu.usbmodemXXXX
-             Windows example (Git Bash/WSL): bash flash-usb.sh COM5
-          4. Wait until esptool reports successful verification, then reset the board.
-          5. Check that ChatAI TPIOS starts, Wi-Fi connects, Gemini Live works, and
-             Web Admin reports the expected firmware version and OTA slot capacity.
+          Flash with esptool:
+          python -m esptool --chip esp32s3 --port PORT --baud 460800 write_flash --flash_mode keep --flash_size detect 0x8000 chatai-tpios-partition-table-${FIRMWARE_VERSION}.bin 0x20000 chatai-tpios-usb-${FIRMWARE_VERSION}.bin 0x3A0000 chatai-tpios-usb-${FIRMWARE_VERSION}.bin
 
-          FLASH CONTENTS
-          - 0x8000: partition-table.bin
-          - 0x20000: firmware.bin -> ota_0
-          - 0x3A0000: firmware.bin -> ota_1
+          Or run: bash flash-chatai-usb.sh PORT
 
-          PRESERVED REGIONS (NOT WRITTEN BY THIS SCRIPT)
-          - NVS:       0x9000–0xCFFF
-          - OTA data:  0xD000–0xEFFF
-          - PromptStore raw Flash: 0x10000–0x1FFFF
-          - Assets:    0x800000–0xFFFFFF
+          Do not run erase_flash. Back up important data first.
+          Flash addresses:
+          0x8000   partition-table.bin
+          0x20000  ota_0 application
+          0x3A0000 ota_1 application
 
-          NEW PARTITION LAYOUT
-          - ota_0: 0x20000, size 0x380000
-          - ota_1: 0x3A0000, size 0x380000
-          - memory: 0x720000, size 0x0E0000
-          - assets: 0x800000, size 8 MiB
-
-          The script intentionally does not write the bootloader, NVS, OTA data,
-          PromptStore, or Assets partitions. It writes the same application image
-          to both OTA slots so either previously selected OTA slot can boot it.
-          """, encoding="utf-8")
-          csv = build / "chatai-tpios-16m.csv"
-          csv.write_text(Path("firmware/partitions/chatai-tpios-16m.csv").read_text(encoding="utf-8"), encoding="utf-8")
-          with ZipFile(archive, "w", compression=ZIP_STORED) as zf:
-              zf.write(partition, "partition-table.bin")
-              zf.write(build / "firmware.bin", "firmware.bin")
-              zf.write(build / "flash-usb.sh", "flash-usb.sh")
-              zf.write(build / "README-USB-MIGRATION.txt", "README-USB-MIGRATION.txt")
-              zf.write(csv, "chatai-tpios-16m.csv")
-          with ZipFile(archive) as zf:
-              expected = ["partition-table.bin", "firmware.bin", "flash-usb.sh", "README-USB-MIGRATION.txt", "chatai-tpios-16m.csv"]
-              if zf.namelist() != expected:
-                  raise SystemExit(f"Unexpected USB archive contents: {zf.namelist()}")
-              for name in expected:
-                  if zf.getinfo(name).file_size == 0:
-                      raise SystemExit(f"Empty USB archive entry: {name}")
-          print(f"USB migration ZIP: {archive.name} ({archive.stat().st_size} bytes)")
-          print(f"Partition table: {partition.stat().st_size} bytes")
-          print(f"Firmware copied to both OTA slots: {firmware.stat().st_size} bytes each")
-          PY
-
-      - name: Upload one-time USB migration package
-        uses: actions/upload-artifact@v4
-        with:
-          name: chatai-tpios-usb-migration-${{ steps.firmware_version.outputs.value }}
-          path: xiaozhi-src/build/chatai-tpios-usb-migration-${{ steps.firmware_version.outputs.value }}.zip
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 30
+          Regions not written: NVS 0x9000-0xCFFF, OTA data 0xD000-0xEFFF,
+          PromptStore raw Flash 0x10000-0x1FFFF, Assets 0x800000-0xFFFFFF.
+          EOF
+          echo "USB firmware BIN: $USB_FIRMWARE ($(stat -c%s "$USB_FIRMWARE") bytes)"
+          echo "Partition table BIN: $USB_PARTITION ($(stat -c%s "$USB_PARTITION") bytes)"
+          echo "No nested ZIP is created."
 
       - name: Prepare one application-only OTA ZIP
         shell: bash
@@ -243,12 +193,21 @@ jobs:
           set -euo pipefail
           OTA_ARCHIVE="xiaozhi-src/build/chatai-tpios-${FIRMWARE_VERSION}.zip"
           test -s "$OTA_ARCHIVE"
-          gh release create "chatai-tpios-${FIRMWARE_VERSION}" "$OTA_ARCHIVE" \
+          USB_FIRMWARE="xiaozhi-src/build/chatai-tpios-usb-${FIRMWARE_VERSION}.bin"
+          USB_PARTITION="xiaozhi-src/build/chatai-tpios-partition-table-${FIRMWARE_VERSION}.bin"
+          USB_SCRIPT="xiaozhi-src/build/flash-chatai-usb.sh"
+          USB_README="xiaozhi-src/build/README-USB-MIGRATION.txt"
+          USB_CSV="xiaozhi-src/build/chatai-tpios-16m.csv"
+          for file in "$OTA_ARCHIVE" "$USB_FIRMWARE" "$USB_PARTITION" "$USB_SCRIPT" "$USB_README" "$USB_CSV"; do
+            test -s "$file"
+          done
+          gh release create "chatai-tpios-${FIRMWARE_VERSION}" "$OTA_ARCHIVE" "$USB_FIRMWARE" "$USB_PARTITION" "$USB_SCRIPT" "$USB_README" "$USB_CSV" \
             --target main \
             --title "ChatAI TPIOS ${FIRMWARE_VERSION}" \
-            --notes "OTA firmware for ChatAI TPIOS ESP32-S3. The release ZIP contains exactly one application-only BIN for Web Admin OTA. The one-time USB migration package is published separately as a GitHub Actions artifact."
+            --notes "OTA: application-only ZIP for Web Admin OTA. USB migration: direct application BIN and separate partition-table BIN, plus flash helper and instructions. No nested ZIP."
           RELEASE_URL="$(gh release view "chatai-tpios-${FIRMWARE_VERSION}" --json url --jq .url)"
           echo "### ChatAI TPIOS ${FIRMWARE_VERSION}" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "OTA download: $RELEASE_URL" >> "$GITHUB_STEP_SUMMARY"
-          echo "The Release asset is the application-only OTA ZIP; the one-time USB migration ZIP is a separate Actions artifact." >> "$GITHUB_STEP_SUMMARY"
+          echo "OTA asset: application-only ZIP for Web Admin." >> "$GITHUB_STEP_SUMMARY"
+          echo "USB assets: direct firmware BIN + separate partition-table BIN + flash instructions." >> "$GITHUB_STEP_SUMMARY"
