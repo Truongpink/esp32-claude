@@ -641,7 +641,6 @@ bool IsGeminiTransportBusy() {
 }
 
 bool IsXiaozhiAudioBusy() {
-    if (chatai::bluetooth::IsScanning()) return true;
     switch (Application::GetInstance().GetDeviceState()) {
         case kDeviceStateConnecting:
         case kDeviceStateListening:
@@ -1105,8 +1104,8 @@ esp_err_t WifiScanHandler(httpd_req_t* req) {
         SendError(req, "409 Conflict", "ESP32 is not connected to a Wi-Fi network.");
         return ESP_OK;
     }
-    if (IsGeminiTransportBusy() || IsXiaozhiAudioBusy() || chatai::bluetooth::IsScanning()) {
-        SendError(req, "409 Conflict", "Wait until XiaoZhi/Gemini audio and Bluetooth scanning are idle before scanning Wi-Fi.");
+    if (IsGeminiTransportBusy() || IsXiaozhiAudioBusy()) {
+        SendError(req, "409 Conflict", "Wait until Gemini audio is idle before scanning Wi-Fi.");
         return ESP_OK;
     }
 
@@ -1387,11 +1386,6 @@ esp_err_t OtaUploadHandler(httpd_req_t* req) {
         SendError(req, "409 Conflict", "Đang có một quá trình OTA khác");
         return ESP_OK;
     }
-    if (chatai::bluetooth::IsScanning()) {
-        SendError(req, "409 Conflict", "Hãy dừng quét Bluetooth trước khi cập nhật OTA.");
-        return ESP_OK;
-    }
-
     const esp_partition_t* ota0 = esp_partition_find_first(
         ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, "ota_0");
     const esp_partition_t* ota1 = esp_partition_find_first(
