@@ -524,8 +524,10 @@ bt_lines = [
 ]
 bt_lines.extend([
     "",
-    "# ChatAI TPIOS: Bluetooth is intentionally excluded from this firmware.",
+    "# ChatAI TPIOS: Bluetooth host/controller libraries are excluded.",
     "# CONFIG_BT_ENABLED is not set",
+    "# CONFIG_BT_NIMBLE_ENABLED is not set",
+    "# CONFIG_BT_CONTROLLER_ENABLED is not set",
 ])
 bt_defaults.write_text("\n".join(bt_lines).rstrip() + "\n", encoding="utf-8")
 
