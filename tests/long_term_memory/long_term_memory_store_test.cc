@@ -57,6 +57,7 @@ static void TestVietnameseDateSearch() {
     assert(store.Search("ngay 1 thang 2", matches) == ESP_OK && matches.size() == 1);
     assert(store.Search("Đầu tháng 2 có ngày gì cần nhớ không?", matches) == ESP_OK && matches.size() == 1);
     assert(store.Search("sinh nhat vo ban", matches) == ESP_OK && matches.size() == 1);
+    assert(store.Search("Sinh nhật vợ thằng bạn tôi là ngày nào?", matches) == ESP_OK && matches.size() == 1);
 }
 
 static void TestIsoDateSearch() {

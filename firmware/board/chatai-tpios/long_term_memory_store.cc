@@ -128,7 +128,7 @@ bool ContainsDate(const std::string& text, int wanted_day, int wanted_month) {
 bool IsSearchStopWord(const std::string& term) {
     static const char* words[] = {
         "ngay","thang","su","kien","co","la","cua","ve","anh","gi","nao",
-        "dau","can","nho","khong","cho","toi","nhung","mot","voi","theo",
+        "dau","can","nho","khong","cho","nhung","mot","voi","theo","toi","minh",
         "hay","giup","hoi","nay","kia","duoc","em","what","is","the","of",
         "on","any","there","do","you","my","me","a","an","for","and","about",
         "event","events","date","remember"
