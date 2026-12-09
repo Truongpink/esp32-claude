@@ -505,7 +505,7 @@ bt_defaults = UPSTREAM / "sdkconfig.defaults.esp32s3"
 if not bt_defaults.is_file():
     raise SystemExit(f"ESP32-S3 sdkconfig defaults not found: {bt_defaults}")
 bt_options = (
-    "# ChatAI TPIOS: passive BLE scan with Wi-Fi coexistence\n"
+    "# ChatAI TPIOS: active BLE scan (Scan Response enabled) with Wi-Fi coexistence\n"
     "CONFIG_BT_ENABLED=y\n"
     "CONFIG_BT_NIMBLE_ENABLED=y\n"
     "CONFIG_BT_CONTROLLER_ENABLED=y\n"
