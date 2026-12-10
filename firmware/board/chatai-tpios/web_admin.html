@@ -361,6 +361,27 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
   Đang đọc thông tin model nhận diện từ khóa...
  </div>
 </div>
+<div class="audio-settings-card" id="wakeWordSettings">
+ <div class="overview-card-title"><span class="overview-icon icon-orange">✦</span><div><h3>Đánh thức bằng giọng nói</h3><small>ESP-SR MultiNet6 · English · Lily</small></div></div>
+ <label class="inline"><input id="wakeWordEnabled" type="checkbox" checked> Bật nhận diện Wake Word khi Standby</label>
+ <div class="wake-word-grid">
+  <label class="inline"><input id="wakeHiLily" type="checkbox" checked> Hi Lily</label>
+  <label class="inline"><input id="wakeHeyLily" type="checkbox" checked> Hey Lily</label>
+  <label class="inline"><input id="wakeHelloLily" type="checkbox" checked> Hello Lily</label>
+  <label class="inline"><input id="wakeLily" type="checkbox" checked> Lily</label>
+ </div>
+ <button id="saveWakeWordConfig" class="secondary" type="button">Lưu cấu hình từ khóa</button>
+ <div id="wakeWordConfigResult" role="status" aria-live="polite">Cấu hình từ khóa được áp dụng sau khi khởi động lại ESP32.</div>
+</div>
+<div class="audio-settings-card" id="assetsUpdater">
+ <div class="overview-card-title"><span class="overview-icon icon-orange">▣</span><div><h3>Cập nhật Speech Assets</h3><small>Hai slot 4 MiB trong partition Assets 8 MiB hiện có</small></div></div>
+ <p><small>Chọn file <b>chatai-tpios-assets-*.bin</b> tải từ GitHub Release. ESP32 chỉ ghi slot dự phòng, kiểm tra checksum, model mn6_en và bốn câu Lily rồi mới chuyển slot.</small></p>
+ <label for="assetsFile">Assets BIN</label>
+ <input id="assetsFile" type="file" accept=".bin,application/octet-stream">
+ <button id="assetsUploadButton" type="button">Cập nhật Assets an toàn</button>
+ <progress id="assetsProgress" value="0" max="100" style="width:100%;height:9px;margin-top:12px"></progress>
+ <div id="assetsUploadResult" role="status" aria-live="polite">Không dùng nút OTA firmware cho file Assets BIN.</div>
+</div>
 <form id="config">
 <label for="key">Gemini API key</label>
 <input id="key" type="password" autocomplete="off" placeholder="Để trống nếu muốn giữ key đã lưu">
@@ -970,10 +991,69 @@ function renderMultiNetDiagnostics(status){
  lines.push('Đọc header Flash: '+(headerRead?'Thành công (chỉ đọc 12 bytes)':'Chưa đọc được'));
  lines.push('Wake model đang nạp: '+(detector?'Có':'Chưa phát hiện'));
  lines.push('Bộ nhận diện đang chạy: '+(running?'Có':'Không'));
+ lines.push('Assets A/B: '+(status.assets_ab_layout_ready?'Đang dùng slot '+(status.assets_ab_active_slot||'A')+' · mỗi slot 4 MiB':'Partition không đủ 8 MiB'));
+ lines.push('Header slot đang chọn: '+(status.assets_ab_active_header_plausible?'Hợp lệ sơ bộ':'Chưa xác minh được'));
+ lines.push('Wake model đang nạp: '+(detector?'Có':'Chưa phát hiện'));
+ lines.push('Bộ nhận diện đang chạy: '+(running?'Có':'Không'));
  lines.push('Từ khóa runtime: '+(words.length?words.join(', '):'Chưa có'));
- lines.push('Lưu ý: đây là chẩn đoán chỉ đọc; chưa xác minh checksum hoặc nội dung srmodels.bin.');
+ lines.push('Checksum, index.json và mn6_en được kiểm tra đầy đủ trước khi chuyển sang slot mới.');
  panel.textContent=lines.join('\n');
 }
+async function loadWakeWordConfig(){
+ try{
+  const response=await fetch('/api/wake-word/config',{cache:'no-store'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||'HTTP '+response.status);
+  $('wakeWordEnabled').checked=data.enabled!==false;
+  $('wakeHiLily').checked=data.hi_lily!==false;
+  $('wakeHeyLily').checked=data.hey_lily!==false;
+  $('wakeHelloLily').checked=data.hello_lily!==false;
+  $('wakeLily').checked=data.lily!==false;
+ }catch(error){$('wakeWordConfigResult').textContent='Không đọc được cấu hình Wake Word: '+error.message;}
+}
+async function saveWakeWordConfig(){
+ const payload={
+  enabled:$('wakeWordEnabled').checked,
+  hi_lily:$('wakeHiLily').checked,
+  hey_lily:$('wakeHeyLily').checked,
+  hello_lily:$('wakeHelloLily').checked,
+  lily:$('wakeLily').checked
+ };
+ const button=$('saveWakeWordConfig');button.disabled=true;
+ try{
+  const response=await fetch('/api/wake-word/config',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify(payload)});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||'HTTP '+response.status);
+  $('wakeWordConfigResult').textContent=(data.message||'Đã lưu cấu hình.')+' Hãy khởi động lại ESP32 để áp dụng.';
+ }catch(error){$('wakeWordConfigResult').textContent='Không lưu được cấu hình: '+error.message;}
+ finally{button.disabled=false;}
+}
+$('saveWakeWordConfig').addEventListener('click',saveWakeWordConfig);
+
+let assetsUploadInProgress=false;
+async function uploadAssetsBin(){
+ if(assetsUploadInProgress)return;
+ const file=$('assetsFile').files[0];
+ if(!file){$('assetsUploadResult').textContent='Vui lòng chọn file Assets BIN.';return;}
+ if(!/\.bin$/i.test(file.name)){ $('assetsUploadResult').textContent='Chỉ nhận file .bin.';return; }
+ if(file.size<64||file.size>4194304){$('assetsUploadResult').textContent='Assets BIN phải nằm trong giới hạn 64 bytes đến 4 MiB.';return;}
+ const button=$('assetsUploadButton');button.disabled=true;assetsUploadInProgress=true;$('assetsProgress').value=0;
+ $('assetsUploadResult').textContent='Đang chuẩn bị cập nhật slot dự phòng...';
+ try{
+  await new Promise((resolve,reject)=>{
+   const xhr=new XMLHttpRequest();xhr.open('POST','/api/assets');xhr.setRequestHeader('Content-Type','application/octet-stream');
+   xhr.setRequestHeader('X-Assets-Filename',file.name.replace(/[^a-zA-Z0-9._-]/g,'_'));xhr.timeout=300000;
+   xhr.upload.onprogress=e=>{if(e.lengthComputable){const pct=Math.round(e.loaded/e.total*100);$('assetsProgress').value=pct;$('assetsUploadResult').textContent='Đang tải Assets lên slot dự phòng: '+pct+'%';}};
+   xhr.onload=()=>{let data={};try{data=JSON.parse(xhr.responseText||'{}');}catch(_){}if(xhr.status>=200&&xhr.status<300){$('assetsProgress').value=100;$('assetsUploadResult').textContent=data.message||'Assets đã được xác minh và kích hoạt. ESP32 đang khởi động lại.';resolve();}else reject(Error(data.error||'Cập nhật Assets thất bại (HTTP '+xhr.status+').'));};
+   xhr.onerror=()=>reject(Error('Mất kết nối khi tải Assets.'));
+   xhr.ontimeout=()=>reject(Error('Quá thời gian chờ cập nhật Assets.'));
+   xhr.send(file);
+  });
+  window.setTimeout(()=>{loadAdmin(false);},12000);
+ }catch(error){$('assetsUploadResult').textContent=error.message;}
+ finally{assetsUploadInProgress=false;button.disabled=false;}
+}
+$('assetsUploadButton').addEventListener('click',uploadAssetsBin);
 function updateGeminiWakeButton(){
  const button=$('geminiWakeButton');
  if(!button)return;
@@ -1380,6 +1460,7 @@ async function loadAdmin(loadConfig=false){
    $('apiKeyStatus').textContent=cfg.key_configured?'API Key đang lưu: '+(cfg.api_key_hint||'••••••'):'Chưa lưu Gemini API Key.';
    await loadPromptProfile();
    await loadGeminiModels(false);
+   await loadWakeWordConfig();
   }catch(e){$('result').textContent='Không tải được cấu hình Gemini: '+e.message;}
  }
 }
