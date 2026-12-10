@@ -769,4 +769,67 @@ bt_defaults.write_text("\n".join(bt_lines).rstrip() + "\n", encoding="utf-8")
 
 
 
+# Add Gemini Live recovery callbacks to the pinned upstream Application without editing generated sources.
+def patch_gemini_recovery_callbacks() -> None:
+    protocol_header = UPSTREAM / "main" / "protocols" / "protocol.h"
+    application = UPSTREAM / "main" / "application.cc"
+
+    replace_once(
+        protocol_header,
+        "    void OnDisconnected(std::function<void()> callback);\n",
+        "    void OnDisconnected(std::function<void()> callback);\n"
+        "    void OnAudioChannelRecovered(std::function<void()> callback) { on_audio_channel_recovered_ = callback; }\n"
+        "    virtual bool IsRecovering() const { return false; }\n",
+    )
+    replace_once(
+        protocol_header,
+        "    std::function<void()> on_disconnected_;\n",
+        "    std::function<void()> on_disconnected_;\n"
+        "    std::function<void()> on_audio_channel_recovered_;\n",
+    )
+    replace_once(
+        application,
+        '    protocol_->OnNetworkError([this](const std::string& message) {\n'
+        '        last_error_message_ = message;\n'
+        '        xEventGroupSetBits(event_group_, MAIN_EVENT_ERROR);\n'
+        '    });\n',
+        '    protocol_->OnNetworkError([this](const std::string& message) {\n'
+        '        if (protocol_ && protocol_->IsRecovering()) return;\n'
+        '        last_error_message_ = message;\n'
+        '        xEventGroupSetBits(event_group_, MAIN_EVENT_ERROR);\n'
+        '    });\n',
+    )
+    replace_once(
+        application,
+        '    protocol_->OnAudioChannelClosed([this, &board]() {\n'
+        '        board.SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);\n'
+        '        Schedule([this]() {\n'
+        '            auto display = Board::GetInstance().GetDisplay();\n'
+        '            display->SetChatMessage("system", "");\n'
+        '            SetDeviceState(kDeviceStateIdle);\n'
+        '        });\n'
+        '    });\n',
+        '    protocol_->OnAudioChannelClosed([this, &board]() {\n'
+        '        if (protocol_ && protocol_->IsRecovering()) return;\n'
+        '        board.SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);\n'
+        '        Schedule([this]() {\n'
+        '            auto display = Board::GetInstance().GetDisplay();\n'
+        '            display->SetChatMessage("system", "");\n'
+        '            SetDeviceState(kDeviceStateIdle);\n'
+        '        });\n'
+        '    });\n'
+        '    protocol_->OnAudioChannelRecovered([this]() {\n'
+        '        Schedule([this]() {\n'
+        '            if (!protocol_ || !protocol_->IsAudioChannelOpened()) return;\n'
+        '            if (GetDeviceState() == kDeviceStateListening) {\n'
+        '                protocol_->SendStartListening(listening_mode_);\n'
+        '            } else if (GetDeviceState() == kDeviceStateSpeaking) {\n'
+        '                SetListeningMode(listening_mode_);\n'
+        '            }\n'
+        '        });\n'
+        '    });\n',
+    )
+
+
+patch_gemini_recovery_callbacks()
 print("ChatAI TPIOS board overlay applied.")

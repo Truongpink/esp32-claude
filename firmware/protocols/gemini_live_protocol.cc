@@ -96,6 +96,7 @@ GeminiLiveProtocol::GeminiLiveProtocol(AudioService& audio)
 }
 GeminiLiveProtocol::~GeminiLiveProtocol() {
     CloseAudioChannel(false);
+    while (recovery_task_running_.load()) vTaskDelay(pdMS_TO_TICKS(10));
     if (event_group_) vEventGroupDelete(event_group_);
 }
 bool GeminiLiveProtocol::Start() { return true; }
@@ -106,13 +107,21 @@ bool GeminiLiveProtocol::IsAudioChannelOpened() const {
 }
 bool GeminiLiveProtocol::SendText(const std::string& text) {
     bool sent = false;
+    bool unavailable = false;
     {
         std::lock_guard<std::mutex> lock(websocket_send_mutex_);
-        if (!websocket_ || !websocket_->IsConnected() || !setup_complete_ || error_occurred_ || closing_)
-            return false;
-        sent = websocket_->Send(text);
+        unavailable = !websocket_ || !websocket_->IsConnected() || !setup_complete_ || error_occurred_ || closing_;
+        if (!unavailable) sent = websocket_->Send(text);
     }
-    if (!sent && !closing_) Fail("Gemini Live send failed");
+    if (unavailable) {
+        if (!closing_ && setup_complete_ && (listening_ || output_turn_started_) && StartRecovery("transport_unavailable"))
+            return false;
+        return false;
+    }
+    if (!sent && !closing_) {
+        if (setup_complete_ && (listening_ || output_turn_started_) && StartRecovery("send_failed")) return false;
+        Fail("Gemini Live send failed");
+    }
     return sent;
 }
 bool GeminiLiveProtocol::SendSetup() {
@@ -212,6 +221,8 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     }
     if (model_.rfind("models/", 0) != 0) model_ = "models/" + model_;
     error_occurred_ = false; closing_ = false; listening_ = false; output_turn_started_ = false;
+    if (!recovery_task_running_.load()) recovery_cancelled_ = false;
+    const uint32_t session_generation = session_generation_.fetch_add(1) + 1;
     output_samples_received_ = output_samples_queued_ = 0; output_buffer_rejects_ = 0;
     output_buffer_warning_logged_ = audio_chunk_reject_logged_ = false;
     setup_complete_ = false; last_server_error_.clear();
@@ -234,7 +245,8 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     // handshake URL. patch_wifi_portal.py redacts query strings from transport logs.
     binary_frame_warning_logged_ = false;
     large_message_diagnostic_logged_ = false;
-    websocket_->OnData([this](const char* data, size_t size, bool binary) {
+    websocket_->OnData([this, session_generation](const char* data, size_t size, bool binary) {
+        if (session_generation != session_generation_.load()) return;
         if (!size) {
             if (binary) {
                 if (!binary_frame_warning_logged_) {
@@ -316,20 +328,45 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         }
         last_incoming_time_ = std::chrono::steady_clock::now();
     });
-    websocket_->OnError([this](const NetworkError& error) {
-        if (!closing_) {
-            if (!setup_complete_) xEventGroupSetBits(event_group_, kSetupFailed);
-            const std::string detail = error.ToString();
-            WebAdminServer::AddGeminiDiagnosticLog("transport_error", detail);
-            Fail("Gemini Live transport error: " + detail);
-            WebAdminServer::SetGeminiRuntimeStatus("failed", TransportFailureStage(error.code),
-                                                   setup_complete_ ? "complete" : "failed",
-                                                   "inactive", detail.substr(0, 240));
-        }
-    });
-    websocket_->OnDisconnected([this]() {
+    websocket_->OnError([this, session_generation](const NetworkError& error) {
+        if (session_generation != session_generation_.load() || closing_) return;
         if (!setup_complete_) xEventGroupSetBits(event_group_, kSetupFailed);
-        setup_complete_ = false; listening_ = false; audio_service_.EnablePcmBridge(false); audio_service_.EnablePcmPlaybackMode(false); audio_service_.ClearPcmPlayback();
+        const std::string detail = error.ToString();
+        WebAdminServer::AddGeminiDiagnosticLog("transport_error", detail);
+        if (recovering_) {
+            Fail("Gemini Live reconnect transport error: " + detail);
+            return;
+        }
+        if (setup_complete_ && error.code != NetworkErrc::AuthRejected &&
+            (listening_ || output_turn_started_) && StartRecovery("transport_error")) return;
+        Fail("Gemini Live transport error: " + detail);
+        WebAdminServer::SetGeminiRuntimeStatus("failed", TransportFailureStage(error.code),
+                                               setup_complete_ ? "complete" : "failed",
+                                               "inactive", detail.substr(0, 240));
+    });
+    websocket_->OnDisconnected([this, session_generation]() {
+        if (session_generation != session_generation_.load()) return;
+        if (recovering_) {
+            if (!setup_complete_) xEventGroupSetBits(event_group_, kSetupFailed);
+            setup_complete_ = false; listening_ = false;
+            audio_service_.EnablePcmBridge(false);
+            audio_service_.EnablePcmPlaybackMode(false);
+            audio_service_.ClearPcmPlayback();
+            channel_open_notified_ = false;
+            return;
+        }
+        if (!closing_ && !error_occurred_ && setup_complete_ &&
+            (listening_ || output_turn_started_) && StartRecovery("websocket_disconnected")) {
+            setup_complete_ = false; listening_ = false;
+            audio_service_.EnablePcmBridge(false);
+            audio_service_.EnablePcmPlaybackMode(false);
+            audio_service_.ClearPcmPlayback();
+            channel_open_notified_ = false;
+            return;
+        }
+        if (!setup_complete_) xEventGroupSetBits(event_group_, kSetupFailed);
+        setup_complete_ = false; listening_ = false;
+        audio_service_.EnablePcmBridge(false); audio_service_.EnablePcmPlaybackMode(false); audio_service_.ClearPcmPlayback();
         if (!closing_ && !error_occurred_) {
             WebAdminServer::AddGeminiDiagnosticLog("websocket_disconnected", "WebSocket bị ngắt ngoài thao tác đóng chủ động.");
             WebAdminServer::SetGeminiRuntimeStatus("disconnected", "disconnected", "disconnected",
@@ -349,7 +386,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         WebAdminServer::SetGeminiRuntimeStatus("failed", TransportFailureStage(error.code),
                                                "not_started", "inactive",
                                                detail.substr(0, 240));
-        CloseAudioChannel(false);
+        CloseWebSocket();
         return false;
     }
     WebAdminServer::AddGeminiDiagnosticLog("websocket_connected", "WebSocket handshake thành công.");
@@ -359,7 +396,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         Fail("Could not send Gemini Live setup");
         WebAdminServer::SetGeminiRuntimeStatus("failed", "connected", "failed", "inactive",
                                                "Could not send Gemini Live setup");
-        CloseAudioChannel(false);
+        CloseWebSocket();
         return false;
     }
     WebAdminServer::SetGeminiRuntimeStatus("setup_waiting", "connected", "waiting", "inactive");
@@ -377,13 +414,13 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
                                                transport_connected ? "connected" : "disconnected",
                                                setup_failed ? "failed" : "timeout",
                                                "inactive", detail.substr(0, 240));
-        CloseAudioChannel(false);
+        CloseWebSocket();
         return false;
     }
     setup_complete_ = true;
     if (!audio_service_.EnablePcmPlaybackMode(true)) {
         Fail("Gemini PCM playback buffer allocation failed");
-        CloseAudioChannel(false);
+        CloseWebSocket();
         return false;
     }
     last_incoming_time_ = std::chrono::steady_clock::now();
@@ -394,6 +431,9 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
 }
 void GeminiLiveProtocol::CloseAudioChannel(bool send_goodbye) {
     (void)send_goodbye;
+    recovery_cancelled_ = true;
+    const bool was_recovering = recovering_.exchange(false);
+    if (event_group_) xEventGroupSetBits(event_group_, kSetupFailed);
     closing_ = true;
     listening_ = false;
     setup_complete_ = false;
@@ -404,15 +444,86 @@ void GeminiLiveProtocol::CloseAudioChannel(bool send_goodbye) {
     if (!error_occurred_) {
         WebAdminServer::SetGeminiRuntimeStatus("closed", "disconnected", "not_active", "inactive");
     }
-    if (channel_open_notified_.exchange(false) && on_audio_channel_closed_) on_audio_channel_closed_();
+    if ((channel_open_notified_.exchange(false) || was_recovering) && on_audio_channel_closed_) on_audio_channel_closed_();
+    CloseWebSocket();
+    api_key_.clear();
+}
+void GeminiLiveProtocol::CloseWebSocket() {
+    closing_ = true;
+    session_generation_.fetch_add(1);
     std::shared_ptr<WebSocket> socket;
     {
         std::lock_guard<std::mutex> lock(websocket_send_mutex_);
         socket = std::move(websocket_);
     }
     if (socket) socket->Close();
-    api_key_.clear();
 }
+
+bool GeminiLiveProtocol::StartRecovery(const std::string& reason) {
+    bool expected = false;
+    if (!recovery_task_running_.compare_exchange_strong(expected, true)) return recovering_.load();
+    if (!(listening_.load() || output_turn_started_.load())) {
+        recovery_task_running_ = false;
+        return false;
+    }
+
+    recovery_cancelled_ = false;
+    recovering_ = true;
+    resume_listening_after_recovery_ = true;
+    setup_complete_ = false;
+    listening_ = false;
+    audio_service_.EnablePcmBridge(false);
+    audio_service_.EnablePcmPlaybackMode(false);
+    audio_service_.ClearPcmPlayback();
+    channel_open_notified_ = false;
+    WebAdminServer::AddGeminiDiagnosticLog("reconnect_started", reason);
+    WebAdminServer::SetGeminiRuntimeStatus("recovering", "reconnecting", "pending", "inactive", reason);
+
+    if (xTaskCreate(&GeminiLiveProtocol::RecoveryTaskEntry, "gemini_reconnect", 8192, this, 3, nullptr) != pdPASS) {
+        recovering_ = false;
+        recovery_task_running_ = false;
+        channel_open_notified_ = true;
+        Fail("Gemini Live recovery task could not be created");
+        return false;
+    }
+    return true;
+}
+
+void GeminiLiveProtocol::RecoveryTaskEntry(void* arg) {
+    auto* self = static_cast<GeminiLiveProtocol*>(arg);
+    self->RecoveryTask();
+    self->recovery_task_running_ = false;
+    vTaskDelete(nullptr);
+}
+
+void GeminiLiveProtocol::RecoveryTask() {
+    constexpr TickType_t kRetryDelays[] = {pdMS_TO_TICKS(2000), pdMS_TO_TICKS(4000), pdMS_TO_TICKS(8000)};
+    vTaskDelay(pdMS_TO_TICKS(300));
+
+    for (size_t attempt = 0; attempt < 3; ++attempt) {
+        if (recovery_cancelled_) return;
+        CloseWebSocket();
+        vTaskDelay(kRetryDelays[attempt]);
+        if (recovery_cancelled_) return;
+
+        WebAdminServer::AddGeminiDiagnosticLog("reconnect_attempt", std::to_string(attempt + 1));
+        if (OpenAudioChannel() && IsAudioChannelOpened() && !recovery_cancelled_) {
+            recovering_ = false;
+            WebAdminServer::AddGeminiDiagnosticLog("reconnect_success", "Gemini Live session đã kết nối lại; tiếp tục ở trạng thái nghe.");
+            WebAdminServer::SetGeminiRuntimeStatus("ready", "connected", "complete", "active");
+            if (resume_listening_after_recovery_ && on_audio_channel_recovered_) on_audio_channel_recovered_();
+            return;
+        }
+    }
+
+    if (!recovery_cancelled_) {
+        recovering_ = false;
+        error_occurred_ = false;
+        Fail("Gemini Live connection was lost; automatic recovery failed after 3 attempts");
+    }
+    recovering_ = false;
+}
+
 void GeminiLiveProtocol::SendStartListening(ListeningMode mode) {
     (void)mode;
     if (IsAudioChannelOpened()) {
@@ -422,6 +533,7 @@ void GeminiLiveProtocol::SendStartListening(ListeningMode mode) {
     }
 }
 void GeminiLiveProtocol::SendStopListening() {
+    if (recovering_) { CloseAudioChannel(false); return; }
     if (!IsAudioChannelOpened()) { listening_ = false; return; }
     ProcessPending(); listening_ = false; audio_service_.EnablePcmBridge(false); SendAudioStreamEnd();
     WebAdminServer::SetGeminiRuntimeStatus("ready", "connected", "complete", "active");
@@ -719,5 +831,5 @@ void GeminiLiveProtocol::Fail(const std::string& message) {
     WebAdminServer::SetGeminiRuntimeStatus("failed", "error",
                                            setup_complete_ ? "complete" : "failed",
                                            "inactive", message.substr(0, 240));
-    if (on_network_error_) on_network_error_(message.substr(0, 240));
+    if (!recovering_ && on_network_error_) on_network_error_(message.substr(0, 240));
 }

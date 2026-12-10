@@ -5,6 +5,8 @@
 #include <web_socket.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/event_groups.h>
+#include <freertos/task.h>
+#include <cstdint>
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -22,6 +24,7 @@ public:
     void SendStopListening() override;
     void SendAbortSpeaking(AbortReason reason) override;
     void SendWakeWordDetected(const std::string& wake_word) override;
+    bool IsRecovering() const override { return recovering_.load(); }
 private:
     static constexpr EventBits_t kSetupComplete = BIT0;
     static constexpr EventBits_t kSetupFailed = BIT1;
@@ -32,7 +35,10 @@ private:
     EventGroupHandle_t event_group_ = nullptr;
     std::atomic<bool> setup_complete_{false}, listening_{false}, closing_{false};
     std::atomic<bool> channel_open_notified_{false};
-    bool output_turn_started_ = false;
+    std::atomic<bool> recovering_{false}, recovery_cancelled_{false}, recovery_task_running_{false};
+    std::atomic<bool> resume_listening_after_recovery_{false};
+    std::atomic<uint32_t> session_generation_{0};
+    std::atomic<bool> output_turn_started_{false};
     size_t output_samples_received_ = 0;
     size_t output_samples_queued_ = 0;
     uint32_t output_buffer_rejects_ = 0;
@@ -43,6 +49,10 @@ private:
     std::string api_key_, model_, system_instruction_, last_server_error_;
     bool SendText(const std::string& text) override;
     bool SendSetup();
+    bool StartRecovery(const std::string& reason);
+    static void RecoveryTaskEntry(void* arg);
+    void RecoveryTask();
+    void CloseWebSocket();
     bool SendAudioChunk(const int16_t* samples, size_t count);
     bool SendAudioStreamEnd();
     void HandleServerMessage(const cJSON* root);
