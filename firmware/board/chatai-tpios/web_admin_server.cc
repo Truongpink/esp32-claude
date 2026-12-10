@@ -38,6 +38,8 @@
 #include <vector>
 #include <utility>
 #include <cstring>
+#include <cerrno>
+#include <lwip/sockets.h>
 #include <deque>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -96,6 +98,10 @@ struct AssetsUploadDiagnosticState {
     uint32_t consecutive_timeouts = 0;
     uint32_t max_consecutive_timeouts = 0;
     int last_recv_result = 0;
+    int last_recv_errno = 0;
+    int last_recv_socket_error = 0;
+    int last_recv_socket_fd = -1;
+    std::string last_recv_error_class = "none";
     uint64_t started_ms = 0;
     uint64_t last_receive_ms = 0;
     uint64_t receive_gap_ms = 0;
@@ -145,12 +151,18 @@ void SetAssetsUploadDiagnosticStage(const char* stage) {
     assets_upload_diag.stage = stage ? stage : "unknown";
 }
 
-void RecordAssetsUploadReceive(size_t received, size_t written, int recv_result, bool timeout) {
+void RecordAssetsUploadReceive(size_t received, size_t written, int recv_result, bool timeout,
+                               int recv_errno = 0, int socket_error = 0, int socket_fd = -1) {
     const uint64_t now_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
     std::lock_guard<std::mutex> lock(assets_upload_diag_mutex);
     assets_upload_diag.bytes_received = received;
     assets_upload_diag.bytes_written = written;
     assets_upload_diag.last_recv_result = recv_result;
+    assets_upload_diag.last_recv_errno = recv_errno;
+    assets_upload_diag.last_recv_socket_error = socket_error;
+    assets_upload_diag.last_recv_socket_fd = socket_fd;
+    assets_upload_diag.last_recv_error_class = timeout ? "timeout" :
+        (recv_result == 0 ? "peer_closed" : (recv_result < 0 ? "socket_error" : "data"));
     if (timeout) {
         ++assets_upload_diag.recv_timeout_count;
         ++assets_upload_diag.consecutive_timeouts;
@@ -1915,6 +1927,10 @@ esp_err_t AssetsUploadDiagnosticsHandler(httpd_req_t* req) {
     cJSON_AddNumberToObject(root, "recv_timeout_count", snapshot.recv_timeout_count);
     cJSON_AddNumberToObject(root, "max_consecutive_timeouts", snapshot.max_consecutive_timeouts);
     cJSON_AddNumberToObject(root, "last_recv_result", snapshot.last_recv_result);
+    cJSON_AddNumberToObject(root, "last_recv_errno", snapshot.last_recv_errno);
+    cJSON_AddNumberToObject(root, "last_recv_socket_error", snapshot.last_recv_socket_error);
+    cJSON_AddNumberToObject(root, "last_recv_socket_fd", snapshot.last_recv_socket_fd);
+    cJSON_AddStringToObject(root, "last_recv_error_class", snapshot.last_recv_error_class.c_str());
     cJSON_AddNumberToObject(root, "elapsed_ms", static_cast<double>(elapsed_ms));
     cJSON_AddNumberToObject(root, "last_receive_age_ms", static_cast<double>(last_receive_age_ms));
     cJSON_AddNumberToObject(root, "receive_gap_ms", static_cast<double>(snapshot.receive_gap_ms));
@@ -2017,9 +2033,22 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
         while (received < wanted) {
             const int n = httpd_req_recv(req,
                 reinterpret_cast<char*>(buffer.data() + received), wanted - received);
+            // Capture errno before logging or diagnostic helpers can overwrite it.
+            const int recv_errno = n < 0 ? errno : 0;
+            int recv_socket_fd = -1;
+            int recv_socket_error = 0;
+            if (n < 0 && n != HTTPD_SOCK_ERR_TIMEOUT) {
+                recv_socket_fd = httpd_req_to_sockfd(req);
+                if (recv_socket_fd >= 0) {
+                    socklen_t option_length = sizeof(recv_socket_error);
+                    (void)getsockopt(recv_socket_fd, SOL_SOCKET, SO_ERROR,
+                                     &recv_socket_error, &option_length);
+                }
+            }
             if (n == HTTPD_SOCK_ERR_TIMEOUT) {
                 ++consecutive_timeouts;
-                RecordAssetsUploadReceive(bytes_received, written, n, true);
+                RecordAssetsUploadReceive(bytes_received, written, n, true,
+                                           recv_errno, recv_socket_error, recv_socket_fd);
                 if (consecutive_timeouts <= kMaxConsecutiveRecvTimeouts) {
                     if (consecutive_timeouts == 1) {
                         ESP_LOGW(TAG, "Assets receive paused; retrying timeout (received=%u/%u)",
@@ -2052,7 +2081,8 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
                 ESP_LOGE(TAG, "Assets client disconnected/recv failed: recv=%d received=%u/%u written=%u",
                          n, static_cast<unsigned>(bytes_received),
                          static_cast<unsigned>(image_size), static_cast<unsigned>(written));
-                RecordAssetsUploadReceive(bytes_received, written, n, false);
+                RecordAssetsUploadReceive(bytes_received, written, n, false,
+                                           recv_errno, recv_socket_error, recv_socket_fd);
                 FinishAssetsUploadDiagnostic("receive_error", "receive", "ESP_FAIL (HTTP session closed)",
                                              bytes_received, written);
                 return ESP_FAIL;
