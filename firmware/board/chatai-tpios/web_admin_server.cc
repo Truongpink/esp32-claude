@@ -1814,25 +1814,46 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
             return ESP_OK;
         }
     }
-    esp_err_t result = esp_partition_erase_range(partition, target_offset, kAssetsSlotSize);
-    if (result != ESP_OK) {
-        ESP_LOGE(TAG, "Assets inactive-slot erase failed: %s", esp_err_to_name(result));
-        SendError(req, "500 Internal Server Error", "Không thể xóa slot dự phòng; slot đang hoạt động không bị thay đổi."); return ESP_OK;
-    }
-    std::vector<uint8_t> buffer(4096); size_t remaining = image_size, written = 0;
+    // Receive each 4 KiB block before erasing its destination sector.
+    // Erasing the entire 4 MiB slot before the first recv() stalls the TCP
+    // receive window while iPhone is uploading, which makes XHR progress stop
+    // near the beginning of the transfer.
+    constexpr size_t kAssetsEraseBlock = 4096;
+    std::vector<uint8_t> buffer(kAssetsEraseBlock);
+    size_t remaining = image_size, written = 0;
     while (remaining > 0) {
         const size_t wanted = std::min(remaining, buffer.size());
-        const int n = httpd_req_recv(req, reinterpret_cast<char*>(buffer.data()), wanted);
-        if (n <= 0) {
-            ESP_LOGE(TAG, "Assets upload interrupted after %u bytes", static_cast<unsigned>(written));
-            SendError(req, "400 Bad Request", "Tải Assets bị gián đoạn; slot đang hoạt động vẫn được giữ nguyên."); return ESP_OK;
+        size_t received = 0;
+        while (received < wanted) {
+            const int n = httpd_req_recv(req,
+                reinterpret_cast<char*>(buffer.data() + received), wanted - received);
+            if (n <= 0) {
+                ESP_LOGE(TAG, "Assets upload interrupted after %u bytes (block %u/%u)",
+                         static_cast<unsigned>(written + received),
+                         static_cast<unsigned>(written), static_cast<unsigned>(image_size));
+                SendError(req, "400 Bad Request", "Tải Assets bị gián đoạn; slot đang hoạt động vẫn được giữ nguyên."); return ESP_OK;
+            }
+            received += static_cast<size_t>(n);
         }
-        result = esp_partition_write(partition, target_offset + written, buffer.data(), static_cast<size_t>(n));
+
+        // Both offset and erase size are sector-aligned. The final partial
+        // block still erases its complete 4 KiB sector before programming it.
+        const size_t erase_size = ((wanted + kAssetsEraseBlock - 1) / kAssetsEraseBlock) * kAssetsEraseBlock;
+        esp_err_t result = esp_partition_erase_range(
+            partition, target_offset + written, erase_size);
+        if (result != ESP_OK) {
+            ESP_LOGE(TAG, "Assets inactive-slot sector erase failed at %u: %s",
+                     static_cast<unsigned>(written), esp_err_to_name(result));
+            SendError(req, "500 Internal Server Error", "Không thể xóa sector của slot dự phòng; slot đang hoạt động không bị thay đổi."); return ESP_OK;
+        }
+
+        result = esp_partition_write(partition, target_offset + written, buffer.data(), wanted);
         if (result != ESP_OK) {
             ESP_LOGE(TAG, "Assets write failed at %u: %s", static_cast<unsigned>(written), esp_err_to_name(result));
             SendError(req, "500 Internal Server Error", "Không thể ghi Assets vào slot dự phòng; slot đang hoạt động vẫn được giữ nguyên."); return ESP_OK;
         }
-        written += static_cast<size_t>(n); remaining -= static_cast<size_t>(n);
+        written += wanted;
+        remaining -= wanted;
     }
     if (!ValidateAssetsSlot(partition, target, true, image_size)) {
         ESP_LOGE(TAG, "Assets validation failed for slot %c", target == 0 ? 'A' : 'B');
