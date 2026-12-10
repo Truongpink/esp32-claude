@@ -1777,6 +1777,7 @@ esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
 }
 
 esp_err_t AssetsUploadHandler(httpd_req_t* req) {
+    const int64_t upload_started_us = esp_timer_get_time();
     if (!IsSameOrigin(req)) { SendError(req, "403 Forbidden", "Cross-origin request rejected"); return ESP_OK; }
     const size_t image_size = req->content_len > 0 ? static_cast<size_t>(req->content_len) : 0;
     if (image_size < 64 || image_size > kAssetsSlotSize) {
@@ -1791,81 +1792,172 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
     if (!partition || partition->size < 2 * kAssetsSlotSize) {
         SendError(req, "503 Service Unavailable", "Không tìm thấy Assets partition 8 MiB hỗ trợ A/B."); return ESP_OK;
     }
+
+    // Validate the selected slot once. Only scan the fallback slot when the
+    // selected slot is invalid; the previous flow redundantly rescanned slot A
+    // and sometimes slot B before it had received the request body.
     uint8_t active = ReadAssetsActiveSlot();
-    // Match the boot-time fallback in Assets::FindPartition(): if the NVS
-    // selected slot is damaged but the opposite slot is intact, never erase
-    // the slot that the running firmware is actually using.
-    if (!ValidateAssetsSlot(partition, active, false) &&
-        ValidateAssetsSlot(partition, static_cast<uint8_t>(1 - active), false)) {
-        active = static_cast<uint8_t>(1 - active);
-    }
-    const uint8_t target = static_cast<uint8_t>(1 - active);
-    const size_t target_offset = static_cast<size_t>(target) * kAssetsSlotSize;
-    // If the current image is a legacy full-partition pack larger than 4 MiB,
-    // slot B overlaps it. Refuse before erasing anything rather than corrupting
-    // the currently mounted legacy assets.
-    if (!ValidateAssetsSlot(partition, 0, false) &&
-        !ValidateAssetsSlot(partition, 1, false)) {
-        uint32_t legacy_header[3]{};
-        if (esp_partition_read(partition, 0, legacy_header, sizeof(legacy_header)) == ESP_OK &&
-            legacy_header[2] > 0 && 12ULL + legacy_header[2] > kAssetsSlotSize &&
-            12ULL + legacy_header[2] <= partition->size) {
-            SendError(req, "409 Conflict", "Assets legacy hiện tại dùng quá 4 MiB; không thể chia slot A/B an toàn bằng OTA. Không có Flash nào bị thay đổi.");
-            return ESP_OK;
+    const uint8_t selected_slot = active;
+    const bool selected_valid = ValidateAssetsSlot(partition, active, false);
+    if (!selected_valid) {
+        const uint8_t fallback = static_cast<uint8_t>(1 - active);
+        const bool fallback_valid = ValidateAssetsSlot(partition, fallback, false);
+        if (fallback_valid) {
+            active = fallback;
+            ESP_LOGW(TAG, "Assets selected slot %c invalid; preserving fallback slot %c",
+                     selected_slot == 0 ? 'A' : 'B', active == 0 ? 'A' : 'B');
+        } else {
+            // If neither logical slot is valid, protect a legacy full-partition
+            // image before writing slot B, which would overlap a legacy image >4 MiB.
+            uint32_t legacy_header[3]{};
+            if (esp_partition_read(partition, 0, legacy_header, sizeof(legacy_header)) == ESP_OK &&
+                legacy_header[2] > 0 && 12ULL + legacy_header[2] > kAssetsSlotSize &&
+                12ULL + legacy_header[2] <= partition->size) {
+                SendError(req, "409 Conflict", "Assets legacy hiện tại dùng quá 4 MiB; không thể chia slot A/B an toàn bằng OTA. Không có Flash nào bị thay đổi.");
+                return ESP_OK;
+            }
+            ESP_LOGW(TAG, "Assets A/B preflight: neither logical slot passed validation");
         }
     }
-    // Receive each 4 KiB block before erasing its destination sector.
-    // Erasing the entire 4 MiB slot before the first recv() stalls the TCP
-    // receive window while iPhone is uploading, which makes XHR progress stop
-    // near the beginning of the transfer.
+
+    const uint8_t target = static_cast<uint8_t>(1 - active);
+    const size_t target_offset = static_cast<size_t>(target) * kAssetsSlotSize;
+    const uint64_t preflight_ms =
+        static_cast<uint64_t>((esp_timer_get_time() - upload_started_us) / 1000);
+    ESP_LOGI(TAG, "Assets upload begin: size=%u active=%c target=%c preflight=%llu ms free_heap=%u largest_block=%u",
+             static_cast<unsigned>(image_size), active == 0 ? 'A' : 'B',
+             target == 0 ? 'A' : 'B',
+             static_cast<unsigned long long>(preflight_ms),
+             static_cast<unsigned>(esp_get_free_heap_size()),
+             static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)));
+
+    // Receive each complete 4 KiB block before erasing its destination sector.
     constexpr size_t kAssetsEraseBlock = 4096;
+    constexpr size_t kAssetsLogInterval = 256 * 1024;
+    constexpr unsigned kMaxConsecutiveRecvTimeouts = 12; // HTTPD default recv timeout is 5 s.
     std::vector<uint8_t> buffer(kAssetsEraseBlock);
-    size_t remaining = image_size, written = 0;
+    size_t remaining = image_size, written = 0, bytes_received = 0;
+    size_t next_log_at = kAssetsLogInterval;
+    unsigned consecutive_timeouts = 0;
     while (remaining > 0) {
         const size_t wanted = std::min(remaining, buffer.size());
         size_t received = 0;
         while (received < wanted) {
             const int n = httpd_req_recv(req,
                 reinterpret_cast<char*>(buffer.data() + received), wanted - received);
-            if (n <= 0) {
-                ESP_LOGE(TAG, "Assets upload interrupted after %u bytes (block %u/%u)",
-                         static_cast<unsigned>(written + received),
-                         static_cast<unsigned>(written), static_cast<unsigned>(image_size));
-                SendError(req, "400 Bad Request", "Tải Assets bị gián đoạn; slot đang hoạt động vẫn được giữ nguyên."); return ESP_OK;
+            if (n == HTTPD_SOCK_ERR_TIMEOUT) {
+                ++consecutive_timeouts;
+                if (consecutive_timeouts <= kMaxConsecutiveRecvTimeouts) {
+                    if (consecutive_timeouts == 1) {
+                        ESP_LOGW(TAG, "Assets receive paused; retrying timeout (received=%u/%u)",
+                                 static_cast<unsigned>(bytes_received),
+                                 static_cast<unsigned>(image_size));
+                    }
+                    continue;
+                }
+
+                char message[192]{};
+                std::snprintf(message, sizeof(message),
+                    "Timeout khi nhận Assets: đã nhận %u/%u byte, đã ghi %u byte. Slot hoạt động %c chưa thay đổi.",
+                    static_cast<unsigned>(bytes_received),
+                    static_cast<unsigned>(image_size),
+                    static_cast<unsigned>(written),
+                    active == 0 ? 'A' : 'B');
+                ESP_LOGE(TAG, "Assets receive timeout after %u/%u bytes; written=%u; total=%llu ms",
+                         static_cast<unsigned>(bytes_received),
+                         static_cast<unsigned>(image_size),
+                         static_cast<unsigned>(written),
+                         static_cast<unsigned long long>((esp_timer_get_time() - upload_started_us) / 1000));
+                SendError(req, "408 Request Timeout", message);
+                return ESP_FAIL;
             }
+            if (n <= 0) {
+                ESP_LOGE(TAG, "Assets client disconnected/recv failed: recv=%d received=%u/%u written=%u",
+                         n, static_cast<unsigned>(bytes_received),
+                         static_cast<unsigned>(image_size), static_cast<unsigned>(written));
+                return ESP_FAIL;
+            }
+
+            consecutive_timeouts = 0;
             received += static_cast<size_t>(n);
+            bytes_received += static_cast<size_t>(n);
+            if (bytes_received >= next_log_at) {
+                ESP_LOGI(TAG, "Assets receive progress: received=%u/%u written=%u",
+                         static_cast<unsigned>(bytes_received),
+                         static_cast<unsigned>(image_size),
+                         static_cast<unsigned>(written));
+                next_log_at += kAssetsLogInterval;
+            }
         }
 
-        // Both offset and erase size are sector-aligned. The final partial
-        // block still erases its complete 4 KiB sector before programming it.
+        // Offset and erase size are sector-aligned; the last partial block
+        // still erases its complete 4 KiB sector before programming.
         const size_t erase_size = ((wanted + kAssetsEraseBlock - 1) / kAssetsEraseBlock) * kAssetsEraseBlock;
         esp_err_t result = esp_partition_erase_range(
             partition, target_offset + written, erase_size);
         if (result != ESP_OK) {
-            ESP_LOGE(TAG, "Assets inactive-slot sector erase failed at %u: %s",
+            ESP_LOGE(TAG, "Assets inactive-slot erase failed: offset=%u received=%u written=%u err=%s",
+                     static_cast<unsigned>(written), static_cast<unsigned>(bytes_received),
                      static_cast<unsigned>(written), esp_err_to_name(result));
-            SendError(req, "500 Internal Server Error", "Không thể xóa sector của slot dự phòng; slot đang hoạt động không bị thay đổi."); return ESP_OK;
+            SendError(req, "500 Internal Server Error", "Không thể xóa sector slot dự phòng; slot hoạt động chưa thay đổi.");
+            return ESP_FAIL;
         }
 
         result = esp_partition_write(partition, target_offset + written, buffer.data(), wanted);
         if (result != ESP_OK) {
-            ESP_LOGE(TAG, "Assets write failed at %u: %s", static_cast<unsigned>(written), esp_err_to_name(result));
-            SendError(req, "500 Internal Server Error", "Không thể ghi Assets vào slot dự phòng; slot đang hoạt động vẫn được giữ nguyên."); return ESP_OK;
+            ESP_LOGE(TAG, "Assets inactive-slot write failed: offset=%u received=%u written=%u err=%s",
+                     static_cast<unsigned>(written), static_cast<unsigned>(bytes_received),
+                     static_cast<unsigned>(written), esp_err_to_name(result));
+            SendError(req, "500 Internal Server Error", "Không thể ghi Assets vào slot dự phòng; slot hoạt động chưa thay đổi.");
+            return ESP_FAIL;
         }
         written += wanted;
         remaining -= wanted;
     }
+
+    const uint64_t receive_write_ms =
+        static_cast<uint64_t>((esp_timer_get_time() - upload_started_us) / 1000);
+    ESP_LOGI(TAG, "Assets body complete: received=%u written=%u total=%u elapsed=%llu ms",
+             static_cast<unsigned>(bytes_received), static_cast<unsigned>(written),
+             static_cast<unsigned>(image_size),
+             static_cast<unsigned long long>(receive_write_ms));
+
+    const int64_t validation_started_us = esp_timer_get_time();
+    ESP_LOGI(TAG, "Assets validation started: slot=%c size=%u",
+             target == 0 ? 'A' : 'B', static_cast<unsigned>(image_size));
     if (!ValidateAssetsSlot(partition, target, true, image_size)) {
-        ESP_LOGE(TAG, "Assets validation failed for slot %c", target == 0 ? 'A' : 'B');
-        SendError(req, "422 Unprocessable Content", "Assets BIN không hợp lệ hoặc thiếu mn6_en/bốn câu Lily. Slot đang hoạt động chưa thay đổi."); return ESP_OK;
+        ESP_LOGE(TAG, "Assets validation failed: slot=%c received=%u written=%u validation_ms=%llu free_heap=%u largest_block=%u",
+                 target == 0 ? 'A' : 'B',
+                 static_cast<unsigned>(bytes_received), static_cast<unsigned>(written),
+                 static_cast<unsigned long long>((esp_timer_get_time() - validation_started_us) / 1000),
+                 static_cast<unsigned>(esp_get_free_heap_size()),
+                 static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)));
+        SendError(req, "422 Unprocessable Content", "ESP32 đã nhận và ghi đủ Assets nhưng kiểm tra checksum/index/mn6_en/bốn câu Lily thất bại. Slot hoạt động chưa thay đổi.");
+        return ESP_OK;
     }
+    const uint64_t validation_ms =
+        static_cast<uint64_t>((esp_timer_get_time() - validation_started_us) / 1000);
+    ESP_LOGI(TAG, "Assets validation passed: slot=%c elapsed=%llu ms",
+             target == 0 ? 'A' : 'B', static_cast<unsigned long long>(validation_ms));
+
     if (!WriteAssetsActiveSlot(target)) {
-        SendError(req, "500 Internal Server Error", "Không thể chuyển active slot trong NVS; slot cũ vẫn được giữ."); return ESP_OK;
+        ESP_LOGE(TAG, "Assets NVS active-slot switch failed: old=%c target=%c",
+                 active == 0 ? 'A' : 'B', target == 0 ? 'A' : 'B');
+        SendError(req, "500 Internal Server Error", "Không thể xác nhận active slot trong NVS; slot hoạt động cũ vẫn được giữ.");
+        return ESP_OK;
     }
+    ESP_LOGI(TAG, "Assets active slot committed: old=%c new=%c total=%llu ms",
+             active == 0 ? 'A' : 'B', target == 0 ? 'A' : 'B',
+             static_cast<unsigned long long>((esp_timer_get_time() - upload_started_us) / 1000));
+
     cJSON* response = cJSON_CreateObject();
     cJSON_AddStringToObject(response, "message", "Assets BIN đã được ghi vào slot dự phòng, xác minh checksum/model thành công và chọn làm slot hoạt động. ESP32 đang khởi động lại.");
     cJSON_AddStringToObject(response, "active_slot", target == 0 ? "A" : "B");
-    cJSON_AddNumberToObject(response, "bytes", static_cast<double>(written));
+    cJSON_AddNumberToObject(response, "bytes_received", static_cast<double>(bytes_received));
+    cJSON_AddNumberToObject(response, "bytes_written", static_cast<double>(written));
+    cJSON_AddNumberToObject(response, "preflight_ms", static_cast<double>(preflight_ms));
+    cJSON_AddNumberToObject(response, "receive_write_ms", static_cast<double>(receive_write_ms));
+    cJSON_AddNumberToObject(response, "validation_ms", static_cast<double>(validation_ms));
     SendJson(req, response);
     vTaskDelay(pdMS_TO_TICKS(900)); esp_restart(); return ESP_OK;
 }
