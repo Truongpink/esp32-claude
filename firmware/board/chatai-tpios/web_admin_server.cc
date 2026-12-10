@@ -132,13 +132,9 @@ bool ValidateAssetsSlot(const esp_partition_t* partition, uint8_t slot,
             std::memcpy(&file_size, e + 32, 4); std::memcpy(&relative, e + 36, 4);
             if (wanted != name) continue;
             if (relative > payload - table_size ||
-                file_size > payload - table_size - relative ||
-                file_size + 2 > payload - table_size - relative) return false;
-            uint8_t magic[2]{};
+                file_size > payload - table_size - relative) return false;
             offset = base + 12 + table_size + relative;
-            if (esp_partition_read(partition, offset, magic, 2) != ESP_OK ||
-                magic[0] != 'Z' || magic[1] != 'Z') return false;
-            offset += 2; size = file_size; return true;
+            size = file_size; return true;
         }
         return false;
     };
@@ -171,11 +167,10 @@ bool ValidateAssetsSlot(const esp_partition_t* partition, uint8_t slot,
     const bool has_model = cJSON_IsString(srmodels) &&
         locate(srmodels->valuestring, model_size, model_offset) && model_size >= 36;
     cJSON_Delete(index);
-    if (!phrases_ok || !has_model) return false;
-    uint8_t model_header[512]{};
-    const size_t n = std::min(sizeof(model_header), static_cast<size_t>(model_size));
-    if (esp_partition_read(partition, model_offset, model_header, n) != ESP_OK) return false;
-    return std::string(reinterpret_cast<const char*>(model_header), n).find("mn6_en") != std::string::npos;
+    // The packed srmodels payload is binary; its first bytes do not reliably
+    // contain the model's textual name. The build step verifies mn6_en exists,
+    // while runtime diagnostics verify whether ESP-SR actually loaded it.
+    return phrases_ok && has_model;
 }
 uint8_t ReadWakeWordSetting(const char* key) {
     nvs_handle_t handle{}; uint8_t value = 1;
