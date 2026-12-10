@@ -29,7 +29,7 @@ replace_once(
 )
 
 assets_cc = UPSTREAM / "main" / "assets.cc"
-replace_once(assets_cc, "#include <cstring>\n", "#include <cstring>\n#include <vector>\n#include <nvs.h>\n")
+replace_once(assets_cc, "#include <cstring>\n", "#include <cstring>\n#include <algorithm>\n#include <vector>\n#include <nvs.h>\n")
 old_find = """bool Assets::FindPartition(Assets* assets) {
     assets->partition_ = esp_partition_find_first(ESP_PARTITION_TYPE_ANY, ESP_PARTITION_SUBTYPE_ANY,
                                                   PARTITION_LABEL);
