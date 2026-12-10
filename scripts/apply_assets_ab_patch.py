@@ -68,7 +68,7 @@ bool ValidateChatAiAssetsSlot(const esp_partition_t* base, uint8_t slot) {
     uint32_t checksum = 0;
     size_t consumed = 0;
     while (consumed < payload_size) {
-        const size_t count = std::min(sizeof(buffer), payload_size - consumed);
+        const size_t count = std::min<size_t>(sizeof(buffer), static_cast<size_t>(payload_size) - consumed);
         if (esp_partition_read(base, offset + sizeof(header) + consumed, buffer, count) != ESP_OK) {
             return false;
         }
