@@ -2017,22 +2017,57 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
              static_cast<unsigned>(esp_get_free_heap_size()),
              static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)));
 
-    // Receive each complete 4 KiB block before erasing its destination sector.
+    // Receive the complete BIN into PSRAM before touching Flash. Keeping HTTP
+    // reception separate from sector erase/programming avoids holding the
+    // request socket open while Flash operations run.
     constexpr size_t kAssetsEraseBlock = 4096;
     constexpr size_t kAssetsLogInterval = 256 * 1024;
     constexpr unsigned kMaxConsecutiveRecvTimeouts = 12; // HTTPD default recv timeout is 5 s.
-    std::vector<uint8_t> buffer(kAssetsEraseBlock);
-    size_t remaining = image_size, written = 0, bytes_received = 0;
+    struct AssetsPsramBuffer {
+        uint8_t* data;
+        ~AssetsPsramBuffer() { if (data) heap_caps_free(data); }
+    } upload_storage{
+        static_cast<uint8_t*>(heap_caps_malloc(image_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT))
+    };
+    if (!upload_storage.data) {
+        ESP_LOGE(TAG, "Assets upload cannot allocate PSRAM staging buffer: size=%u free_psram=%u largest_psram_block=%u",
+                 static_cast<unsigned>(image_size),
+                 static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)),
+                 static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+        FinishAssetsUploadDiagnostic("psram_allocation_failed", "preflight", "ESP_OK", 0, 0);
+        SendError(req, "503 Service Unavailable",
+                  "Không đủ PSRAM để nhận trọn BIN an toàn. Flash và slot Assets đang hoạt động chưa bị thay đổi.");
+        return ESP_OK;
+    }
+
+    // SPI flash programming uses an internal-RAM source buffer. Allocate it
+    // explicitly instead of passing a PSRAM pointer to esp_partition_write().
+    struct AssetsInternalBuffer {
+        uint8_t* data;
+        ~AssetsInternalBuffer() { if (data) heap_caps_free(data); }
+    } flash_storage{
+        static_cast<uint8_t*>(heap_caps_malloc(kAssetsEraseBlock, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT))
+    };
+    if (!flash_storage.data) {
+        ESP_LOGE(TAG, "Assets upload cannot allocate internal Flash staging buffer");
+        FinishAssetsUploadDiagnostic("flash_buffer_allocation_failed", "preflight", "ESP_OK", 0, 0);
+        SendError(req, "503 Service Unavailable",
+                  "Không đủ RAM nội bộ để ghi Assets an toàn. Flash và slot đang hoạt động chưa bị thay đổi.");
+        return ESP_OK;
+    }
+
+    size_t remaining = image_size, bytes_received = 0, written = 0;
     size_t next_log_at = kAssetsLogInterval;
     size_t next_flash_log_at = kAssetsLogInterval;
     unsigned consecutive_timeouts = 0;
     SetAssetsUploadDiagnosticStage("receive");
     while (remaining > 0) {
-        const size_t wanted = std::min(remaining, buffer.size());
+        const size_t wanted = std::min(remaining, kAssetsEraseBlock);
         size_t received = 0;
         while (received < wanted) {
             const int n = httpd_req_recv(req,
-                reinterpret_cast<char*>(buffer.data() + received), wanted - received);
+                reinterpret_cast<char*>(upload_storage.data + bytes_received),
+                wanted - received);
             // Capture errno before logging or diagnostic helpers can overwrite it.
             const int recv_errno = n < 0 ? errno : 0;
             int recv_socket_fd = -1;
@@ -2047,7 +2082,7 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
             }
             if (n == HTTPD_SOCK_ERR_TIMEOUT) {
                 ++consecutive_timeouts;
-                RecordAssetsUploadReceive(bytes_received, written, n, true,
+                RecordAssetsUploadReceive(bytes_received, 0, n, true,
                                            recv_errno, recv_socket_error, recv_socket_fd);
                 if (consecutive_timeouts <= kMaxConsecutiveRecvTimeouts) {
                     if (consecutive_timeouts == 1) {
@@ -2060,51 +2095,54 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
 
                 char message[192]{};
                 std::snprintf(message, sizeof(message),
-                    "Timeout khi nhận Assets: đã nhận %u/%u byte, đã ghi %u byte. Slot hoạt động %c chưa thay đổi.",
+                    "Timeout khi nhận Assets: đã nhận %u/%u byte. Slot hoạt động %c chưa thay đổi.",
                     static_cast<unsigned>(bytes_received),
                     static_cast<unsigned>(image_size),
-                    static_cast<unsigned>(written),
                     active == 0 ? 'A' : 'B');
-                ESP_LOGE(TAG, "Assets receive timeout after %u/%u bytes; written=%u; total=%llu ms",
+                ESP_LOGE(TAG, "Assets receive timeout after %u/%u bytes; total=%llu ms",
                          static_cast<unsigned>(bytes_received),
                          static_cast<unsigned>(image_size),
-                         static_cast<unsigned>(written),
                          static_cast<unsigned long long>((esp_timer_get_time() - upload_started_us) / 1000));
-                // ESP-IDF v6.1 requires a handler to return an error after a failed recv;
-                // ESP_FAIL closes this incomplete HTTP request session after the 408 attempt.
                 FinishAssetsUploadDiagnostic("receive_timeout", "receive", "ESP_FAIL (HTTP session closed)",
-                                             bytes_received, written);
+                                             bytes_received, 0);
                 SendError(req, "408 Request Timeout", message);
                 return ESP_FAIL;
             }
             if (n <= 0) {
-                ESP_LOGE(TAG, "Assets client disconnected/recv failed: recv=%d received=%u/%u written=%u",
+                ESP_LOGE(TAG, "Assets client disconnected/recv failed: recv=%d received=%u/%u",
                          n, static_cast<unsigned>(bytes_received),
-                         static_cast<unsigned>(image_size), static_cast<unsigned>(written));
-                RecordAssetsUploadReceive(bytes_received, written, n, false,
+                         static_cast<unsigned>(image_size));
+                RecordAssetsUploadReceive(bytes_received, 0, n, false,
                                            recv_errno, recv_socket_error, recv_socket_fd);
                 FinishAssetsUploadDiagnostic("receive_error", "receive", "ESP_FAIL (HTTP session closed)",
-                                             bytes_received, written);
+                                             bytes_received, 0);
                 return ESP_FAIL;
             }
 
             consecutive_timeouts = 0;
             received += static_cast<size_t>(n);
             bytes_received += static_cast<size_t>(n);
-            RecordAssetsUploadReceive(bytes_received, written, n, false);
+            RecordAssetsUploadReceive(bytes_received, 0, n, false);
             if (bytes_received >= next_log_at) {
-                ESP_LOGI(TAG, "Assets receive progress: received=%u/%u written=%u",
+                ESP_LOGI(TAG, "Assets receive progress: received=%u/%u; Flash unchanged",
                          static_cast<unsigned>(bytes_received),
-                         static_cast<unsigned>(image_size),
-                         static_cast<unsigned>(written));
+                         static_cast<unsigned>(image_size));
                 next_log_at += kAssetsLogInterval;
             }
         }
+        remaining -= received;
+    }
 
-        // Offset and erase size are sector-aligned; the last partial block
-        // still erases its complete 4 KiB sector before programming.
-        const size_t erase_size = ((wanted + kAssetsEraseBlock - 1) / kAssetsEraseBlock) * kAssetsEraseBlock;
-        SetAssetsUploadDiagnosticStage("erase");
+    ESP_LOGI(TAG, "Assets body fully received into PSRAM: received=%u/%u; beginning inactive-slot Flash update",
+             static_cast<unsigned>(bytes_received), static_cast<unsigned>(image_size));
+
+    // The HTTP body is now complete. Erase and program the inactive A/B slot
+    // only after the receive socket is no longer needed.
+    remaining = image_size;
+    SetAssetsUploadDiagnosticStage("erase");
+    while (remaining > 0) {
+        const size_t wanted = std::min(remaining, kAssetsEraseBlock);
+        const size_t erase_size = kAssetsEraseBlock;
         const int64_t erase_started_us = esp_timer_get_time();
         esp_err_t result = esp_partition_erase_range(
             partition, target_offset + written, erase_size);
@@ -2126,9 +2164,11 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
             return ESP_FAIL;
         }
 
+        std::memcpy(flash_storage.data, upload_storage.data + written, wanted);
         SetAssetsUploadDiagnosticStage("write");
         const int64_t write_started_us = esp_timer_get_time();
-        result = esp_partition_write(partition, target_offset + written, buffer.data(), wanted);
+        result = esp_partition_write(partition, target_offset + written,
+                                     flash_storage.data, wanted);
         const uint32_t write_elapsed_ms = static_cast<uint32_t>(
             (esp_timer_get_time() - write_started_us) / 1000);
         RecordAssetsUploadFlash(false, write_elapsed_ms, bytes_received, written);
@@ -2154,7 +2194,6 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
             next_flash_log_at += kAssetsLogInterval;
         }
     }
-
     const uint64_t receive_write_ms =
         static_cast<uint64_t>((esp_timer_get_time() - upload_started_us) / 1000);
     ESP_LOGI(TAG, "Assets body complete: received=%u written=%u total=%u elapsed=%llu ms",
