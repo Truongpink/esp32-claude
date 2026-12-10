@@ -135,3 +135,14 @@ Stop and ask if repository HEAD changed unexpectedly, branch is not `main`, rele
 - DIAGNOSIS STATUS: the exact runtime cause of the 23% disconnect remains NOT VERIFIED. The 23% figure alone cannot distinguish Wi-Fi loss, a hard socket error, receive timeout, or a Flash-related service gap.
 - NOT TESTED: ESP-IDF compile, GitHub Actions, firmware installation, iPhone upload, actual Flash timing, and runtime diagnostic endpoint on hardware. No Actions/build/flash/OTA was run by the assistant.
 - Next verification: after the user builds/installs current `main` and reproduces one failed upload, open `/api/assets/diagnostics` on the same Web Admin host in Safari and share the JSON. If the ESP32 rebooted during the attempt, the in-RAM attempt record will have reset; the endpoint will still report the current reset reason.
+
+ 
+## Assets BIN upload — resolved checkpoint (2026-12-10)
+- **SUPERSEDES the earlier open “Assets upload disconnect around 23%” follow-up**: the user has now installed the later correction and reported success.
+- Final fix: commit `c315af0129182acb389b88dfcb33663c47a6f2dc`, one file only: `firmware/board/chatai-tpios/web_admin_server.cc`.
+- New data flow: receive complete BIN into PSRAM first; do not touch Flash during HTTP body reception; after full receive, erase/write only the inactive A/B slot. Copy each write block into a dedicated internal-RAM staging buffer before `esp_partition_write()`.
+- USER-REPORTED: Assets now works after installing the updated firmware; the user also reports wake/activation works. Do not elevate this to independently verified assistant hardware testing.
+- The supplied failure snapshot and source investigation are fully documented in `docs/ASSETS_UPLOAD_TROUBLESHOOTING.md`. The exact internal LWIP error behind `EIO` was not conclusively identified; the fix removed the coupled receive/Flash phase and the user reports success.
+- OTA handler and upload UI, OTA partitions, physical partition table, A/B layout, validation and active-slot switch semantics were preserved.
+- **Next action: none.** Do not keep changing the Assets path or request another diagnostic upload unless the user reports a new reproducible failure. If a regression is reported, compare it against this checkpoint and make one narrowly scoped change.
+- Assistant did not run GitHub Actions, build, flash or OTA.
