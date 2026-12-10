@@ -32,6 +32,7 @@ private:
     AudioService& audio_service_;
     std::shared_ptr<WebSocket> websocket_;
     mutable std::mutex websocket_send_mutex_;
+    std::mutex websocket_callback_mutex_;
     EventGroupHandle_t event_group_ = nullptr;
     std::atomic<bool> setup_complete_{false}, listening_{false}, closing_{false};
     std::atomic<bool> channel_open_notified_{false};

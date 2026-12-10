@@ -250,6 +250,12 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     large_message_diagnostic_logged_ = false;
     session_socket->OnData([this, session_generation](const char* data, size_t size, bool binary) {
         if (session_generation != session_generation_.load()) return;
+        std::lock_guard<std::mutex> callback_lock(websocket_callback_mutex_);
+        if (session_generation != session_generation_.load() || closing_) return;
+        std::lock_guard<std::mutex> callback_lock(websocket_callback_mutex_);
+        if (session_generation != session_generation_.load() || closing_) return;
+        std::lock_guard<std::mutex> callback_lock(websocket_callback_mutex_);
+        if (session_generation != session_generation_.load() || closing_) return;
         if (!size) {
             if (binary) {
                 if (!binary_frame_warning_logged_) {
@@ -469,7 +475,8 @@ void GeminiLiveProtocol::CloseWebSocket() {
     session_generation_.fetch_add(1);
     std::shared_ptr<WebSocket> socket;
     {
-        std::lock_guard<std::mutex> lock(websocket_send_mutex_);
+        std::lock_guard<std::mutex> callback_lock(websocket_callback_mutex_);
+        std::lock_guard<std::mutex> send_lock(websocket_send_mutex_);
         socket = std::move(websocket_);
     }
     if (socket) socket->Close();
