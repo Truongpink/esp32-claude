@@ -84,6 +84,107 @@ bool IsOtaBusy() {
     return !lock.owns_lock();
 }
 
+constexpr size_t kAssetsSlotSize = 4 * 1024 * 1024;
+uint8_t ReadAssetsActiveSlot() {
+    nvs_handle_t handle{}; uint8_t slot = 0;
+    if (nvs_open("assets_ab", NVS_READONLY, &handle) == ESP_OK) {
+        (void)nvs_get_u8(handle, "active", &slot); nvs_close(handle);
+    }
+    return slot < 2 ? slot : 0;
+}
+bool WriteAssetsActiveSlot(uint8_t slot) {
+    if (slot > 1) return false;
+    nvs_handle_t handle{};
+    if (nvs_open("assets_ab", NVS_READWRITE, &handle) != ESP_OK) return false;
+    esp_err_t result = nvs_set_u8(handle, "active", slot);
+    if (result == ESP_OK) result = nvs_commit(handle);
+    uint8_t verified = 0xFF;
+    if (result == ESP_OK) result = nvs_get_u8(handle, "active", &verified);
+    nvs_close(handle);
+    return result == ESP_OK && verified == slot;
+}
+bool ValidateAssetsSlot(const esp_partition_t* partition, uint8_t slot,
+                        bool require_wake_model, size_t expected_image_size = 0) {
+    if (!partition || slot > 1 || partition->size < 2 * kAssetsSlotSize) return false;
+    const size_t base = static_cast<size_t>(slot) * kAssetsSlotSize;
+    uint32_t header[3]{};
+    if (esp_partition_read(partition, base, header, sizeof(header)) != ESP_OK) return false;
+    const uint32_t count = header[0], expected = header[1] & 0xFFFF, payload = header[2];
+    if (!count || count > 256 || !payload || payload > kAssetsSlotSize - 12 ||
+        static_cast<uint64_t>(count) * 44 > payload ||
+        (expected_image_size && expected_image_size != 12 + payload)) return false;
+    uint8_t chunk[1024]; uint32_t checksum = 0; size_t done = 0;
+    while (done < payload) {
+        const size_t n = std::min(sizeof(chunk), static_cast<size_t>(payload) - done);
+        if (esp_partition_read(partition, base + 12 + done, chunk, n) != ESP_OK) return false;
+        for (size_t i = 0; i < n; ++i) checksum = (checksum + chunk[i]) & 0xFFFF;
+        done += n;
+    }
+    if (checksum != expected) return false;
+    const size_t table_size = static_cast<size_t>(count) * 44;
+    std::vector<uint8_t> table(table_size);
+    if (esp_partition_read(partition, base + 12, table.data(), table.size()) != ESP_OK) return false;
+    auto locate = [&](const std::string& wanted, uint32_t& size, size_t& offset) {
+        for (uint32_t i = 0; i < count; ++i) {
+            const uint8_t* e = table.data() + static_cast<size_t>(i) * 44;
+            char name[33]{}; std::memcpy(name, e, 32);
+            uint32_t file_size = 0, relative = 0;
+            std::memcpy(&file_size, e + 32, 4); std::memcpy(&relative, e + 36, 4);
+            if (wanted != name) continue;
+            if (relative > payload - table_size ||
+                file_size > payload - table_size - relative ||
+                file_size + 2 > payload - table_size - relative) return false;
+            uint8_t magic[2]{};
+            offset = base + 12 + table_size + relative;
+            if (esp_partition_read(partition, offset, magic, 2) != ESP_OK ||
+                magic[0] != 'Z' || magic[1] != 'Z') return false;
+            offset += 2; size = file_size; return true;
+        }
+        return false;
+    };
+    uint32_t index_size = 0; size_t index_offset = 0;
+    if (!locate("index.json", index_size, index_offset) || !index_size || index_size > 16384) return false;
+    std::vector<char> index_data(index_size);
+    if (esp_partition_read(partition, index_offset, index_data.data(), index_data.size()) != ESP_OK) return false;
+    cJSON* index = cJSON_ParseWithLength(index_data.data(), index_data.size());
+    if (!index) return false;
+    if (!require_wake_model) { cJSON_Delete(index); return true; }
+    const cJSON* srmodels = cJSON_GetObjectItemCaseSensitive(index, "srmodels");
+    const cJSON* mn = cJSON_GetObjectItemCaseSensitive(index, "multinet_model");
+    const cJSON* language = mn ? cJSON_GetObjectItemCaseSensitive(mn, "language") : nullptr;
+    const cJSON* commands = mn ? cJSON_GetObjectItemCaseSensitive(mn, "commands") : nullptr;
+    bool phrases_ok = cJSON_IsString(language) && std::strcmp(language->valuestring, "en") == 0 &&
+                      cJSON_IsArray(commands);
+    const char* required[] = {"hi lily", "hey lily", "hello lily", "lily"};
+    for (const char* phrase : required) {
+        bool found = false;
+        for (int i = 0; cJSON_IsArray(commands) && i < cJSON_GetArraySize(commands); ++i) {
+            const cJSON* item = cJSON_GetArrayItem(commands, i);
+            const cJSON* command = item ? cJSON_GetObjectItemCaseSensitive(item, "command") : nullptr;
+            const cJSON* action = item ? cJSON_GetObjectItemCaseSensitive(item, "action") : nullptr;
+            if (cJSON_IsString(command) && !std::strcmp(command->valuestring, phrase) &&
+                cJSON_IsString(action) && !std::strcmp(action->valuestring, "wake")) { found = true; break; }
+        }
+        if (!found) phrases_ok = false;
+    }
+    uint32_t model_size = 0; size_t model_offset = 0;
+    const bool has_model = cJSON_IsString(srmodels) &&
+        locate(srmodels->valuestring, model_size, model_offset) && model_size >= 36;
+    cJSON_Delete(index);
+    if (!phrases_ok || !has_model) return false;
+    uint8_t model_header[512]{};
+    const size_t n = std::min(sizeof(model_header), static_cast<size_t>(model_size));
+    if (esp_partition_read(partition, model_offset, model_header, n) != ESP_OK) return false;
+    return std::string(reinterpret_cast<const char*>(model_header), n).find("mn6_en") != std::string::npos;
+}
+uint8_t ReadWakeWordSetting(const char* key) {
+    nvs_handle_t handle{}; uint8_t value = 1;
+    if (nvs_open("wake_word", NVS_READONLY, &handle) == ESP_OK) {
+        (void)nvs_get_u8(handle, key, &value); nvs_close(handle);
+    }
+    return value ? 1 : 0;
+}
+
 bool IsFreeLiveModel(const std::string& id) {
     // Free-tier Live models verified against Google's published pricing page.
     // The API key's Models.list response is intersected with this list at runtime.
@@ -394,6 +495,12 @@ esp_err_t StatusHandler(httpd_req_t* req) {
             cJSON_AddNumberToObject(root, "assets_header_word1", assets_header[1]);
             cJSON_AddNumberToObject(root, "assets_header_word2", assets_header[2]);
         }
+        const uint8_t active_slot = ReadAssetsActiveSlot();
+        cJSON_AddStringToObject(root, "assets_ab_active_slot", active_slot == 0 ? "A" : "B");
+        cJSON_AddNumberToObject(root, "assets_ab_slot_size", static_cast<double>(kAssetsSlotSize));
+        cJSON_AddBoolToObject(root, "assets_ab_layout_ready", assets_partition->size >= 2 * kAssetsSlotSize);
+        cJSON_AddBoolToObject(root, "assets_ab_active_valid", ValidateAssetsSlot(assets_partition, active_slot, false));
+        cJSON_AddBoolToObject(root, "assets_ab_active_wake_model_valid", ValidateAssetsSlot(assets_partition, active_slot, true));
     }
 
     auto& audio_service = Application::GetInstance().GetAudioService();
@@ -1590,6 +1697,105 @@ esp_err_t AudioConfigPostHandler(httpd_req_t* req) {
     return ESP_OK;
 }
 
+esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
+    if (req->method == HTTP_GET) {
+        cJSON* root = cJSON_CreateObject();
+        cJSON_AddBoolToObject(root, "enabled", ReadWakeWordSetting("enabled") != 0);
+        cJSON_AddBoolToObject(root, "hi_lily", ReadWakeWordSetting("hi_lily") != 0);
+        cJSON_AddBoolToObject(root, "hey_lily", ReadWakeWordSetting("hey_lily") != 0);
+        cJSON_AddBoolToObject(root, "hello_lily", ReadWakeWordSetting("hello_lily") != 0);
+        cJSON_AddBoolToObject(root, "lily", ReadWakeWordSetting("lily") != 0);
+        SendJson(req, root); return ESP_OK;
+    }
+    if (!IsSameOrigin(req)) { SendError(req, "403 Forbidden", "Cross-origin request rejected"); return ESP_OK; }
+    if (req->content_len <= 0 || req->content_len > 2048) {
+        SendError(req, "400 Bad Request", "Wake Word config body không hợp lệ"); return ESP_OK;
+    }
+    std::unique_lock<std::mutex> lock(ota_mutex, std::try_to_lock);
+    if (!lock.owns_lock() || IsGeminiTransportBusy() || IsXiaozhiAudioBusy()) {
+        SendError(req, "409 Conflict", "Chỉ lưu Wake Word khi thiết bị đang rảnh."); return ESP_OK;
+    }
+    std::string body(static_cast<size_t>(req->content_len), '\0'); size_t received = 0;
+    while (received < body.size()) {
+        const int n = httpd_req_recv(req, body.data() + received, body.size() - received);
+        if (n <= 0) { SendError(req, "400 Bad Request", "Wake Word config body bị gián đoạn"); return ESP_OK; }
+        received += static_cast<size_t>(n);
+    }
+    cJSON* root = cJSON_ParseWithLength(body.data(), body.size());
+    std::fill(body.begin(), body.end(), '\0');
+    if (!root) { SendError(req, "400 Bad Request", "Wake Word config JSON không hợp lệ"); return ESP_OK; }
+    auto value = [root](const char* key) -> uint8_t {
+        const cJSON* item = cJSON_GetObjectItemCaseSensitive(root, key);
+        return cJSON_IsTrue(item) ? 1 : 0;
+    };
+    nvs_handle_t h{}; esp_err_t result = nvs_open("wake_word", NVS_READWRITE, &h);
+    if (result == ESP_OK) result = nvs_set_u8(h, "enabled", value("enabled"));
+    if (result == ESP_OK) result = nvs_set_u8(h, "hi_lily", value("hi_lily"));
+    if (result == ESP_OK) result = nvs_set_u8(h, "hey_lily", value("hey_lily"));
+    if (result == ESP_OK) result = nvs_set_u8(h, "hello_lily", value("hello_lily"));
+    if (result == ESP_OK) result = nvs_set_u8(h, "lily", value("lily"));
+    if (result == ESP_OK) result = nvs_commit(h);
+    if (h) nvs_close(h);
+    cJSON_Delete(root);
+    if (result != ESP_OK) { SendError(req, "500 Internal Server Error", "Không lưu được cấu hình Wake Word vào NVS"); return ESP_OK; }
+    cJSON* response = cJSON_CreateObject();
+    cJSON_AddStringToObject(response, "message", "Đã lưu cấu hình Wake Word. Các thay đổi có hiệu lực sau khi khởi động lại ESP32.");
+    SendJson(req, response); return ESP_OK;
+}
+
+esp_err_t AssetsUploadHandler(httpd_req_t* req) {
+    if (!IsSameOrigin(req)) { SendError(req, "403 Forbidden", "Cross-origin request rejected"); return ESP_OK; }
+    const size_t image_size = req->content_len > 0 ? static_cast<size_t>(req->content_len) : 0;
+    if (image_size < 64 || image_size > kAssetsSlotSize) {
+        SendError(req, "413 Content Too Large", "Assets BIN phải lớn hơn 64 bytes và không vượt quá 4 MiB."); return ESP_OK;
+    }
+    std::unique_lock<std::mutex> lock(ota_mutex, std::try_to_lock);
+    if (!lock.owns_lock() || IsGeminiTransportBusy() || IsXiaozhiAudioBusy()) {
+        SendError(req, "409 Conflict", "Chỉ cập nhật Assets khi Gemini/XiaoZhi đang rảnh và không có OTA khác."); return ESP_OK;
+    }
+    const esp_partition_t* partition = esp_partition_find_first(
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, "assets");
+    if (!partition || partition->size < 2 * kAssetsSlotSize) {
+        SendError(req, "503 Service Unavailable", "Không tìm thấy Assets partition 8 MiB hỗ trợ A/B."); return ESP_OK;
+    }
+    const uint8_t active = ReadAssetsActiveSlot();
+    const uint8_t target = static_cast<uint8_t>(1 - active);
+    const size_t target_offset = static_cast<size_t>(target) * kAssetsSlotSize;
+    esp_err_t result = esp_partition_erase_range(partition, target_offset, kAssetsSlotSize);
+    if (result != ESP_OK) {
+        ESP_LOGE(TAG, "Assets inactive-slot erase failed: %s", esp_err_to_name(result));
+        SendError(req, "500 Internal Server Error", "Không thể xóa slot dự phòng; slot đang hoạt động không bị thay đổi."); return ESP_OK;
+    }
+    uint8_t buffer[1024]; size_t remaining = image_size, written = 0;
+    while (remaining > 0) {
+        const size_t wanted = std::min(remaining, sizeof(buffer));
+        const int n = httpd_req_recv(req, reinterpret_cast<char*>(buffer), wanted);
+        if (n <= 0) {
+            ESP_LOGE(TAG, "Assets upload interrupted after %u bytes", static_cast<unsigned>(written));
+            SendError(req, "400 Bad Request", "Tải Assets bị gián đoạn; slot đang hoạt động vẫn được giữ nguyên."); return ESP_OK;
+        }
+        result = esp_partition_write(partition, target_offset + written, buffer, static_cast<size_t>(n));
+        if (result != ESP_OK) {
+            ESP_LOGE(TAG, "Assets write failed at %u: %s", static_cast<unsigned>(written), esp_err_to_name(result));
+            SendError(req, "500 Internal Server Error", "Không thể ghi Assets vào slot dự phòng; slot đang hoạt động vẫn được giữ nguyên."); return ESP_OK;
+        }
+        written += static_cast<size_t>(n); remaining -= static_cast<size_t>(n);
+    }
+    if (!ValidateAssetsSlot(partition, target, true, image_size)) {
+        ESP_LOGE(TAG, "Assets validation failed for slot %c", target == 0 ? 'A' : 'B');
+        SendError(req, "422 Unprocessable Content", "Assets BIN không hợp lệ hoặc thiếu mn6_en/bốn câu Lily. Slot đang hoạt động chưa thay đổi."); return ESP_OK;
+    }
+    if (!WriteAssetsActiveSlot(target)) {
+        SendError(req, "500 Internal Server Error", "Không thể chuyển active slot trong NVS; slot cũ vẫn được giữ."); return ESP_OK;
+    }
+    cJSON* response = cJSON_CreateObject();
+    cJSON_AddStringToObject(response, "message", "Assets BIN đã được ghi vào slot dự phòng, xác minh checksum/model thành công và chọn làm slot hoạt động. ESP32 đang khởi động lại.");
+    cJSON_AddStringToObject(response, "active_slot", target == 0 ? "A" : "B");
+    cJSON_AddNumberToObject(response, "bytes", static_cast<double>(written));
+    SendJson(req, response);
+    vTaskDelay(pdMS_TO_TICKS(900)); esp_restart(); return ESP_OK;
+}
+
 esp_err_t OtaUploadHandler(httpd_req_t* req) {
     if (!IsSameOrigin(req)) {
         SendError(req, "403 Forbidden", "Cross-origin request rejected");
@@ -1932,7 +2138,7 @@ void WebAdminServer::Start() {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
     config.max_uri_len = 1536;
-    config.max_uri_handlers = 23;
+    config.max_uri_handlers = 25;
     config.stack_size = 8192;
 
     if (httpd_start(&server, &config) != ESP_OK) {
@@ -1951,6 +2157,9 @@ void WebAdminServer::Start() {
         {.uri = "/", .method = HTTP_GET, .handler = IndexHandler, .user_ctx = nullptr},
         {.uri = "/api/status", .method = HTTP_GET, .handler = StatusHandler, .user_ctx = nullptr},
         {.uri = "/api/gemini/wake", .method = HTTP_POST, .handler = GeminiWakeHandler, .user_ctx = nullptr},
+        {.uri = "/api/wake-word/config", .method = HTTP_GET, .handler = WakeWordConfigHandler, .user_ctx = nullptr},
+        {.uri = "/api/wake-word/config", .method = HTTP_POST, .handler = WakeWordConfigHandler, .user_ctx = nullptr},
+        {.uri = "/api/assets", .method = HTTP_POST, .handler = AssetsUploadHandler, .user_ctx = nullptr},
         {.uri = "/api/memory", .method = HTTP_GET, .handler = MemoryHandler, .user_ctx = nullptr},
         {.uri = "/api/memory", .method = HTTP_POST, .handler = MemoryHandler, .user_ctx = nullptr},
         {.uri = "/api/audio", .method = HTTP_POST, .handler = AudioConfigPostHandler, .user_ctx = nullptr},
