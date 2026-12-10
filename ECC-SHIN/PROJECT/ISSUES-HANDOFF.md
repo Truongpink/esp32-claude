@@ -75,3 +75,11 @@ Stop and ask if repository HEAD changed unexpectedly, branch is not `main`, rele
 - The run's release-version reservation advanced `firmware-version.txt` to 80; next manual workflow run will reserve the next number.
 - Additional current-main fixes after the run: heap-backed model metadata validation (`8ea48ac0`), larger upload chunks (`dd03e450`), and accurate disabled-detector status (`f8fd4219`).
 - Assistant did not trigger or rerun Actions. User must manually dispatch a fresh workflow against current main.
+
+
+## Workflow #119 result and correction (2026-12-10)
+- Run #119 / ID `48522119253` failed during ESP-IDF C++ compilation in generated `main/assets.cc`, function `ValidateChatAiAssetsSlot`.
+- Exact cause: local `uint8_t buffer[2048]` produced a 2080-byte stack frame, exceeding the project compiler limit `-Werror=frame-larger-than=1536`.
+- IMPLEMENTED: commit `e34e5964c6a815fa8be48d315431b57cfd15dba9` reduces only the boot-time checksum buffer to 1024 bytes and documents the stack-limit reason. Checksum algorithm and logical A/B layout are unchanged.
+- Run #119 produced no firmware/Assets artifacts; all artifact and release steps were skipped.
+- Rebuild is required against current `main`. Assistant did not trigger or rerun Actions. C++ compilation and generated Assets verification remain NOT TESTED after this correction.
