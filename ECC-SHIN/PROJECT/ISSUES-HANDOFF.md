@@ -26,3 +26,12 @@ Stop and ask if repository HEAD changed unexpectedly, branch is not `main`, rele
 - IMPLEMENTED (source): Web Admin manual wake endpoint and Gemini-tab button. It uses the same Application::ToggleChatState() event path as the physical BOOT click and accepts requests only from same-origin Web Admin while the device is idle.
 - BLOCKED / NOT IMPLEMENTED: English voice wake phrase list (Hi Lily, Hey Lily, Hello Lily, Lily). The pinned XiaoZhi source has a MultiNet CustomWakeWord path and the ESP32-S3 supports English MultiNet, but the current project configuration selects WAKE_WORD_DISABLED; no proof exists that an English MultiNet model is present in the board's assets partition. Model delivery must not be improvised through OTA or by rewriting/erasing the assets partition.
 - Next: establish whether the current device assets already contain an English MultiNet model. If not, present an explicit assets-update plan and its partition/data impact for approval before any flash/update mechanism is changed.
+
+
+## MultiNet assets preflight — 2026-12-10
+
+- User approved a strictly read-only check before any MultiNet/assets modification.
+- Implemented status diagnostics: assets partition descriptor + first 12 bytes, runtime wake engine state, and active wake-word list.
+- No flash writes/erases, NVS changes, assets mounting, partition-table changes, or OTA changes.
+- Next: user installs the resulting app firmware and shares the displayed Gemini-tab diagnostics; only then decide whether the existing assets contain the required English MultiNet model and whether an assets-update path is needed.
+- MultiNet activation and English wake phrases are NOT implemented by this preflight.

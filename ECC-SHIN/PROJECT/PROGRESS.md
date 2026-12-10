@@ -90,3 +90,11 @@
 - Route capacity increased from 22 to 23 only for the added endpoint. No OTA route, OTA handler, partition, flash write, or data partition was changed.
 - Voice keyword wake is not implemented in this change. Source confirms the pinned XiaoZhi integration can load MultiNet from the assets partition, but the current project config defaults wake-word support to disabled and no packaged English MultiNet model or on-device asset inventory has been verified. Enabling Hi Lily / Hey Lily / Hello Lily requires confirming/providing an English MultiNet model in the existing assets partition and then wiring the persisted phrase list to CustomWakeWord; do not pretend the Web Admin list alone can recognize speech.
 - Build, JavaScript runtime, GitHub Actions, firmware installation, and hardware wake-button behavior: NOT TESTED.
+
+## 2026-12-10 — MultiNet read-only preflight
+
+- Added read-only /api/status diagnostics for the assets partition descriptor and a 12-byte header read; no erase, write, mount, NVS mutation, or partition change is performed.
+- Added runtime audio diagnostics: wake-engine availability, detector-running state, and the currently exposed wake-word list.
+- Added a compact diagnostic readout in the Gemini tab, refreshed by the existing status poll.
+- This is a preflight only: it does not enable MultiNet, alter index.json, update srmodels.bin, or claim that the assets checksum/model payload has been verified.
+- Hardware result remains NOT TESTED until the user installs the firmware and checks the Gemini tab.

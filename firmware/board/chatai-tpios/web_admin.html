@@ -357,6 +357,9 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
  <div class="overview-card-title"><span class="overview-icon icon-orange">🎙</span><div><h3>Điều khiển hội thoại</h3><small>Đánh thức Gemini từ iPhone khi ESP32 đang Standby</small></div></div>
  <button id="geminiWakeButton" type="button" disabled>ĐANG ĐỌC TRẠNG THÁI...</button>
  <div id="geminiWakeResult" role="status" aria-live="polite" style="margin-top:10px">Nút chỉ hoạt động khi ESP32 ở Standby và Gemini đã được bật, có API Key.</div>
+ <div id="multinetDiagnostics" role="status" aria-live="polite" style="margin-top:12px;padding:12px;border:1px solid rgba(255,255,255,.12);border-radius:12px;font-size:13px;line-height:1.55">
+  Đang đọc thông tin model nhận diện từ khóa...
+ </div>
 </div>
 <form id="config">
 <label for="key">Gemini API key</label>
@@ -955,6 +958,22 @@ const transportLabels={
 };
 const setupLabels={not_started:'Chưa gửi',waiting:'Đang chờ xác nhận',complete:'Hoàn tất',failed:'Thất bại',timeout:'Hết thời gian chờ',disconnected:'Đã ngắt',not_active:'Không hoạt động'};
 const sessionLabels={inactive:'Không hoạt động',active:'Đang mở',listening:'Đang nghe',speaking:'Đang phát âm thanh'};
+function renderMultiNetDiagnostics(status){
+ const panel=$('multinetDiagnostics');if(!panel)return;
+ const words=Array.isArray(status.wake_words)?status.wake_words:[];
+ const assetsFound=status.assets_partition_found===true;
+ const headerRead=status.assets_header_readable===true;
+ const detector=status.wake_engine_available===true;
+ const running=status.wake_detector_running===true;
+ const lines=[];
+ lines.push('Assets partition: '+(assetsFound?'Đã tìm thấy · '+Number(status.assets_partition_size||0).toLocaleString('vi-VN')+' bytes':'Không tìm thấy'));
+ lines.push('Đọc header Flash: '+(headerRead?'Thành công (chỉ đọc 12 bytes)':'Chưa đọc được'));
+ lines.push('Wake model đang nạp: '+(detector?'Có':'Chưa phát hiện'));
+ lines.push('Bộ nhận diện đang chạy: '+(running?'Có':'Không'));
+ lines.push('Từ khóa runtime: '+(words.length?words.join(', '):'Chưa có'));
+ lines.push('Lưu ý: đây là chẩn đoán chỉ đọc; chưa xác minh checksum hoặc nội dung srmodels.bin.');
+ panel.textContent=lines.join('\n');
+}
 function updateGeminiWakeButton(){
  const button=$('geminiWakeButton');
  if(!button)return;
@@ -1350,6 +1369,7 @@ async function loadAdmin(loadConfig=false){
  renderOtaFirmwareInfo(status);
  $('status').classList.add('hidden');
  renderGeminiLiveStatus(status);
+ renderMultiNetDiagnostics(status);
  syncAudioControls(status,audioRevisionAtRequest);
  if(loadConfig&&!otaInProgress&&!otaRestartPending){
   try{

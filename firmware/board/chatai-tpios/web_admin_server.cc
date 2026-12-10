@@ -376,6 +376,38 @@ esp_err_t StatusHandler(httpd_req_t* req) {
     cJSON_AddNumberToObject(root, "gemini_status_age_ms", static_cast<double>(gemini.age_ms));
     cJSON_AddBoolToObject(root, "network_connected", wifi_connected);
 
+    // Read-only wake/model diagnostics. Read only the assets partition descriptor
+    // and its first 12 bytes; never erase, write, mount, or alter any partition.
+    const esp_partition_t* assets_partition = esp_partition_find_first(
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, "assets");
+    cJSON_AddBoolToObject(root, "assets_partition_found", assets_partition != nullptr);
+    if (assets_partition != nullptr) {
+        cJSON_AddStringToObject(root, "assets_partition_label", assets_partition->label);
+        cJSON_AddNumberToObject(root, "assets_partition_address", assets_partition->address);
+        cJSON_AddNumberToObject(root, "assets_partition_size", assets_partition->size);
+        uint32_t assets_header[3]{};
+        const bool assets_header_readable =
+            esp_partition_read(assets_partition, 0, assets_header, sizeof(assets_header)) == ESP_OK;
+        cJSON_AddBoolToObject(root, "assets_header_readable", assets_header_readable);
+        if (assets_header_readable) {
+            cJSON_AddNumberToObject(root, "assets_header_word0", assets_header[0]);
+            cJSON_AddNumberToObject(root, "assets_header_word1", assets_header[1]);
+            cJSON_AddNumberToObject(root, "assets_header_word2", assets_header[2]);
+        }
+    }
+
+    auto& audio_service = Application::GetInstance().GetAudioService();
+    cJSON_AddBoolToObject(root, "wake_engine_available", audio_service.IsAfeWakeWord());
+    cJSON_AddBoolToObject(root, "wake_detector_running", audio_service.IsWakeWordRunning());
+    const std::vector<std::string> wake_words = audio_service.GetWakeWords();
+    cJSON* wake_words_json = cJSON_CreateArray();
+    if (wake_words_json != nullptr) {
+        for (const auto& word : wake_words) {
+            cJSON_AddItemToArray(wake_words_json, cJSON_CreateString(word.c_str()));
+        }
+        cJSON_AddItemToObject(root, "wake_words", wake_words_json);
+    }
+
     // Read-only partition diagnostics. These values describe the partition table
     // actually running on the device; they do not modify flash or NVS.
     auto add_partition_info = [root](const char* prefix, const esp_partition_t* partition) {
