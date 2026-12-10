@@ -119,8 +119,8 @@ replace_once(
     '    ESP_LOGI(TAG, "Downloading new version of assets from %s", url.c_str());\n',
     '    (void)url;\n'
     '    (void)progress_callback;\n'
-    '    ESP_LOGW(TAG, "Legacy in-place Assets downloader is disabled; use the ChatAI TPIOS A/B updater.");\n'
-    '    return false;\n',
+    '    ESP_LOGW(TAG, "Ignoring legacy Assets download URL; keep the mounted A/B slot unchanged.");\n'
+    '    return true;\n',
 )
 
 # Read Web Admin phrase toggles from NVS when constructing MultiNet commands.
