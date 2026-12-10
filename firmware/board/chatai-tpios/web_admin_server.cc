@@ -537,8 +537,9 @@ esp_err_t StatusHandler(httpd_req_t* req) {
 
     auto& audio_service = Application::GetInstance().GetAudioService();
     cJSON_AddBoolToObject(root, "wake_engine_available", audio_service.IsAfeWakeWord());
-    cJSON_AddBoolToObject(root, "wake_detector_running", audio_service.IsWakeWordRunning());
     const std::vector<std::string> wake_words = audio_service.GetWakeWords();
+    cJSON_AddBoolToObject(root, "wake_detector_running",
+                          audio_service.IsWakeWordRunning() && !wake_words.empty());
     cJSON* wake_words_json = cJSON_CreateArray();
     if (wake_words_json != nullptr) {
         for (const auto& word : wake_words) {
