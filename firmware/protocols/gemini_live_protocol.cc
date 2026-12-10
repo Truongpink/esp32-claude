@@ -227,6 +227,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     output_buffer_warning_logged_ = audio_chunk_reject_logged_ = false;
     setup_complete_ = false; last_server_error_.clear();
     xEventGroupClearBits(event_group_, kSetupComplete | kSetupFailed);
+    if (recovery_cancelled_) return false;
     auto* network = Board::GetInstance().GetNetwork();
     if (!network) {
         WebAdminServer::AddGeminiDiagnosticLog("network_unavailable", "Không lấy được network interface.");
@@ -242,6 +243,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         std::lock_guard<std::mutex> lock(websocket_send_mutex_);
         websocket_ = session_socket;
     }
+    if (recovery_cancelled_) { CloseWebSocket(); return false; }
     // The Gemini Developer API raw WebSocket contract requires ?key= in the
     // handshake URL. patch_wifi_portal.py redacts query strings from transport logs.
     binary_frame_warning_logged_ = false;
@@ -375,6 +377,10 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         }
         if (!closing_ && channel_open_notified_.exchange(false) && on_audio_channel_closed_) on_audio_channel_closed_();
     });
+    if (recovery_cancelled_ || closing_ || session_generation != session_generation_.load()) {
+        CloseWebSocket();
+        return false;
+    }
     const std::string url = std::string(kUrl) + "?key=" + UrlEncode(api_key_);
     std::fill(api_key_.begin(), api_key_.end(), '\0');
     api_key_.clear();
@@ -387,6 +393,10 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         WebAdminServer::SetGeminiRuntimeStatus("failed", TransportFailureStage(error.code),
                                                "not_started", "inactive",
                                                detail.substr(0, 240));
+        CloseWebSocket();
+        return false;
+    }
+    if (recovery_cancelled_ || closing_ || session_generation != session_generation_.load()) {
         CloseWebSocket();
         return false;
     }
