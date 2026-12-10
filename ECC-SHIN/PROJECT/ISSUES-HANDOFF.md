@@ -83,3 +83,11 @@ Stop and ask if repository HEAD changed unexpectedly, branch is not `main`, rele
 - IMPLEMENTED: commit `e34e5964c6a815fa8be48d315431b57cfd15dba9` reduces only the boot-time checksum buffer to 1024 bytes and documents the stack-limit reason. Checksum algorithm and logical A/B layout are unchanged.
 - Run #119 produced no firmware/Assets artifacts; all artifact and release steps were skipped.
 - Rebuild is required against current `main`. Assistant did not trigger or rerun Actions. C++ compilation and generated Assets verification remain NOT TESTED after this correction.
+ 
+## Assets upload stall at early progress (2026-12-10)
+- USER-REPORTED: iPhone Web Admin Assets BIN upload (~4.1 MB) stopped around 6%.
+- VERIFIED (source): `AssetsUploadHandler()` erased the entire 4 MiB inactive slot before its first `httpd_req_recv()`. During that erase, the HTTP handler did not drain the request body; the TCP receive window could fill and block browser upload progress.
+- IMPLEMENTED: commit `01ec4a8b08a9366ee6e42dda2d519a6dd0c20e81` changes the handler to receive each 4 KiB block first, then erase the corresponding sector and write that block. It keeps bounded RAM use and only touches the inactive slot.
+- Preserved: `POST /api/assets`, current Web Admin UI/XHR flow, A/B active-slot switch after full validation, checksum/model checks, OTA handler/partitions, physical partition table and LongTermMemory.
+- Failure before active-slot switch leaves the selected active slot unchanged. A partially written inactive slot is not activated.
+- NOT TESTED: ESP-IDF compile, upload on iPhone, real flash timing, interrupted-upload hardware test. User must run the workflow and perform the device upload; assistant did not run Actions/build/flash/OTA.
