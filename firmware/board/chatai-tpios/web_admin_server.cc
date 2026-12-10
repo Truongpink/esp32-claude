@@ -176,9 +176,9 @@ bool ValidateAssetsSlot(const esp_partition_t* partition, uint8_t slot,
     // ESP-SR model_path.c packs a little-endian model count followed by
     // 32-byte model names, 32-bit file counts, then 40-byte file descriptors.
     // Parse that table (not arbitrary binary payload bytes) and require mn6_en.
-    uint8_t metadata[8192]{};
-    const size_t metadata_size = std::min(sizeof(metadata), static_cast<size_t>(model_size));
-    if (esp_partition_read(partition, model_offset, metadata, metadata_size) != ESP_OK ||
+    const size_t metadata_size = std::min(static_cast<size_t>(8192), static_cast<size_t>(model_size));
+    std::vector<uint8_t> metadata(metadata_size);
+    if (esp_partition_read(partition, model_offset, metadata.data(), metadata.size()) != ESP_OK ||
         metadata_size < 4) return false;
     auto read_u32 = [&metadata](size_t offset) -> uint32_t {
         return static_cast<uint32_t>(metadata[offset]) |
@@ -193,7 +193,7 @@ bool ValidateAssetsSlot(const esp_partition_t* partition, uint8_t slot,
     for (uint32_t i = 0; i < model_count; ++i) {
         if (cursor + 36 > metadata_size) return false;
         char model_name[33]{};
-        std::memcpy(model_name, metadata + cursor, 32);
+        std::memcpy(model_name, metadata.data() + cursor, 32);
         cursor += 32;
         const uint32_t file_count = read_u32(cursor);
         cursor += 4;
