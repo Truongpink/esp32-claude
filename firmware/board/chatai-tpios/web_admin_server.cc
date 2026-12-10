@@ -107,6 +107,7 @@ struct AssetsUploadDiagnosticState {
     uint64_t total_write_ms = 0;
     uint32_t free_heap = 0;
     uint32_t largest_free_block = 0;
+    uint32_t http_stack_high_water_bytes = 0;
     std::string stage = "idle";
     std::string result = "none";
     std::string handler_return = "not_started";
@@ -135,6 +136,8 @@ void BeginAssetsUploadDiagnostic(size_t request_bytes) {
     assets_upload_diag.free_heap = static_cast<uint32_t>(esp_get_free_heap_size());
     assets_upload_diag.largest_free_block =
         static_cast<uint32_t>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+    assets_upload_diag.http_stack_high_water_bytes =
+        static_cast<uint32_t>(uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t));
 }
 
 void SetAssetsUploadDiagnosticStage(const char* stage) {
@@ -189,6 +192,8 @@ void FinishAssetsUploadDiagnostic(const char* result, const char* stage, const c
     assets_upload_diag.free_heap = static_cast<uint32_t>(esp_get_free_heap_size());
     assets_upload_diag.largest_free_block =
         static_cast<uint32_t>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+    assets_upload_diag.http_stack_high_water_bytes =
+        static_cast<uint32_t>(uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t));
 }
 
 constexpr size_t kAssetsSlotSize = 4 * 1024 * 1024;
@@ -1921,6 +1926,8 @@ esp_err_t AssetsUploadDiagnosticsHandler(httpd_req_t* req) {
     cJSON_AddNumberToObject(root, "total_write_ms", static_cast<double>(snapshot.total_write_ms));
     cJSON_AddNumberToObject(root, "free_heap", snapshot.free_heap);
     cJSON_AddNumberToObject(root, "largest_free_block", snapshot.largest_free_block);
+    cJSON_AddNumberToObject(root, "http_stack_high_water_bytes", snapshot.http_stack_high_water_bytes);
+    cJSON_AddStringToObject(root, "active_slot", ReadAssetsActiveSlot() == 0 ? "A" : "B");
     cJSON_AddBoolToObject(root, "wifi_connected", wifi_connected);
     cJSON_AddNumberToObject(root, "wifi_rssi", wifi_connected ? ap_info.rssi : 0);
     cJSON_AddNumberToObject(root, "wifi_disconnect_reason", assets_last_wifi_disconnect_reason.load());
@@ -2034,6 +2041,8 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
                          static_cast<unsigned>(image_size),
                          static_cast<unsigned>(written),
                          static_cast<unsigned long long>((esp_timer_get_time() - upload_started_us) / 1000));
+                // ESP-IDF v6.1 requires a handler to return an error after a failed recv;
+                // ESP_FAIL closes this incomplete HTTP request session after the 408 attempt.
                 FinishAssetsUploadDiagnostic("receive_timeout", "receive", "ESP_FAIL (HTTP session closed)",
                                              bytes_received, written);
                 SendError(req, "408 Request Timeout", message);
