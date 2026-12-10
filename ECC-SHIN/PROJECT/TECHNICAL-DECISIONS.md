@@ -40,3 +40,15 @@ Do not resolve contradictory documentation or change protocol/storage choices by
 | Wake recognition performance and long-duration reliability | NOT TESTED | No measured false-trigger/missed-trigger rate, range, latency, endurance or assistant-run hardware test is available. Preserve only the user's reported successful basic operation. |
 
 Detailed workflow, commit history, deployment checklist and known limits: `docs/WAKE_WORD_IMPLEMENTATION.md`.
+
+
+## Firmware-only build policy — 2026-12-10
+
+| Decision | Status | Rationale / operating rule |
+|---|---|---|
+| Default GitHub Actions workflow builds firmware only | APPROVED; WORKFLOW UPDATED | The normal workflow publishes the application-only OTA BIN/ZIP. It does not require, verify, upload or release an Assets BIN. |
+| Rebuild/release Speech Assets only when Assets payload changes | APPROVED POLICY | Generate and verify a new Assets BIN only when the MultiNet model, wake phrase/index content, packaged speech data, Assets image format/layout, or another actual Assets payload dependency changes. |
+| Firmware-only source changes reuse installed Assets | APPROVED POLICY | UI, networking, Bluetooth, Gemini/XiaoZhi logic, OTA logic and other application code changes use the firmware-only workflow, provided the Assets loader/format contract remains compatible. |
+| Assets compatibility contract changes | REQUIRES REVIEW | If firmware changes the Assets image format, loader, partition interpretation or validation contract, assess compatibility and explicitly run an Assets build/validation workflow when needed. |
+
+The Assets A/B implementation, dedicated uploader, validation and safety invariants remain in source. They are not removed; only the default release pipeline's Assets packaging/publication steps are dormant. To build Assets again, deliberately restore a separate Assets build/release workflow when an approved Assets-content change requires it.
