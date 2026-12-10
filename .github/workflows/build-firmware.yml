@@ -1,4 +1,4 @@
-name: Build ChatAI TPIOS firmware
+name: Build ChatAI TPIOS firmware only
 
 on:
   workflow_dispatch:
@@ -82,7 +82,7 @@ jobs:
       - name: Restore build output ownership for artifact preparation
         run: sudo chown -R "$(id -u):$(id -g)" xiaozhi-src/build
 
-      - name: Prepare one application-only OTA ZIP
+      - name: Prepare application-only OTA BIN and ZIP
         shell: bash
         env:
           FIRMWARE_VERSION: ${{ steps.firmware_version.outputs.value }}
@@ -90,13 +90,8 @@ jobs:
           set -euo pipefail
           BUILD_DIR="xiaozhi-src/build"
           OTA_BASENAME="chatai-tpios-${FIRMWARE_VERSION}"
-          ASSETS_BASENAME="chatai-tpios-assets-${FIRMWARE_VERSION}.bin"
           test -s "${BUILD_DIR}/xiaozhi.bin"
-          test -s "${BUILD_DIR}/generated_assets.bin"
-          python3 scripts/verify_assets_image.py "${BUILD_DIR}/generated_assets.bin"
           cp "${BUILD_DIR}/xiaozhi.bin" "${BUILD_DIR}/${OTA_BASENAME}.bin"
-          cp "${BUILD_DIR}/generated_assets.bin" "${BUILD_DIR}/${ASSETS_BASENAME}"
-          test "$(stat -c %s "${BUILD_DIR}/${ASSETS_BASENAME}")" -le 4194304
           python3 - "${BUILD_DIR}" "${OTA_BASENAME}" <<'PY'
           from pathlib import Path
           import sys
@@ -126,31 +121,20 @@ jobs:
           compression-level: 0
           retention-days: 30
 
-      - name: Upload verified A/B Assets BIN to GitHub Actions Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: chatai-tpios-assets-${{ steps.firmware_version.outputs.value }}
-          path: xiaozhi-src/build/chatai-tpios-assets-${{ steps.firmware_version.outputs.value }}.bin
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 30
-
-      - name: Publish OTA ZIP and separate Assets BIN as GitHub Release assets
+      - name: Publish firmware OTA ZIP as GitHub Release asset
         env:
           GH_TOKEN: ${{ github.token }}
           FIRMWARE_VERSION: ${{ steps.firmware_version.outputs.value }}
         run: |
           set -euo pipefail
           OTA_ARCHIVE="xiaozhi-src/build/chatai-tpios-${FIRMWARE_VERSION}.zip"
-          ASSETS_IMAGE="xiaozhi-src/build/chatai-tpios-assets-${FIRMWARE_VERSION}.bin"
           test -s "$OTA_ARCHIVE"
-          test -s "$ASSETS_IMAGE"
-          gh release create "chatai-tpios-${FIRMWARE_VERSION}" "$OTA_ARCHIVE" "$ASSETS_IMAGE" \
+          gh release create "chatai-tpios-${FIRMWARE_VERSION}" "$OTA_ARCHIVE" \
             --target main \
             --title "ChatAI TPIOS ${FIRMWARE_VERSION}" \
-            --notes "The ZIP contains exactly one application-only BIN for Web Admin OTA. The separate Assets BIN is for the dedicated A/B Assets updater; do not use it with firmware OTA. No USB-flash image or recovery installer is generated."
+            --notes "The ZIP contains exactly one application-only BIN for Web Admin OTA. Speech Assets are not built or published in this firmware-only workflow. No USB-flash image or recovery installer is generated."
           RELEASE_URL="$(gh release view "chatai-tpios-${FIRMWARE_VERSION}" --json url --jq .url)"
           echo "### ChatAI TPIOS ${FIRMWARE_VERSION}" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "OTA download: $RELEASE_URL" >> "$GITHUB_STEP_SUMMARY"
-          echo "Published application-only OTA ZIP and separate A/B Assets BIN. Assets are uploaded only through the dedicated Web Admin updater." >> "$GITHUB_STEP_SUMMARY"
+          echo "Published application-only OTA ZIP and BIN. No Assets artifact was generated." >> "$GITHUB_STEP_SUMMARY"
