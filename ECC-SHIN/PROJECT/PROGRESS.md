@@ -79,3 +79,14 @@
 - Keep the current Web Admin memory editor behavior; do not expose the internal key/kind fields again unless explicitly requested.
 - Any future change must be narrow, source-reviewed, and checked for regressions against connection, saving, recall, and existing records.
 - No GitHub Actions, build, flash, or OTA was run as part of this documentation checkpoint. The user remains responsible for manually running the workflow and installing firmware unless separately authorizing those operations.
+
+
+## Web Admin Gemini wake control — source implementation
+
+- Added POST /api/gemini/wake for the iPhone Web Admin Gemini tab.
+- The endpoint requires a same-origin browser request, rejects requests during OTA, requires Gemini enabled with an API key, and accepts commands only while the Application is in kDeviceStateIdle.
+- The endpoint reuses Application::ToggleChatState(), the same event-driven path used by the physical BOOT click. Duplicate requests coalesce through the existing event-group bit; requests while Connecting/Listening/Speaking are rejected.
+- /api/status now reports the current Application device state. The Gemini tab shows an explicit wake button, disables it unless the device is idle, and displays request errors/status.
+- Route capacity increased from 22 to 23 only for the added endpoint. No OTA route, OTA handler, partition, flash write, or data partition was changed.
+- Voice keyword wake is not implemented in this change. Source confirms the pinned XiaoZhi integration can load MultiNet from the assets partition, but the current project config defaults wake-word support to disabled and no packaged English MultiNet model or on-device asset inventory has been verified. Enabling Hi Lily / Hey Lily / Hello Lily requires confirming/providing an English MultiNet model in the existing assets partition and then wiring the persisted phrase list to CustomWakeWord; do not pretend the Web Admin list alone can recognize speech.
+- Build, JavaScript runtime, GitHub Actions, firmware installation, and hardware wake-button behavior: NOT TESTED.

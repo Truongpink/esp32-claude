@@ -128,6 +128,8 @@ body:not(:has(section:target)) .dock a[href="#"],body:has(#wifiSection:target) .
 .gemini-top-grid .range-row input{min-height:34px;padding:4px 0;box-shadow:none}
 .gemini-top-grid .audio-save{margin-top:10px}
 #geminiSection #config{padding-top:4px}
+.gemini-wake-panel{margin:12px 0 18px;padding:16px;border-color:rgba(255,116,48,.38)}
+#geminiWakeButton{width:100%;min-height:54px;font-size:15px;letter-spacing:.02em}
 @media(max-width:620px){.gemini-top-grid{grid-template-columns:1fr;gap:10px}.gemini-top-grid .gemini-live-card{padding:13px}.gemini-top-grid .gemini-bot-icon{width:48px;height:48px;font-size:27px}.gemini-top-grid .audio-settings-card{padding:13px}}
 
 @media(max-width:520px){.overview-heading{align-items:flex-start;flex-direction:column;gap:8px}.overview-grid{grid-template-columns:1fr;gap:10px}.overview-card-wide{grid-column:auto}.overview-card{padding:14px}.overview-actions{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}.overview-action{min-height:62px;font-size:10px}.overview-metrics{gap:7px}.overview-metric{padding:9px}.overview-metric-value{font-size:12px}}
@@ -351,6 +353,11 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
  <div id="audioResult" role="status" aria-live="polite"></div>
 </div>
 </div>
+<div class="audio-settings-card gemini-wake-panel">
+ <div class="overview-card-title"><span class="overview-icon icon-orange">🎙</span><div><h3>Điều khiển hội thoại</h3><small>Đánh thức Gemini từ iPhone khi ESP32 đang Standby</small></div></div>
+ <button id="geminiWakeButton" type="button" disabled>ĐANG ĐỌC TRẠNG THÁI...</button>
+ <div id="geminiWakeResult" role="status" aria-live="polite" style="margin-top:10px">Nút chỉ hoạt động khi ESP32 ở Standby và Gemini đã được bật, có API Key.</div>
+</div>
 <form id="config">
 <label for="key">Gemini API key</label>
 <input id="key" type="password" autocomplete="off" placeholder="Để trống nếu muốn giữ key đã lưu">
@@ -521,6 +528,7 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
 <script>
 const $=id=>document.getElementById(id);
 let otaInProgress=false,otaRestartPending=false,statusController=null,statusRequestInFlight=false,geminiLogsRequestInFlight=false;
+let geminiWakeRequestInFlight=false,geminiWakePending=false,geminiDeviceState="unknown";
 let wifiProvisioningAvailable=false,wifiStationModeAvailable=false,bluetoothAvailable=false,bluetoothScanning=false,bluetoothRequestInFlight=false,bluetoothLastError=0;
 
 function memoryDate(value){
@@ -947,9 +955,41 @@ const transportLabels={
 };
 const setupLabels={not_started:'Chưa gửi',waiting:'Đang chờ xác nhận',complete:'Hoàn tất',failed:'Thất bại',timeout:'Hết thời gian chờ',disconnected:'Đã ngắt',not_active:'Không hoạt động'};
 const sessionLabels={inactive:'Không hoạt động',active:'Đang mở',listening:'Đang nghe',speaking:'Đang phát âm thanh'};
+function updateGeminiWakeButton(){
+ const button=$('geminiWakeButton');
+ if(!button)return;
+ const labels={connecting:'ĐANG KẾT NỐI...',listening:'ĐANG NGHE...',speaking:'ĐANG TRẢ LỜI...',notifying:'ĐANG THÔNG BÁO...',upgrading:'ĐANG CẬP NHẬT...',activating:'ĐANG KÍCH HOẠT...',wifi_configuring:'ĐANG CẤU HÌNH WI-FI...',audio_testing:'ĐANG KIỂM TRA ÂM THANH...',fatal_error:'THIẾT BỊ BÁO LỖI'};
+ const idle=geminiDeviceState==='idle';
+ button.disabled=geminiWakeRequestInFlight||geminiWakePending||!idle;
+ button.textContent=geminiWakeRequestInFlight?'ĐANG GỬI YÊU CẦU...':
+  geminiWakePending?'ĐANG MỞ PHIÊN GEMINI...':
+  idle?'🎙 ĐÁNH THỨC GEMINI':(labels[geminiDeviceState]||'THIẾT BỊ ĐANG BẬN');
+}
+async function sendGeminiWakeRequest(){
+ if(geminiWakeRequestInFlight||geminiWakePending||geminiDeviceState!=='idle')return;
+ geminiWakeRequestInFlight=true;updateGeminiWakeButton();
+ $('geminiWakeResult').textContent='Đang gửi lệnh đánh thức đến ESP32...';
+ try{
+  const response=await fetch('/api/gemini/wake',{method:'POST',cache:'no-store'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||'HTTP '+response.status);
+  geminiWakePending=true;
+  $('geminiWakeResult').textContent=data.message||'ESP32 đã nhận lệnh đánh thức.';
+  updateGeminiWakeButton();
+  window.setTimeout(()=>{geminiWakePending=false;updateGeminiWakeButton();},6000);
+ }catch(error){
+  $('geminiWakeResult').textContent='Không đánh thức được Gemini: '+error.message;
+ }finally{
+  geminiWakeRequestInFlight=false;updateGeminiWakeButton();
+ }
+}
+$('geminiWakeButton').addEventListener('click',sendGeminiWakeRequest);
 function renderGeminiLiveStatus(status){
  const session=String(status.gemini_session||'inactive');
  const listening=session==='listening',speaking=session==='speaking';
+ geminiDeviceState=String(status.device_state||'unknown');
+ if(geminiWakePending&&geminiDeviceState!=='idle')geminiWakePending=false;
+ updateGeminiWakeButton();
  $('geminiListening').classList.toggle('active',listening);
  $('geminiSpeaking').classList.toggle('active',speaking);
  $('geminiRuntimeLabel').textContent=listening?'ESP32 đang nhận âm thanh từ microphone.':

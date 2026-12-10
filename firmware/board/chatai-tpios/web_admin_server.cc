@@ -333,6 +333,22 @@ esp_err_t StatusHandler(httpd_req_t* req) {
                       wifi_mac[3], wifi_mac[4], wifi_mac[5]);
     }
 
+    const char* device_state_name = "unknown";
+    switch (Application::GetInstance().GetDeviceState()) {
+        case kDeviceStateStarting: device_state_name = "starting"; break;
+        case kDeviceStateWifiConfiguring: device_state_name = "wifi_configuring"; break;
+        case kDeviceStateIdle: device_state_name = "idle"; break;
+        case kDeviceStateConnecting: device_state_name = "connecting"; break;
+        case kDeviceStateListening: device_state_name = "listening"; break;
+        case kDeviceStateSpeaking: device_state_name = "speaking"; break;
+        case kDeviceStateNotifying: device_state_name = "notifying"; break;
+        case kDeviceStateUpgrading: device_state_name = "upgrading"; break;
+        case kDeviceStateActivating: device_state_name = "activating"; break;
+        case kDeviceStateAudioTesting: device_state_name = "audio_testing"; break;
+        case kDeviceStateFatalError: device_state_name = "fatal_error"; break;
+        default: break;
+    }
+    cJSON_AddStringToObject(root, "device_state", device_state_name);
     cJSON_AddBoolToObject(root, "wifi_connected", wifi_connected);
     cJSON_AddStringToObject(root, "wifi_state", wifi_connected ? "connected" : "disconnected");
     cJSON_AddStringToObject(root, "ip", ip.c_str());
@@ -1017,6 +1033,46 @@ bool IsSameOriginBrowserRequest(httpd_req_t* req) {
            normalized_host == "chatai-tpios.local";
 }
 
+
+esp_err_t GeminiWakeHandler(httpd_req_t* req) {
+    if (!IsSameOriginBrowserRequest(req)) {
+        SendError(req, "403 Forbidden", "Yêu cầu đánh thức không cùng nguồn với Web Admin.");
+        return ESP_OK;
+    }
+    if (req->content_len != 0) {
+        SendError(req, "400 Bad Request", "Yêu cầu đánh thức không cần phần thân dữ liệu.");
+        return ESP_OK;
+    }
+    if (IsOtaBusy()) {
+        SendError(req, "409 Conflict", "Không thể đánh thức Gemini trong khi OTA đang chạy.");
+        return ESP_OK;
+    }
+    auto& application = Application::GetInstance();
+    if (application.GetDeviceState() != kDeviceStateIdle) {
+        SendError(req, "409 Conflict", "ESP32 không ở Standby. Không gửi lệnh đánh thức trùng khi thiết bị đang bận.");
+        return ESP_OK;
+    }
+    Settings settings("gemini", false);
+    if (!settings.GetBool("enabled", false)) {
+        SendError(req, "409 Conflict", "Gemini Live đang tắt. Hãy bật Gemini trong Web Admin trước.");
+        return ESP_OK;
+    }
+    if (settings.GetString("api_key").empty()) {
+        SendError(req, "409 Conflict", "Chưa cấu hình Gemini API key trên ESP32.");
+        return ESP_OK;
+    }
+
+    // Reuse the same event-driven transition as the physical BOOT button.
+    // Repeated HTTP requests coalesce into the existing event-group bit.
+    application.ToggleChatState();
+
+    cJSON* response = cJSON_CreateObject();
+    cJSON_AddBoolToObject(response, "accepted", true);
+    cJSON_AddStringToObject(response, "device_state", "connecting");
+    cJSON_AddStringToObject(response, "message", "ESP32 đã nhận lệnh. Đang mở phiên Gemini Live...");
+    SendJson(req, response, "202 Accepted");
+    return ESP_OK;
+}
 
 esp_err_t MemoryHandler(httpd_req_t* req) {
     if (req->method == HTTP_GET) {
@@ -1844,7 +1900,7 @@ void WebAdminServer::Start() {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
     config.max_uri_len = 1536;
-    config.max_uri_handlers = 22;
+    config.max_uri_handlers = 23;
     config.stack_size = 8192;
 
     if (httpd_start(&server, &config) != ESP_OK) {
@@ -1862,6 +1918,7 @@ void WebAdminServer::Start() {
         {.uri = "/api/bluetooth/scan/stop", .method = HTTP_POST, .handler = BluetoothScanStopHandler, .user_ctx = nullptr},
         {.uri = "/", .method = HTTP_GET, .handler = IndexHandler, .user_ctx = nullptr},
         {.uri = "/api/status", .method = HTTP_GET, .handler = StatusHandler, .user_ctx = nullptr},
+        {.uri = "/api/gemini/wake", .method = HTTP_POST, .handler = GeminiWakeHandler, .user_ctx = nullptr},
         {.uri = "/api/memory", .method = HTTP_GET, .handler = MemoryHandler, .user_ctx = nullptr},
         {.uri = "/api/memory", .method = HTTP_POST, .handler = MemoryHandler, .user_ctx = nullptr},
         {.uri = "/api/audio", .method = HTTP_POST, .handler = AudioConfigPostHandler, .user_ctx = nullptr},

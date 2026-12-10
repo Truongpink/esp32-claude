@@ -19,3 +19,10 @@
 
 ## Stop conditions
 Stop and ask if repository HEAD changed unexpectedly, branch is not `main`, relevant evidence is missing, Web Admin baseline may be affected, or the requested scope exceeds approval.
+
+
+## Gemini wake feature — current implementation boundary
+
+- IMPLEMENTED (source): Web Admin manual wake endpoint and Gemini-tab button. It uses the same Application::ToggleChatState() event path as the physical BOOT click and accepts requests only from same-origin Web Admin while the device is idle.
+- BLOCKED / NOT IMPLEMENTED: English voice wake phrase list (Hi Lily, Hey Lily, Hello Lily, Lily). The pinned XiaoZhi source has a MultiNet CustomWakeWord path and the ESP32-S3 supports English MultiNet, but the current project configuration selects WAKE_WORD_DISABLED; no proof exists that an English MultiNet model is present in the board's assets partition. Model delivery must not be improvised through OTA or by rewriting/erasing the assets partition.
+- Next: establish whether the current device assets already contain an English MultiNet model. If not, present an explicit assets-update plan and its partition/data impact for approval before any flash/update mechanism is changed.
