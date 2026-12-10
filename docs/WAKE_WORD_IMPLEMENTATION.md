@@ -13,7 +13,7 @@ ChatAI TPIOS uses Espressif ESP-SR **English MultiNet6** (`mn6_en`) as the comma
 - `hello lily` → display label `Lily`, action `wake`
 - `lily` → display label `Lily`, action `wake`
 
-The recognizer is not a standalone keyword model embedded in the application BIN. The pinned XiaoZhi source loads the speech model list from the mounted Assets image; the build process generates a separate Assets BIN containing `index.json` and the ESP-SR model payload. The existing physical 8 MiB Assets partition is divided into two logical 4 MiB slots (A/B) so an update can be written and checked without erasing the active slot.
+The recognizer is not a standalone keyword model embedded in the application BIN. The pinned XiaoZhi source loads the speech model list from the mounted Assets image; the original implementation generated a separate Assets BIN containing `index.json` and the ESP-SR model payload. The user has since approved a firmware-only default build workflow; the installed Assets image is reused for ordinary firmware changes. The existing physical 8 MiB Assets partition is divided into two logical 4 MiB slots (A/B) so an update can be written and checked without erasing the active slot.
 
 The build overlay patches the pinned XiaoZhi `CustomWakeWord` implementation to read the packaged phrase list and persistent per-phrase switches from NVS. The ESP32-S3 AFE pipeline feeds 16 kHz mono audio to MultiNet. A successful detection is passed through the AudioService callback and the Application event loop; the application then enters the normal connection/listening flow through its active protocol.
 
@@ -38,7 +38,7 @@ Important distinction: the repository previously added a **manual Gemini wake bu
 | `scripts/apply_assets_ab_patch.py` | Adds logical A/B Assets mounting, patches `CustomWakeWord`, applies the MultiNet6 phrase configuration and changes generated Assets sizing to one 4 MiB slot. |
 | `scripts/apply_upstream_patches.py` | Applies the ChatAI TPIOS board overlay and project-specific upstream changes. |
 | `firmware/partitions/chatai-tpios-16m.csv` | Existing physical partition layout. The Wake Word implementation did not require a new physical partition. |
-| `.github/workflows/build-firmware.yml` | Builds the application OTA artifact and the separate versioned Assets BIN; verifies the Assets image before publishing. |
+| `.github/workflows/build-firmware.yml` | Default workflow builds and publishes the application-only OTA BIN/ZIP. Assets packaging is intentionally excluded unless separately re-enabled for an Assets-content change. |
 | `firmware/board/chatai-tpios/web_admin_server.cc` | Wake configuration/status APIs and Assets upload/validation/switching. |
 | `firmware/board/chatai-tpios/web_admin.html` | Web Admin phrase controls and Assets upload interface. Existing UI is protected; do not change without explicit approval. |
 | `ECC-SHIN/PROJECT/ARCHITECTURE.md` | Architecture summary and implementation status. |
@@ -82,13 +82,7 @@ The patch also verifies that the selected MultiNet model files exist during Asse
 
 The recognizer obtains its model list through the XiaoZhi Assets/model loader. The relevant model metadata is included in `index.json` (including the MultiNet language and commands) and the referenced speech model file is stored in the packed Assets image.
 
-The separate build artifact is named:
-
-`chatai-tpios-assets-<version>.bin`
-
-It is distinct from the application OTA ZIP. The OTA ZIP contains the application BIN only; the Assets BIN must be sent to the dedicated Assets updater, never to the firmware OTA endpoint.
-
-Build-time verification checks the generated Assets image, including its packed structure, size bound, checksum and expected model/phrase metadata. A missing/invalid Assets image prevents release artifact preparation.
+The Assets image is a separate artifact named `chatai-tpios-assets-<version>.bin` when an Assets build is deliberately enabled. It is distinct from the application OTA ZIP and must be sent only to the dedicated Assets updater, never to the firmware OTA endpoint. The current default firmware-only workflow does not generate or verify this artifact; its verifier remains available for the next approved Assets release.
 
 ### Stage 3 — Preserve the existing Flash layout with logical A/B Assets
 
@@ -182,17 +176,17 @@ This separates real-time recognition from higher-level application state changes
 ## 5. Build and deployment sequence for future reproduction
 
 1. Start from the intended commit on `main`; inspect the current branch/HEAD and project guardrails.
-2. Run the user-controlled GitHub Actions workflow. The workflow fetches the exact pinned XiaoZhi revision, applies the board overlay and Assets/Wake Word patch, then builds with ESP-IDF 6.1 for ESP32-S3.
-3. Confirm the workflow's Assets verifier passes and both artifacts are published:
-   - application-only `chatai-tpios-<version>.zip`
-   - separate `chatai-tpios-assets-<version>.bin`
-4. Install the application firmware using the normal Web Admin OTA process.
-5. Upload the matching Assets BIN using the dedicated Assets updater, not the firmware OTA control.
-6. Allow the ESP32 to restart and mount the selected Assets slot.
-7. Open Web Admin and inspect status: Assets A/B active slot, wake engine/model availability, detector state and enabled wake phrase list.
-8. Confirm master Wake Word and desired phrase switches are enabled. Save and restart if changed.
-9. Test each enabled phrase from a quiet baseline, then test normal wake-to-listening and the normal conversation response. Repeat after a reboot to verify persisted settings and Assets selection.
-10. Record the installed firmware version and Assets version together. Do not assume the firmware version alone identifies which Assets BIN is active.
+2. Run the user-controlled GitHub Actions workflow. The default workflow fetches the exact pinned XiaoZhi revision, applies the board overlay and builds the ESP32-S3 application with ESP-IDF 6.1.
+3. Confirm the application-only `chatai-tpios-<version>.zip` and matching BIN are published. The default workflow intentionally produces no Assets artifact.
+4. Install the application firmware using the normal Web Admin OTA process; retain the already-installed Assets image.
+5. Inspect Web Admin wake/model status and confirm the existing Assets slot remains valid.
+6. Confirm master Wake Word and desired phrase switches are enabled. Save and restart if changed.
+7. Test each enabled phrase from a quiet baseline, then test normal wake-to-listening and conversation response. Repeat after reboot.
+8. Record the installed firmware version. Record the Assets version separately only if an Assets release has actually been performed.
+
+### When an Assets build is required
+
+Create/re-enable a dedicated Assets build/release path only when the packaged MultiNet model, wake phrase/index list, speech payload, Assets image format/layout, or firmware Assets-loader compatibility contract changes. Run the Assets verifier, publish a separate `chatai-tpios-assets-<version>.bin`, and upload it through the dedicated Assets updater. For ordinary application changes (UI, networking, Bluetooth, Gemini/XiaoZhi logic, OTA or other firmware code), reuse the installed Assets and build firmware only.
 
 ### Suggested acceptance checklist
 
@@ -220,7 +214,7 @@ The following milestones are recorded in project memory and commit history:
 
 Lessons:
 - A model name in configuration is not proof the model is inside the actual Assets image; verify the packaged model metadata and binary.
-- Keep application OTA and speech Assets as distinct artifacts and update paths.
+- Keep application OTA and speech Assets as distinct update paths. The default workflow is firmware-only; create a new Assets artifact only when its content or compatibility contract changes.
 - Never erase or write the active Assets slot during upload.
 - Validate the complete new image before changing the NVS active-slot selector.
 - Receive the HTTP upload fully before erasing/programming Flash; do not combine slow network reception with Flash operations in one receive loop.
@@ -243,3 +237,14 @@ Lessons:
 - Upstream preparation: [scripts/prepare_upstream.py](../scripts/prepare_upstream.py)
 - Build workflow: [build-firmware.yml](../.github/workflows/build-firmware.yml)
 - Assets troubleshooting: [ASSETS_UPLOAD_TROUBLESHOOTING.md](ASSETS_UPLOAD_TROUBLESHOOTING.md)
+
+
+## 9. Current default build policy (2026-12-10)
+
+The user confirmed that the Wake Word/Assets implementation is complete for now and asked that routine builds produce firmware only.
+
+- **Default:** run `.github/workflows/build-firmware.yml` to produce the application BIN and OTA ZIP only. It no longer requires `generated_assets.bin`, runs the Assets verifier, uploads an Assets Actions artifact, or attaches an Assets BIN to the GitHub Release.
+- **Reuse:** retain the currently installed Assets image for normal firmware-only changes. Do not upload Assets again merely because a new firmware version is installed.
+- **Re-enable Assets build only when:** the MultiNet model, wake phrases/index, packaged speech payload, Assets image format/layout, or firmware Assets-loader compatibility contract changes.
+- **Preserved:** Assets A/B partition handling, safe inactive-slot upload, checksum/model/phrase validation, dedicated Web Admin uploader and verifier source remain in the repository. This workflow cleanup does not delete or disable the runtime updater.
+- **Verification status:** workflow source and documentation updated; no Actions run, build, firmware installation, Assets upload or hardware test was started by the assistant.
