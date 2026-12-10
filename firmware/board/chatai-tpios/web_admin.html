@@ -1041,10 +1041,12 @@ async function uploadAssetsBin(){
   await new Promise((resolve,reject)=>{
    const xhr=new XMLHttpRequest();xhr.open('POST','/api/assets');xhr.setRequestHeader('Content-Type','application/octet-stream');
    xhr.setRequestHeader('X-Assets-Filename',file.name.replace(/[^a-zA-Z0-9._-]/g,'_'));xhr.timeout=300000;
-   xhr.upload.onprogress=e=>{if(e.lengthComputable){const pct=Math.round(e.loaded/e.total*100);$('assetsProgress').value=pct;$('assetsUploadResult').textContent='Đang tải Assets lên slot dự phòng: '+pct+'%';}};
-   xhr.onload=()=>{let data={};try{data=JSON.parse(xhr.responseText||'{}');}catch(_){}if(xhr.status>=200&&xhr.status<300){$('assetsProgress').value=100;$('assetsUploadResult').textContent=data.message||'Assets đã được xác minh và kích hoạt. ESP32 đang khởi động lại.';resolve();}else reject(Error(data.error||'Cập nhật Assets thất bại (HTTP '+xhr.status+').'));};
-   xhr.onerror=()=>reject(Error('Mất kết nối khi tải Assets.'));
-   xhr.ontimeout=()=>reject(Error('Quá thời gian chờ cập nhật Assets.'));
+   let lastUploadPercent=0,requestBodySent=false;
+   xhr.upload.onprogress=e=>{if(e.lengthComputable){lastUploadPercent=Math.min(100,Math.round(e.loaded/e.total*100));$('assetsProgress').value=lastUploadPercent;$('assetsUploadResult').textContent='iPhone đang gửi Assets: '+lastUploadPercent+'%';}};
+   xhr.upload.onload=()=>{requestBodySent=true;lastUploadPercent=100;$('assetsProgress').value=100;$('assetsUploadResult').textContent='iPhone đã gửi đủ dữ liệu (100%). Đang chờ ESP32 ghi Flash, kiểm tra checksum/model và xác nhận...';};
+   xhr.onload=()=>{let data={};try{data=JSON.parse(xhr.responseText||'{}');}catch(_){}if(xhr.status>=200&&xhr.status<300){$('assetsProgress').value=100;$('assetsUploadResult').textContent=data.message||'ESP32 đã xác minh và kích hoạt Assets. Thiết bị đang khởi động lại.';resolve();}else reject(Error(data.error||'ESP32 từ chối Assets (HTTP '+xhr.status+').'));};
+   xhr.onerror=()=>reject(Error(requestBodySent?'iPhone đã gửi đủ file nhưng mất kết nối trước khi ESP32 xác nhận.':'Mất kết nối khi gửi Assets (đã gửi '+lastUploadPercent+'%).'));
+   xhr.ontimeout=()=>reject(Error(requestBodySent?'Đã gửi đủ file nhưng ESP32 không trả kết quả trong 5 phút. Hãy tải lại trang và kiểm tra trạng thái thiết bị trước khi thử lại.':'Quá thời gian chờ khi gửi Assets (đã gửi '+lastUploadPercent+'%).'));
    xhr.send(file);
   });
   window.setTimeout(()=>{loadAdmin(false);},12000);
