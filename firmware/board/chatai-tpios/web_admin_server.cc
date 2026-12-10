@@ -1838,6 +1838,7 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
     std::vector<uint8_t> buffer(kAssetsEraseBlock);
     size_t remaining = image_size, written = 0, bytes_received = 0;
     size_t next_log_at = kAssetsLogInterval;
+    size_t next_flash_log_at = kAssetsLogInterval;
     unsigned consecutive_timeouts = 0;
     while (remaining > 0) {
         const size_t wanted = std::min(remaining, buffer.size());
@@ -1899,7 +1900,12 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
             ESP_LOGE(TAG, "Assets inactive-slot erase failed: offset=%u received=%u written=%u err=%s",
                      static_cast<unsigned>(written), static_cast<unsigned>(bytes_received),
                      static_cast<unsigned>(written), esp_err_to_name(result));
-            SendError(req, "500 Internal Server Error", "Không thể xóa sector slot dự phòng; slot hoạt động chưa thay đổi.");
+            char message[192]{};
+            std::snprintf(message, sizeof(message),
+                "Lỗi xóa Flash tại %u byte; đã nhận %u/%u byte, đã ghi %u byte. Slot hoạt động chưa thay đổi.",
+                static_cast<unsigned>(written), static_cast<unsigned>(bytes_received),
+                static_cast<unsigned>(image_size), static_cast<unsigned>(written));
+            SendError(req, "500 Internal Server Error", message);
             return ESP_FAIL;
         }
 
@@ -1908,11 +1914,21 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
             ESP_LOGE(TAG, "Assets inactive-slot write failed: offset=%u received=%u written=%u err=%s",
                      static_cast<unsigned>(written), static_cast<unsigned>(bytes_received),
                      static_cast<unsigned>(written), esp_err_to_name(result));
-            SendError(req, "500 Internal Server Error", "Không thể ghi Assets vào slot dự phòng; slot hoạt động chưa thay đổi.");
+            char message[192]{};
+            std::snprintf(message, sizeof(message),
+                "Lỗi ghi Flash tại %u byte; đã nhận %u/%u byte, đã ghi %u byte. Slot hoạt động chưa thay đổi.",
+                static_cast<unsigned>(written), static_cast<unsigned>(bytes_received),
+                static_cast<unsigned>(image_size), static_cast<unsigned>(written));
+            SendError(req, "500 Internal Server Error", message);
             return ESP_FAIL;
         }
         written += wanted;
         remaining -= wanted;
+        if (written >= next_flash_log_at) {
+            ESP_LOGI(TAG, "Assets flash progress: erased_and_written=%u/%u bytes",
+                     static_cast<unsigned>(written), static_cast<unsigned>(image_size));
+            next_flash_log_at += kAssetsLogInterval;
+        }
     }
 
     const uint64_t receive_write_ms =
@@ -1932,7 +1948,13 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
                  static_cast<unsigned long long>((esp_timer_get_time() - validation_started_us) / 1000),
                  static_cast<unsigned>(esp_get_free_heap_size()),
                  static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)));
-        SendError(req, "422 Unprocessable Content", "ESP32 đã nhận và ghi đủ Assets nhưng kiểm tra checksum/index/mn6_en/bốn câu Lily thất bại. Slot hoạt động chưa thay đổi.");
+        char message[224]{};
+        std::snprintf(message, sizeof(message),
+            "Đã nhận %u/%u byte và ghi %u byte; kiểm tra checksum/index/mn6_en/bốn câu Lily thất bại sau %llu ms. Slot hoạt động chưa thay đổi.",
+            static_cast<unsigned>(bytes_received), static_cast<unsigned>(image_size),
+            static_cast<unsigned>(written),
+            static_cast<unsigned long long>((esp_timer_get_time() - validation_started_us) / 1000));
+        SendError(req, "422 Unprocessable Content", message);
         return ESP_OK;
     }
     const uint64_t validation_ms =
@@ -1943,15 +1965,27 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
     if (!WriteAssetsActiveSlot(target)) {
         ESP_LOGE(TAG, "Assets NVS active-slot switch failed: old=%c target=%c",
                  active == 0 ? 'A' : 'B', target == 0 ? 'A' : 'B');
-        SendError(req, "500 Internal Server Error", "Không thể xác nhận active slot trong NVS; slot hoạt động cũ vẫn được giữ.");
+        char message[192]{};
+        std::snprintf(message, sizeof(message),
+            "Assets đã được xác minh (%u byte) nhưng NVS không xác nhận chuyển slot; slot hoạt động cũ vẫn được giữ.",
+            static_cast<unsigned>(written));
+        SendError(req, "500 Internal Server Error", message);
         return ESP_OK;
     }
     ESP_LOGI(TAG, "Assets active slot committed: old=%c new=%c total=%llu ms",
              active == 0 ? 'A' : 'B', target == 0 ? 'A' : 'B',
              static_cast<unsigned long long>((esp_timer_get_time() - upload_started_us) / 1000));
 
+    char success_message[256]{};
+    std::snprintf(success_message, sizeof(success_message),
+        "Assets đã xác minh và kích hoạt thành công: %u/%u byte, slot %c; chuẩn bị %llu ms, ghi Flash %llu ms, xác minh %llu ms. ESP32 đang khởi động lại.",
+        static_cast<unsigned>(written), static_cast<unsigned>(image_size),
+        target == 0 ? 'A' : 'B',
+        static_cast<unsigned long long>(preflight_ms),
+        static_cast<unsigned long long>(receive_write_ms),
+        static_cast<unsigned long long>(validation_ms));
     cJSON* response = cJSON_CreateObject();
-    cJSON_AddStringToObject(response, "message", "Assets BIN đã được ghi vào slot dự phòng, xác minh checksum/model thành công và chọn làm slot hoạt động. ESP32 đang khởi động lại.");
+    cJSON_AddStringToObject(response, "message", success_message);
     cJSON_AddStringToObject(response, "active_slot", target == 0 ? "A" : "B");
     cJSON_AddNumberToObject(response, "bytes_received", static_cast<double>(bytes_received));
     cJSON_AddNumberToObject(response, "bytes_written", static_cast<double>(written));
