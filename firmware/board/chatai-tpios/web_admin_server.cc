@@ -132,8 +132,12 @@ bool ValidateAssetsSlot(const esp_partition_t* partition, uint8_t slot,
             std::memcpy(&file_size, e + 32, 4); std::memcpy(&relative, e + 36, 4);
             if (wanted != name) continue;
             if (relative > payload - table_size ||
-                file_size > payload - table_size - relative) return false;
+                file_size + 2 > payload - table_size - relative) return false;
             offset = base + 12 + table_size + relative;
+            uint8_t magic[2]{};
+            if (esp_partition_read(partition, offset, magic, sizeof(magic)) != ESP_OK ||
+                magic[0] != 'Z' || magic[1] != 'Z') return false;
+            offset += 2;  // Assets::LvglStrategy::GetAssetData strips this prefix.
             size = file_size; return true;
         }
         return false;
@@ -164,13 +168,41 @@ bool ValidateAssetsSlot(const esp_partition_t* partition, uint8_t slot,
         if (!found) phrases_ok = false;
     }
     uint32_t model_size = 0; size_t model_offset = 0;
-    const bool has_model = cJSON_IsString(srmodels) &&
-        locate(srmodels->valuestring, model_size, model_offset) && model_size >= 36;
+    const bool has_model_file = cJSON_IsString(srmodels) &&
+        locate(srmodels->valuestring, model_size, model_offset) && model_size >= 40;
     cJSON_Delete(index);
-    // The packed srmodels payload is binary; its first bytes do not reliably
-    // contain the model's textual name. The build step verifies mn6_en exists,
-    // while runtime diagnostics verify whether ESP-SR actually loaded it.
-    return phrases_ok && has_model;
+    if (!phrases_ok || !has_model_file) return false;
+
+    // ESP-SR model_path.c packs a little-endian model count followed by
+    // 32-byte model names, 32-bit file counts, then 40-byte file descriptors.
+    // Parse that table (not arbitrary binary payload bytes) and require mn6_en.
+    uint8_t metadata[8192]{};
+    const size_t metadata_size = std::min(sizeof(metadata), static_cast<size_t>(model_size));
+    if (esp_partition_read(partition, model_offset, metadata, metadata_size) != ESP_OK ||
+        metadata_size < 4) return false;
+    auto read_u32 = [&metadata](size_t offset) -> uint32_t {
+        return static_cast<uint32_t>(metadata[offset]) |
+               (static_cast<uint32_t>(metadata[offset + 1]) << 8) |
+               (static_cast<uint32_t>(metadata[offset + 2]) << 16) |
+               (static_cast<uint32_t>(metadata[offset + 3]) << 24);
+    };
+    const uint32_t model_count = read_u32(0);
+    if (model_count == 0 || model_count > 32) return false;
+    size_t cursor = 4;
+    bool mn6_found = false;
+    for (uint32_t i = 0; i < model_count; ++i) {
+        if (cursor + 36 > metadata_size) return false;
+        char model_name[33]{};
+        std::memcpy(model_name, metadata + cursor, 32);
+        cursor += 32;
+        const uint32_t file_count = read_u32(cursor);
+        cursor += 4;
+        if (file_count == 0 || file_count > 128 ||
+            static_cast<uint64_t>(cursor) + static_cast<uint64_t>(file_count) * 40 > metadata_size) return false;
+        if (std::strcmp(model_name, "mn6_en") == 0) mn6_found = true;
+        cursor += static_cast<size_t>(file_count) * 40;
+    }
+    return mn6_found;
 }
 uint8_t ReadWakeWordSetting(const char* key) {
     nvs_handle_t handle{}; uint8_t value = 1;
