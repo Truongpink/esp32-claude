@@ -58,3 +58,11 @@ Stop and ask if repository HEAD changed unexpectedly, branch is not `main`, rele
 - No physical partition table, OTA handler, OTA partitions or LongTermMemory region changed.
 - Validation: inline Web Admin JavaScript syntax PASS; source-level anchor review performed. Python patch script execution, ESP-IDF C++ compile, build artifact size, runtime model load, A/B interruption recovery and microphone recognition are NOT TESTED.
 - User must run GitHub Actions, install firmware OTA, download separate Assets BIN from the same release, then upload via Web Admin Gemini tab. Do not ask user to send PC/serial logs.
+
+## Final source review additions (2026-12-10)
+- `575b8eca`: Web Admin Assets validator now strips the upstream `ZZ` prefix and parses ESP-SR model metadata to require `mn6_en`.
+- `b47b9bf0`: old assets download URLs are ignored safely; existing active Assets still proceed to normal mount/apply.
+- `17caa7fe`: no MultiNet audio processing occurs when all wake phrases are disabled.
+- `d3957850`: workflow runs `scripts/verify_assets_image.py` before publishing the separate Assets BIN.
+- Build verifier checks 4 MiB size, packed header/payload length, checksum, 44-byte asset table, `ZZ` magic, JSON, English commands, and the ESP-SR model table.
+- No build or hardware test was run. User still must run Actions and verify the firmware/Assets installation.

@@ -17,3 +17,5 @@ Do not resolve contradictory documentation or change protocol/storage choices by
 | Logical Assets A/B inside existing 8 MiB partition | IMPLEMENTED IN SOURCE; NOT TESTED | Keep partition table and application-only OTA unchanged; two 4 MiB slots, NVS active selector, checksum fallback, dedicated Web Admin upload |
 | English MultiNet6 wake phrases | IMPLEMENTED IN SOURCE; NOT TESTED | ESP-SR 2.4.7 configuration selects `mn6_en`; four phrase commands are packed into `index.json`; per-phrase flags stored in NVS |
 | Separate Assets release artifact | IMPLEMENTED IN SOURCE; NOT TESTED | Build produces versioned Assets BIN separately from OTA ZIP; upload only through dedicated Assets route |
+
+| Build-time Assets verifier | IMPLEMENTED IN SOURCE; NOT TESTED | Reject malformed or oversized generated Assets, missing English commands or absent `mn6_en` model metadata before release |

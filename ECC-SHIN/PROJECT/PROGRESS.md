@@ -124,3 +124,11 @@
 - HTML inline JavaScript syntax check: PASS.
 - No GitHub Actions, build, flash, OTA or hardware test was run.
 - Build/patch script execution, C++ compilation, model availability at build time and physical wake recognition remain NOT TESTED.
+
+## 2026-12-10 — final source review additions
+- `575b8ecaedeec9505305941c0bede71d680c28f0`: fixed packed Assets parsing to strip the upstream `ZZ` prefix and parse the ESP-SR model table for `mn6_en`.
+- `b47b9bf0006621d2ca106073aa04c240a55e1d51`: legacy download URLs are ignored without blocking normal active-slot asset loading.
+- `17caa7fe2481e8d25df56c6b312cf0abed66bc8d`: MultiNet does not process audio when all wake phrases are disabled.
+- `d3957850805c34feef69b228fa80257ea66a940f`: added build-time Assets verifier; workflow now rejects malformed, oversized or missing-model Assets before release.
+- ESP-SR model-table parser is based on the documented 32-byte model-name and 40-byte per-file descriptor layout in Espressif's model loader source.
+- Still NOT TESTED: Python patch execution, verifier execution against a real generated BIN, ESP-IDF compile, build output size, runtime model load, upload interruption and microphone accuracy.

@@ -28,7 +28,7 @@ The above is repository documentation evidence, not proof of runtime behavior. C
 - Wake phrase index records: `Hi Lily`, `Hey Lily`, `Hello Lily`, `Lily`. Runtime phrase enable flags are stored in NVS namespace `wake_word`; changes take effect after reboot.
 - Physical partition table remains unchanged. The existing `assets` partition is 8 MiB at the current board layout; logical slot A is offset 0 / 4 MiB and slot B is offset 4 MiB / 4 MiB.
 - Active logical slot is stored in NVS namespace `assets_ab`, key `active` (0=A, 1=B). If selected slot checksum validation fails, firmware falls back to the other valid slot.
-- Dedicated Web Admin `POST /api/assets` streams the BIN into the inactive slot, validates the packed 12-byte header, payload checksum, `index.json`, `mn6_en` model marker and four wake phrases, then changes the NVS active slot and restarts.
+- Dedicated Web Admin `POST /api/assets` streams the BIN into the inactive slot, validates the packed 12-byte header, payload checksum, `ZZ` asset entries, `index.json`, ESP-SR model table containing `mn6_en`, and four wake phrases, then changes the NVS active slot and restarts.
 - The legacy in-place XiaoZhi Assets downloader is disabled to prevent erasing the active slot.
 - GitHub Release publishes a separate `chatai-tpios-assets-<version>.bin`; the application-only OTA ZIP remains one BIN and is unchanged in content.
 - LongTermMemory partition `memory` at `0x720000`, size `896 KiB`, and OTA partition layout are not modified.
