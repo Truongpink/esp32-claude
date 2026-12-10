@@ -162,6 +162,16 @@ new_delete = """    cJSON_Delete(root);
 
 bool CustomWakeWord::Initialize"""
 replace_once(wake_cc, old_delete, new_delete)
+replace_once(
+    wake_cc,
+    "void CustomWakeWord::Start() {\n    running_ = true;\n}",
+    "void CustomWakeWord::Start() {\n    running_ = !commands_.empty();\n}",
+)
+replace_once(
+    wake_cc,
+    "if (multinet_model_data_ == nullptr || data == nullptr || samples == 0) {",
+    "if (multinet_model_data_ == nullptr || data == nullptr || samples == 0 || commands_.empty()) {",
+)
 
 # Build four independent phrase records from the pipe-delimited sdkconfig string.
 builder = UPSTREAM / "scripts" / "build_default_assets.py"
