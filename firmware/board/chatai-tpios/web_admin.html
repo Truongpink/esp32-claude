@@ -1035,7 +1035,7 @@ async function uploadAssetsBin(){
  if(!file){$('assetsUploadResult').textContent='Vui lòng chọn file Assets BIN.';return;}
  if(!/\.bin$/i.test(file.name)){ $('assetsUploadResult').textContent='Chỉ nhận file .bin.';return; }
  if(file.size<64||file.size>4194304){$('assetsUploadResult').textContent='Assets BIN phải nằm trong giới hạn 64 bytes đến 4 MiB.';return;}
- const button=$('assetsUploadButton');button.disabled=true;assetsUploadInProgress=true;$('assetsProgress').value=0;
+ const button=$('assetsUploadButton');button.disabled=true;assetsUploadInProgress=true;$('assetsProgress').value=0;if(statusController)statusController.abort();
  $('assetsUploadResult').textContent='Đang chuẩn bị cập nhật slot dự phòng...';
  try{
   await new Promise((resolve,reject)=>{
@@ -1407,7 +1407,7 @@ async function loadGeminiModels(refresh=false){
 }
 $('refreshModels').addEventListener('click',()=>loadGeminiModels(true));
 async function loadAdmin(loadConfig=false){
- if(otaInProgress||otaRestartPending||statusRequestInFlight)return;
+ if(otaInProgress||otaRestartPending||assetsUploadInProgress||statusRequestInFlight)return;
  const audioRevisionAtRequest=audioControlRevision;
  statusRequestInFlight=true;
  let status;
@@ -1426,7 +1426,7 @@ async function loadAdmin(loadConfig=false){
   }
  }catch(e){
   statusRequestInFlight=false;
-  if(otaInProgress||otaRestartPending)return;
+  if(otaInProgress||otaRestartPending||assetsUploadInProgress)return;
   $('adminSection').classList.remove('hidden');
   const detail=e.name==='AbortError'?'Yêu cầu kiểm tra trạng thái quá 3 giây và đã bị hủy; điều này chưa chứng minh ESP32 mất kết nối.':'Không nhận được phản hồi trạng thái mới: '+e.message;
   $('status').classList.remove('hidden');$('status').textContent='CẢNH BÁO CẬP NHẬT TRẠNG THÁI\n'+detail+'\nThời điểm kiểm tra: '+new Date().toLocaleTimeString('vi-VN');
@@ -1588,7 +1588,7 @@ $('config').addEventListener('submit',async e=>{
  await loadAdmin(true);
  if(location.hash==='#memorySection')await loadMemories();
  $('wifiSection').classList.remove('hidden');
- window.setInterval(()=>{if(!otaInProgress&&!otaRestartPending){loadAdmin(false);if(bluetoothAvailable&&bluetoothScanning)refreshBluetooth();}},1500);
+ window.setInterval(()=>{if(!otaInProgress&&!otaRestartPending&&!assetsUploadInProgress){loadAdmin(false);if(bluetoothAvailable&&bluetoothScanning)refreshBluetooth();}},1500);
  if($('wifiSection').classList.contains('hidden')&&$('adminSection').classList.contains('hidden')){
   $('adminSection').classList.remove('hidden');$('status').textContent='Không thể tải thông tin thiết bị. Hãy kiểm tra kết nối và mở lại trang.';
  }
