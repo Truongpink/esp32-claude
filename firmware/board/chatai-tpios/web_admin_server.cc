@@ -1763,7 +1763,14 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
     if (!partition || partition->size < 2 * kAssetsSlotSize) {
         SendError(req, "503 Service Unavailable", "Không tìm thấy Assets partition 8 MiB hỗ trợ A/B."); return ESP_OK;
     }
-    const uint8_t active = ReadAssetsActiveSlot();
+    uint8_t active = ReadAssetsActiveSlot();
+    // Match the boot-time fallback in Assets::FindPartition(): if the NVS
+    // selected slot is damaged but the opposite slot is intact, never erase
+    // the slot that the running firmware is actually using.
+    if (!ValidateAssetsSlot(partition, active, false) &&
+        ValidateAssetsSlot(partition, static_cast<uint8_t>(1 - active), false)) {
+        active = static_cast<uint8_t>(1 - active);
+    }
     const uint8_t target = static_cast<uint8_t>(1 - active);
     const size_t target_offset = static_cast<size_t>(target) * kAssetsSlotSize;
     // If the current image is a legacy full-partition pack larger than 4 MiB,
