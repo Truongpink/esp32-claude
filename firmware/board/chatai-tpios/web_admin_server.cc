@@ -496,11 +496,16 @@ esp_err_t StatusHandler(httpd_req_t* req) {
             cJSON_AddNumberToObject(root, "assets_header_word2", assets_header[2]);
         }
         const uint8_t active_slot = ReadAssetsActiveSlot();
+        uint32_t active_header[3]{};
+        const bool active_header_readable = assets_partition->size >= 2 * kAssetsSlotSize &&
+            esp_partition_read(assets_partition, static_cast<size_t>(active_slot) * kAssetsSlotSize,
+                               active_header, sizeof(active_header)) == ESP_OK;
+        const bool active_header_plausible = active_header_readable && active_header[0] > 0 &&
+            active_header[2] > 0 && active_header[2] <= kAssetsSlotSize - sizeof(active_header);
         cJSON_AddStringToObject(root, "assets_ab_active_slot", active_slot == 0 ? "A" : "B");
         cJSON_AddNumberToObject(root, "assets_ab_slot_size", static_cast<double>(kAssetsSlotSize));
         cJSON_AddBoolToObject(root, "assets_ab_layout_ready", assets_partition->size >= 2 * kAssetsSlotSize);
-        cJSON_AddBoolToObject(root, "assets_ab_active_valid", ValidateAssetsSlot(assets_partition, active_slot, false));
-        cJSON_AddBoolToObject(root, "assets_ab_active_wake_model_valid", ValidateAssetsSlot(assets_partition, active_slot, true));
+        cJSON_AddBoolToObject(root, "assets_ab_active_header_plausible", active_header_plausible);
     }
 
     auto& audio_service = Application::GetInstance().GetAudioService();
@@ -1761,6 +1766,18 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
     const uint8_t active = ReadAssetsActiveSlot();
     const uint8_t target = static_cast<uint8_t>(1 - active);
     const size_t target_offset = static_cast<size_t>(target) * kAssetsSlotSize;
+    // If the current image is a legacy full-partition pack larger than 4 MiB,
+    // slot B overlaps it. Refuse before erasing anything rather than corrupting
+    // the currently mounted legacy assets.
+    if (active == 0 && !ValidateAssetsSlot(partition, 0, false)) {
+        uint32_t legacy_header[3]{};
+        if (esp_partition_read(partition, 0, legacy_header, sizeof(legacy_header)) == ESP_OK &&
+            legacy_header[2] > 0 && 12ULL + legacy_header[2] > kAssetsSlotSize &&
+            12ULL + legacy_header[2] <= partition->size) {
+            SendError(req, "409 Conflict", "Assets hiện tại dùng quá 4 MiB; không thể chia slot A/B an toàn bằng OTA. Không có Flash nào bị thay đổi.");
+            return ESP_OK;
+        }
+    }
     esp_err_t result = esp_partition_erase_range(partition, target_offset, kAssetsSlotSize);
     if (result != ESP_OK) {
         ESP_LOGE(TAG, "Assets inactive-slot erase failed: %s", esp_err_to_name(result));
