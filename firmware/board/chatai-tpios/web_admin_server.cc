@@ -28,6 +28,7 @@
 #include <wifi_station.h>
 #include <ssid_manager.h>
 #include <esp_wifi.h>
+#include <esp_event.h>
 #include <esp_netif.h>
 #include <cJSON.h>
 #include <algorithm>
@@ -82,6 +83,112 @@ uint64_t gemini_model_updated_ms = 0;
 bool IsOtaBusy() {
     std::unique_lock<std::mutex> lock(ota_mutex, std::try_to_lock);
     return !lock.owns_lock();
+}
+
+
+struct AssetsUploadDiagnosticState {
+    bool attempted = false;
+    bool in_progress = false;
+    size_t request_bytes = 0;
+    size_t bytes_received = 0;
+    size_t bytes_written = 0;
+    uint32_t recv_timeout_count = 0;
+    uint32_t consecutive_timeouts = 0;
+    uint32_t max_consecutive_timeouts = 0;
+    int last_recv_result = 0;
+    uint64_t started_ms = 0;
+    uint64_t last_receive_ms = 0;
+    uint64_t receive_gap_ms = 0;
+    uint32_t last_erase_ms = 0;
+    uint32_t max_erase_ms = 0;
+    uint64_t total_erase_ms = 0;
+    uint32_t last_write_ms = 0;
+    uint32_t max_write_ms = 0;
+    uint64_t total_write_ms = 0;
+    uint32_t free_heap = 0;
+    uint32_t largest_free_block = 0;
+    std::string stage = "idle";
+    std::string result = "none";
+    std::string handler_return = "not_started";
+};
+std::mutex assets_upload_diag_mutex;
+AssetsUploadDiagnosticState assets_upload_diag;
+std::atomic<int> assets_last_wifi_disconnect_reason{-1};
+std::atomic<bool> assets_wifi_event_handler_registered{false};
+
+void AssetsWifiEventHandler(void*, esp_event_base_t event_base, int32_t event_id, void* event_data) {
+    if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED && event_data) {
+        const auto* event = static_cast<const wifi_event_sta_disconnected_t*>(event_data);
+        assets_last_wifi_disconnect_reason.store(static_cast<int>(event->reason));
+    }
+}
+
+void BeginAssetsUploadDiagnostic(size_t request_bytes) {
+    std::lock_guard<std::mutex> lock(assets_upload_diag_mutex);
+    assets_upload_diag = AssetsUploadDiagnosticState{};
+    assets_upload_diag.attempted = true;
+    assets_upload_diag.in_progress = true;
+    assets_upload_diag.request_bytes = request_bytes;
+    assets_upload_diag.started_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
+    assets_upload_diag.stage = "preflight";
+    assets_upload_diag.result = "running";
+    assets_upload_diag.free_heap = static_cast<uint32_t>(esp_get_free_heap_size());
+    assets_upload_diag.largest_free_block =
+        static_cast<uint32_t>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+}
+
+void SetAssetsUploadDiagnosticStage(const char* stage) {
+    std::lock_guard<std::mutex> lock(assets_upload_diag_mutex);
+    assets_upload_diag.stage = stage ? stage : "unknown";
+}
+
+void RecordAssetsUploadReceive(size_t received, size_t written, int recv_result, bool timeout) {
+    const uint64_t now_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
+    std::lock_guard<std::mutex> lock(assets_upload_diag_mutex);
+    assets_upload_diag.bytes_received = received;
+    assets_upload_diag.bytes_written = written;
+    assets_upload_diag.last_recv_result = recv_result;
+    if (timeout) {
+        ++assets_upload_diag.recv_timeout_count;
+        ++assets_upload_diag.consecutive_timeouts;
+        assets_upload_diag.max_consecutive_timeouts =
+            std::max(assets_upload_diag.max_consecutive_timeouts, assets_upload_diag.consecutive_timeouts);
+    } else if (recv_result > 0) {
+        if (assets_upload_diag.last_receive_ms != 0 && now_ms >= assets_upload_diag.last_receive_ms) {
+            assets_upload_diag.receive_gap_ms = now_ms - assets_upload_diag.last_receive_ms;
+        }
+        assets_upload_diag.last_receive_ms = now_ms;
+        assets_upload_diag.consecutive_timeouts = 0;
+    }
+}
+
+void RecordAssetsUploadFlash(bool erase, uint32_t elapsed_ms, size_t received, size_t written) {
+    std::lock_guard<std::mutex> lock(assets_upload_diag_mutex);
+    assets_upload_diag.bytes_received = received;
+    assets_upload_diag.bytes_written = written;
+    if (erase) {
+        assets_upload_diag.last_erase_ms = elapsed_ms;
+        assets_upload_diag.max_erase_ms = std::max(assets_upload_diag.max_erase_ms, elapsed_ms);
+        assets_upload_diag.total_erase_ms += elapsed_ms;
+    } else {
+        assets_upload_diag.last_write_ms = elapsed_ms;
+        assets_upload_diag.max_write_ms = std::max(assets_upload_diag.max_write_ms, elapsed_ms);
+        assets_upload_diag.total_write_ms += elapsed_ms;
+    }
+}
+
+void FinishAssetsUploadDiagnostic(const char* result, const char* stage, const char* handler_return,
+                                  size_t received, size_t written) {
+    std::lock_guard<std::mutex> lock(assets_upload_diag_mutex);
+    assets_upload_diag.in_progress = false;
+    assets_upload_diag.result = result ? result : "unknown";
+    assets_upload_diag.stage = stage ? stage : "unknown";
+    assets_upload_diag.handler_return = handler_return ? handler_return : "unknown";
+    assets_upload_diag.bytes_received = received;
+    assets_upload_diag.bytes_written = written;
+    assets_upload_diag.free_heap = static_cast<uint32_t>(esp_get_free_heap_size());
+    assets_upload_diag.largest_free_block =
+        static_cast<uint32_t>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
 }
 
 constexpr size_t kAssetsSlotSize = 4 * 1024 * 1024;
@@ -1776,20 +1883,75 @@ esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
     SendJson(req, response); return ESP_OK;
 }
 
+
+esp_err_t AssetsUploadDiagnosticsHandler(httpd_req_t* req) {
+    AssetsUploadDiagnosticState snapshot;
+    {
+        std::lock_guard<std::mutex> lock(assets_upload_diag_mutex);
+        snapshot = assets_upload_diag;
+    }
+    const uint64_t now_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
+    const uint64_t elapsed_ms = snapshot.started_ms && now_ms >= snapshot.started_ms
+        ? now_ms - snapshot.started_ms : 0;
+    const uint64_t last_receive_age_ms = snapshot.last_receive_ms && now_ms >= snapshot.last_receive_ms
+        ? now_ms - snapshot.last_receive_ms : 0;
+    wifi_ap_record_t ap_info{};
+    const bool wifi_connected = esp_wifi_sta_get_ap_info(&ap_info) == ESP_OK;
+
+    cJSON* root = cJSON_CreateObject();
+    cJSON_AddBoolToObject(root, "attempted", snapshot.attempted);
+    cJSON_AddBoolToObject(root, "in_progress", snapshot.in_progress);
+    cJSON_AddStringToObject(root, "stage", snapshot.stage.c_str());
+    cJSON_AddStringToObject(root, "result", snapshot.result.c_str());
+    cJSON_AddStringToObject(root, "handler_return", snapshot.handler_return.c_str());
+    cJSON_AddNumberToObject(root, "request_bytes", static_cast<double>(snapshot.request_bytes));
+    cJSON_AddNumberToObject(root, "bytes_received", static_cast<double>(snapshot.bytes_received));
+    cJSON_AddNumberToObject(root, "bytes_written", static_cast<double>(snapshot.bytes_written));
+    cJSON_AddNumberToObject(root, "recv_timeout_count", snapshot.recv_timeout_count);
+    cJSON_AddNumberToObject(root, "max_consecutive_timeouts", snapshot.max_consecutive_timeouts);
+    cJSON_AddNumberToObject(root, "last_recv_result", snapshot.last_recv_result);
+    cJSON_AddNumberToObject(root, "elapsed_ms", static_cast<double>(elapsed_ms));
+    cJSON_AddNumberToObject(root, "last_receive_age_ms", static_cast<double>(last_receive_age_ms));
+    cJSON_AddNumberToObject(root, "receive_gap_ms", static_cast<double>(snapshot.receive_gap_ms));
+    cJSON_AddNumberToObject(root, "last_erase_ms", snapshot.last_erase_ms);
+    cJSON_AddNumberToObject(root, "max_erase_ms", snapshot.max_erase_ms);
+    cJSON_AddNumberToObject(root, "total_erase_ms", static_cast<double>(snapshot.total_erase_ms));
+    cJSON_AddNumberToObject(root, "last_write_ms", snapshot.last_write_ms);
+    cJSON_AddNumberToObject(root, "max_write_ms", snapshot.max_write_ms);
+    cJSON_AddNumberToObject(root, "total_write_ms", static_cast<double>(snapshot.total_write_ms));
+    cJSON_AddNumberToObject(root, "free_heap", snapshot.free_heap);
+    cJSON_AddNumberToObject(root, "largest_free_block", snapshot.largest_free_block);
+    cJSON_AddBoolToObject(root, "wifi_connected", wifi_connected);
+    cJSON_AddNumberToObject(root, "wifi_rssi", wifi_connected ? ap_info.rssi : 0);
+    cJSON_AddNumberToObject(root, "wifi_disconnect_reason", assets_last_wifi_disconnect_reason.load());
+    cJSON_AddNumberToObject(root, "reset_reason", static_cast<int>(esp_reset_reason()));
+    cJSON_AddStringToObject(root, "browser_progress_note",
+        "Browser upload percentage is not ESP32 received/written progress.");
+    SendJson(req, root);
+    return ESP_OK;
+}
+
 esp_err_t AssetsUploadHandler(httpd_req_t* req) {
     const int64_t upload_started_us = esp_timer_get_time();
-    if (!IsSameOrigin(req)) { SendError(req, "403 Forbidden", "Cross-origin request rejected"); return ESP_OK; }
     const size_t image_size = req->content_len > 0 ? static_cast<size_t>(req->content_len) : 0;
+    BeginAssetsUploadDiagnostic(image_size);
+    if (!IsSameOrigin(req)) {
+        FinishAssetsUploadDiagnostic("origin_rejected", "preflight", "ESP_OK", 0, 0);
+        SendError(req, "403 Forbidden", "Cross-origin request rejected"); return ESP_OK;
+    }
     if (image_size < 64 || image_size > kAssetsSlotSize) {
+        FinishAssetsUploadDiagnostic("invalid_size", "preflight", "ESP_OK", 0, 0);
         SendError(req, "413 Content Too Large", "Assets BIN phải lớn hơn 64 bytes và không vượt quá 4 MiB."); return ESP_OK;
     }
     std::unique_lock<std::mutex> lock(ota_mutex, std::try_to_lock);
     if (!lock.owns_lock() || IsGeminiTransportBusy() || IsXiaozhiAudioBusy()) {
+        FinishAssetsUploadDiagnostic("device_busy", "preflight", "ESP_OK", 0, 0);
         SendError(req, "409 Conflict", "Chỉ cập nhật Assets khi Gemini/XiaoZhi đang rảnh và không có OTA khác."); return ESP_OK;
     }
     const esp_partition_t* partition = esp_partition_find_first(
         ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, "assets");
     if (!partition || partition->size < 2 * kAssetsSlotSize) {
+        FinishAssetsUploadDiagnostic("assets_partition_missing", "preflight", "ESP_OK", 0, 0);
         SendError(req, "503 Service Unavailable", "Không tìm thấy Assets partition 8 MiB hỗ trợ A/B."); return ESP_OK;
     }
 
@@ -1813,6 +1975,7 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
             if (esp_partition_read(partition, 0, legacy_header, sizeof(legacy_header)) == ESP_OK &&
                 legacy_header[2] > 0 && 12ULL + legacy_header[2] > kAssetsSlotSize &&
                 12ULL + legacy_header[2] <= partition->size) {
+                FinishAssetsUploadDiagnostic("legacy_layout_blocked", "preflight", "ESP_OK", 0, 0);
                 SendError(req, "409 Conflict", "Assets legacy hiện tại dùng quá 4 MiB; không thể chia slot A/B an toàn bằng OTA. Không có Flash nào bị thay đổi.");
                 return ESP_OK;
             }
@@ -1840,6 +2003,7 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
     size_t next_log_at = kAssetsLogInterval;
     size_t next_flash_log_at = kAssetsLogInterval;
     unsigned consecutive_timeouts = 0;
+    SetAssetsUploadDiagnosticStage("receive");
     while (remaining > 0) {
         const size_t wanted = std::min(remaining, buffer.size());
         size_t received = 0;
@@ -1848,6 +2012,7 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
                 reinterpret_cast<char*>(buffer.data() + received), wanted - received);
             if (n == HTTPD_SOCK_ERR_TIMEOUT) {
                 ++consecutive_timeouts;
+                RecordAssetsUploadReceive(bytes_received, written, n, true);
                 if (consecutive_timeouts <= kMaxConsecutiveRecvTimeouts) {
                     if (consecutive_timeouts == 1) {
                         ESP_LOGW(TAG, "Assets receive paused; retrying timeout (received=%u/%u)",
@@ -1869,6 +2034,8 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
                          static_cast<unsigned>(image_size),
                          static_cast<unsigned>(written),
                          static_cast<unsigned long long>((esp_timer_get_time() - upload_started_us) / 1000));
+                FinishAssetsUploadDiagnostic("receive_timeout", "receive", "ESP_FAIL (HTTP session closed)",
+                                             bytes_received, written);
                 SendError(req, "408 Request Timeout", message);
                 return ESP_FAIL;
             }
@@ -1876,12 +2043,16 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
                 ESP_LOGE(TAG, "Assets client disconnected/recv failed: recv=%d received=%u/%u written=%u",
                          n, static_cast<unsigned>(bytes_received),
                          static_cast<unsigned>(image_size), static_cast<unsigned>(written));
+                RecordAssetsUploadReceive(bytes_received, written, n, false);
+                FinishAssetsUploadDiagnostic("receive_error", "receive", "ESP_FAIL (HTTP session closed)",
+                                             bytes_received, written);
                 return ESP_FAIL;
             }
 
             consecutive_timeouts = 0;
             received += static_cast<size_t>(n);
             bytes_received += static_cast<size_t>(n);
+            RecordAssetsUploadReceive(bytes_received, written, n, false);
             if (bytes_received >= next_log_at) {
                 ESP_LOGI(TAG, "Assets receive progress: received=%u/%u written=%u",
                          static_cast<unsigned>(bytes_received),
@@ -1894,8 +2065,13 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
         // Offset and erase size are sector-aligned; the last partial block
         // still erases its complete 4 KiB sector before programming.
         const size_t erase_size = ((wanted + kAssetsEraseBlock - 1) / kAssetsEraseBlock) * kAssetsEraseBlock;
+        SetAssetsUploadDiagnosticStage("erase");
+        const int64_t erase_started_us = esp_timer_get_time();
         esp_err_t result = esp_partition_erase_range(
             partition, target_offset + written, erase_size);
+        const uint32_t erase_elapsed_ms = static_cast<uint32_t>(
+            (esp_timer_get_time() - erase_started_us) / 1000);
+        RecordAssetsUploadFlash(true, erase_elapsed_ms, bytes_received, written);
         if (result != ESP_OK) {
             ESP_LOGE(TAG, "Assets inactive-slot erase failed: offset=%u received=%u written=%u err=%s",
                      static_cast<unsigned>(written), static_cast<unsigned>(bytes_received),
@@ -1905,11 +2081,18 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
                 "Lỗi xóa Flash tại %u byte; đã nhận %u/%u byte, đã ghi %u byte. Slot hoạt động chưa thay đổi.",
                 static_cast<unsigned>(written), static_cast<unsigned>(bytes_received),
                 static_cast<unsigned>(image_size), static_cast<unsigned>(written));
+            FinishAssetsUploadDiagnostic("flash_erase_error", "erase", "ESP_FAIL (HTTP session closed)",
+                                         bytes_received, written);
             SendError(req, "500 Internal Server Error", message);
             return ESP_FAIL;
         }
 
+        SetAssetsUploadDiagnosticStage("write");
+        const int64_t write_started_us = esp_timer_get_time();
         result = esp_partition_write(partition, target_offset + written, buffer.data(), wanted);
+        const uint32_t write_elapsed_ms = static_cast<uint32_t>(
+            (esp_timer_get_time() - write_started_us) / 1000);
+        RecordAssetsUploadFlash(false, write_elapsed_ms, bytes_received, written);
         if (result != ESP_OK) {
             ESP_LOGE(TAG, "Assets inactive-slot write failed: offset=%u received=%u written=%u err=%s",
                      static_cast<unsigned>(written), static_cast<unsigned>(bytes_received),
@@ -1919,6 +2102,8 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
                 "Lỗi ghi Flash tại %u byte; đã nhận %u/%u byte, đã ghi %u byte. Slot hoạt động chưa thay đổi.",
                 static_cast<unsigned>(written), static_cast<unsigned>(bytes_received),
                 static_cast<unsigned>(image_size), static_cast<unsigned>(written));
+            FinishAssetsUploadDiagnostic("flash_write_error", "write", "ESP_FAIL (HTTP session closed)",
+                                         bytes_received, written);
             SendError(req, "500 Internal Server Error", message);
             return ESP_FAIL;
         }
@@ -1938,6 +2123,7 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
              static_cast<unsigned>(image_size),
              static_cast<unsigned long long>(receive_write_ms));
 
+    SetAssetsUploadDiagnosticStage("validation");
     const int64_t validation_started_us = esp_timer_get_time();
     ESP_LOGI(TAG, "Assets validation started: slot=%c size=%u",
              target == 0 ? 'A' : 'B', static_cast<unsigned>(image_size));
@@ -1954,6 +2140,8 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
             static_cast<unsigned>(bytes_received), static_cast<unsigned>(image_size),
             static_cast<unsigned>(written),
             static_cast<unsigned long long>((esp_timer_get_time() - validation_started_us) / 1000));
+        FinishAssetsUploadDiagnostic("validation_failed", "validation", "ESP_OK",
+                                     bytes_received, written);
         SendError(req, "422 Unprocessable Content", message);
         return ESP_OK;
     }
@@ -1969,6 +2157,8 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
         std::snprintf(message, sizeof(message),
             "Assets đã được xác minh (%u byte) nhưng NVS không xác nhận chuyển slot; slot hoạt động cũ vẫn được giữ.",
             static_cast<unsigned>(written));
+        FinishAssetsUploadDiagnostic("nvs_switch_failed", "activation", "ESP_OK",
+                                     bytes_received, written);
         SendError(req, "500 Internal Server Error", message);
         return ESP_OK;
     }
@@ -1976,6 +2166,7 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
              active == 0 ? 'A' : 'B', target == 0 ? 'A' : 'B',
              static_cast<unsigned long long>((esp_timer_get_time() - upload_started_us) / 1000));
 
+    FinishAssetsUploadDiagnostic("success", "complete", "ESP_OK", bytes_received, written);
     char success_message[256]{};
     std::snprintf(success_message, sizeof(success_message),
         "Assets đã xác minh và kích hoạt thành công: %u/%u byte, slot %c; chuẩn bị %llu ms, ghi Flash %llu ms, xác minh %llu ms. ESP32 đang khởi động lại.",
@@ -2347,6 +2538,16 @@ void WebAdminServer::Start() {
         return;
     }
 
+    if (!assets_wifi_event_handler_registered.exchange(true)) {
+        const esp_err_t wifi_handler_result = esp_event_handler_register(
+            WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, AssetsWifiEventHandler, nullptr);
+        if (wifi_handler_result != ESP_OK) {
+            assets_wifi_event_handler_registered.store(false);
+            ESP_LOGW(TAG, "Assets diagnostics could not register Wi-Fi disconnect reason handler: %s",
+                     esp_err_to_name(wifi_handler_result));
+        }
+    }
+
     const httpd_uri_t routes[] = {
         {.uri = "/api/wifi/scan", .method = HTTP_POST, .handler = WifiScanHandler, .user_ctx = nullptr},
         {.uri = "/api/wifi/config", .method = HTTP_POST, .handler = WifiConfigPostHandler, .user_ctx = nullptr},
@@ -2359,6 +2560,7 @@ void WebAdminServer::Start() {
         {.uri = "/api/gemini/wake", .method = HTTP_POST, .handler = GeminiWakeHandler, .user_ctx = nullptr},
         {.uri = "/api/wake-word/config", .method = HTTP_GET, .handler = WakeWordConfigHandler, .user_ctx = nullptr},
         {.uri = "/api/wake-word/config", .method = HTTP_POST, .handler = WakeWordConfigHandler, .user_ctx = nullptr},
+        {.uri = "/api/assets/diagnostics", .method = HTTP_GET, .handler = AssetsUploadDiagnosticsHandler, .user_ctx = nullptr},
         {.uri = "/api/assets", .method = HTTP_POST, .handler = AssetsUploadHandler, .user_ctx = nullptr},
         {.uri = "/api/memory", .method = HTTP_GET, .handler = MemoryHandler, .user_ctx = nullptr},
         {.uri = "/api/memory", .method = HTTP_POST, .handler = MemoryHandler, .user_ctx = nullptr},
