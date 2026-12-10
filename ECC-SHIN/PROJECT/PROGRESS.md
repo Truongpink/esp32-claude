@@ -144,3 +144,13 @@
 - Run #118 failed before artifact preparation; no firmware BIN, Assets BIN or Release was published by that run.
 - Run #118 reserved firmware version 80 in `firmware-version.txt`; the next manual workflow dispatch will reserve the next version.
 - The type mismatch is corrected in current `main`. No Actions/build/flash/OTA was started by the assistant. A new build is still required and must be started by the user.
+
+ 
+## Assets BIN upload — stable device checkpoint (2026-12-10)
+- Detailed investigation and lessons recorded in [docs/ASSETS_UPLOAD_TROUBLESHOOTING.md](../../docs/ASSETS_UPLOAD_TROUBLESHOOTING.md).
+- Earlier fixes addressed pre-erasing the full inactive slot, HTTP receive timeout handling, duplicate preflight validation and browser/server progress confusion. They did not fully resolve the user's reported intermittent failure.
+- Runtime evidence from a failed upload showed 4,058,859 request bytes, 1,346,400 received, 1,343,488 written, `errno=5 (EIO)`, `SO_ERROR=0`, zero HTTPD receive timeouts, and a 14,734 ms gap since the last successful receive. Heap and reported Wi-Fi RSSI were healthy. This did not prove the exact internal LWIP cause.
+- Final architecture correction: commit `c315af0129182acb389b88dfcb33663c47a6f2dc` stages the complete request in PSRAM before Flash work, then copies each block to an internal-RAM buffer for `esp_partition_write()`. It changes only `firmware/board/chatai-tpios/web_admin_server.cc`.
+- USER-REPORTED: after installing the updated firmware, the user reported the Assets flow now works and wake/activation also works ("Chạy ok đánh thức cũng được rồi"). This is a successful user device report, not an independently reproduced assistant test.
+- Preserved: OTA handler/UI/partitions, physical partition table, logical 4 MiB A/B slots, active-slot NVS switch-after-validation, checksum/index/model/wake-phrase validation and LongTermMemory.
+- Assistant did not run Actions, build, flash or OTA. Do not claim the precise original LWIP EIO origin was proven. Treat Assets upload as a stable checkpoint; stop speculative edits unless a concrete regression is reported.
