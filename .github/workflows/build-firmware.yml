@@ -93,6 +93,7 @@ jobs:
           ASSETS_BASENAME="chatai-tpios-assets-${FIRMWARE_VERSION}.bin"
           test -s "${BUILD_DIR}/xiaozhi.bin"
           test -s "${BUILD_DIR}/generated_assets.bin"
+          python3 scripts/verify_assets_image.py "${BUILD_DIR}/generated_assets.bin"
           cp "${BUILD_DIR}/xiaozhi.bin" "${BUILD_DIR}/${OTA_BASENAME}.bin"
           cp "${BUILD_DIR}/generated_assets.bin" "${BUILD_DIR}/${ASSETS_BASENAME}"
           test "$(stat -c %s "${BUILD_DIR}/${ASSETS_BASENAME}")" -le 4194304
