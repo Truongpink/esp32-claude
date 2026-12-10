@@ -989,8 +989,6 @@ function renderMultiNetDiagnostics(status){
  const lines=[];
  lines.push('Assets partition: '+(assetsFound?'Đã tìm thấy · '+Number(status.assets_partition_size||0).toLocaleString('vi-VN')+' bytes':'Không tìm thấy'));
  lines.push('Đọc header Flash: '+(headerRead?'Thành công (chỉ đọc 12 bytes)':'Chưa đọc được'));
- lines.push('Wake model đang nạp: '+(detector?'Có':'Chưa phát hiện'));
- lines.push('Bộ nhận diện đang chạy: '+(running?'Có':'Không'));
  lines.push('Assets A/B: '+(status.assets_ab_layout_ready?'Đang dùng slot '+(status.assets_ab_active_slot||'A')+' · mỗi slot 4 MiB':'Partition không đủ 8 MiB'));
  lines.push('Header slot đang chọn: '+(status.assets_ab_active_header_plausible?'Hợp lệ sơ bộ':'Chưa xác minh được'));
  lines.push('Wake model đang nạp: '+(detector?'Có':'Chưa phát hiện'));
