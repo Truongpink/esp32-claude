@@ -252,10 +252,6 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         if (session_generation != session_generation_.load()) return;
         std::lock_guard<std::mutex> callback_lock(websocket_callback_mutex_);
         if (session_generation != session_generation_.load() || closing_) return;
-        std::lock_guard<std::mutex> callback_lock(websocket_callback_mutex_);
-        if (session_generation != session_generation_.load() || closing_) return;
-        std::lock_guard<std::mutex> callback_lock(websocket_callback_mutex_);
-        if (session_generation != session_generation_.load() || closing_) return;
         if (!size) {
             if (binary) {
                 if (!binary_frame_warning_logged_) {
@@ -339,6 +335,8 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     });
     session_socket->OnError([this, session_generation](const NetworkError& error) {
         if (session_generation != session_generation_.load() || closing_) return;
+        std::lock_guard<std::mutex> callback_lock(websocket_callback_mutex_);
+        if (session_generation != session_generation_.load() || closing_) return;
         if (!setup_complete_) xEventGroupSetBits(event_group_, kSetupFailed);
         const std::string detail = error.ToString();
         WebAdminServer::AddGeminiDiagnosticLog("transport_error", detail);
@@ -355,6 +353,8 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     });
     session_socket->OnDisconnected([this, session_generation]() {
         if (session_generation != session_generation_.load()) return;
+        std::lock_guard<std::mutex> callback_lock(websocket_callback_mutex_);
+        if (session_generation != session_generation_.load() || closing_) return;
         if (recovering_) {
             if (!setup_complete_) xEventGroupSetBits(event_group_, kSetupFailed);
             setup_complete_ = false; listening_ = false;
