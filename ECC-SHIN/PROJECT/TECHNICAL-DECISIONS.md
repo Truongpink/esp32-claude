@@ -19,3 +19,10 @@ Do not resolve contradictory documentation or change protocol/storage choices by
 | Separate Assets release artifact | IMPLEMENTED IN SOURCE; NOT TESTED | Build produces versioned Assets BIN separately from OTA ZIP; upload only through dedicated Assets route |
 
 | Build-time Assets verifier | IMPLEMENTED IN SOURCE; NOT TESTED | Reject malformed or oversized generated Assets, missing English commands or absent `mn6_en` model metadata before release |
+
+ 
+| Decision | Status | Rationale / evidence |
+|---|---|---|
+| Separate Assets HTTP reception from Flash erase/programming | IMPLEMENTED; USER-REPORTED DEVICE SUCCESS | Commit `c315af0129182acb389b88dfcb33663c47a6f2dc` stages the full request in PSRAM, then writes the inactive A/B slot using an internal-RAM staging buffer. User reports upload now works. Exact internal LWIP EIO origin remains unproven; see `docs/ASSETS_UPLOAD_TROUBLESHOOTING.md`. |
+| Assets A/B safety invariants | PRESERVED IN FINAL FIX | Only inactive 4 MiB slot is written; checksum/index/model/wake-phrase validation precedes NVS active-slot switch. Physical 8 MiB partition, OTA handler/partitions and LongTermMemory region unchanged. |
+| Assets upload verification claim | USER-REPORTED, NOT INDEPENDENTLY TESTED | User reports successful upload and wake/activation after installing the firmware. Assistant did not run Actions/build/flash/OTA or independently reproduce the hardware test. |
