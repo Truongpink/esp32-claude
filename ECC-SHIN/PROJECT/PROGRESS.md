@@ -162,3 +162,12 @@
 - The document records the development sequence, initial not-implemented boundary, build failure/correction history, Assets upload lessons, deployment procedure and a future acceptance checklist.
 - USER-REPORTED: after installing the firmware and successfully updating Assets, the user reported that wake/activation also worked. This is not an assistant-run hardware test or a measured accuracy/stability result.
 - Documentation-only change. No firmware source, Web Admin UI, partition, OTA path, Actions, build, flash or OTA operation was changed or run.
+
+
+## 2026-12-10 — Firmware-only default build workflow
+- User approved recording the Assets build policy and simplifying the normal GitHub Actions workflow.
+- Updated `.github/workflows/build-firmware.yml`: normal manual workflow now builds and publishes only the application firmware BIN/OTA ZIP.
+- Removed the mandatory `generated_assets.bin` existence check, Assets image verifier invocation, Assets BIN copy/size check, Actions artifact upload and GitHub Release attachment.
+- Kept the Assets A/B firmware/runtime code, patch script, Web Admin uploader and partition behavior intact. No Assets source or device storage code was deleted.
+- Assets build is reintroduced only when model/phrase/index/speech payload or Assets format/layout/loader compatibility actually changes; ordinary firmware code changes reuse the installed Assets.
+- Workflow and ECC documentation were edited only. Assistant did not run GitHub Actions, build, flash or OTA. The user remains responsible for starting the next workflow.
