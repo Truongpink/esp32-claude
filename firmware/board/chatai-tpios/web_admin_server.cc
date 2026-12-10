@@ -1771,12 +1771,13 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
     // If the current image is a legacy full-partition pack larger than 4 MiB,
     // slot B overlaps it. Refuse before erasing anything rather than corrupting
     // the currently mounted legacy assets.
-    if (active == 0 && !ValidateAssetsSlot(partition, 0, false)) {
+    if (!ValidateAssetsSlot(partition, 0, false) &&
+        !ValidateAssetsSlot(partition, 1, false)) {
         uint32_t legacy_header[3]{};
         if (esp_partition_read(partition, 0, legacy_header, sizeof(legacy_header)) == ESP_OK &&
             legacy_header[2] > 0 && 12ULL + legacy_header[2] > kAssetsSlotSize &&
             12ULL + legacy_header[2] <= partition->size) {
-            SendError(req, "409 Conflict", "Assets hiện tại dùng quá 4 MiB; không thể chia slot A/B an toàn bằng OTA. Không có Flash nào bị thay đổi.");
+            SendError(req, "409 Conflict", "Assets legacy hiện tại dùng quá 4 MiB; không thể chia slot A/B an toàn bằng OTA. Không có Flash nào bị thay đổi.");
             return ESP_OK;
         }
     }
