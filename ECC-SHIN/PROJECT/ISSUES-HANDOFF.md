@@ -66,3 +66,12 @@ Stop and ask if repository HEAD changed unexpectedly, branch is not `main`, rele
 - `d3957850`: workflow runs `scripts/verify_assets_image.py` before publishing the separate Assets BIN.
 - Build verifier checks 4 MiB size, packed header/payload length, checksum, 44-byte asset table, `ZZ` magic, JSON, English commands, and the ESP-SR model table.
 - No build or hardware test was run. User still must run Actions and verify the firmware/Assets installation.
+
+## Workflow #118 result (2026-12-10)
+- Run #118 / ID `48520873237` failed during C++ compilation of generated `main/assets.cc`.
+- Exact cause: `std::min(sizeof(buffer), payload_size - consumed)` mixed `unsigned int` and `size_t`.
+- Fixed in `5732550e461f0017a08d6ea0481e50e7f8007ee8` using explicit `std::min<size_t>` and casts.
+- Run #118 was based on earlier commit `575b8eca`, not final current main. Artifact preparation steps were skipped; do not use artifacts from this run (none were published).
+- The run's release-version reservation advanced `firmware-version.txt` to 80; next manual workflow run will reserve the next number.
+- Additional current-main fixes after the run: heap-backed model metadata validation (`8ea48ac0`), larger upload chunks (`dd03e450`), and accurate disabled-detector status (`f8fd4219`).
+- Assistant did not trigger or rerun Actions. User must manually dispatch a fresh workflow against current main.

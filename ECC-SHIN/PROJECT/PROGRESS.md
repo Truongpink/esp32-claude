@@ -132,3 +132,15 @@
 - `d3957850805c34feef69b228fa80257ea66a940f`: added build-time Assets verifier; workflow now rejects malformed, oversized or missing-model Assets before release.
 - ESP-SR model-table parser is based on the documented 32-byte model-name and 40-byte per-file descriptor layout in Espressif's model loader source.
 - Still NOT TESTED: Python patch execution, verifier execution against a real generated BIN, ESP-IDF compile, build output size, runtime model load, upload interruption and microphone accuracy.
+
+## 2026-12-10 — workflow #118 compile failure and correction
+- GitHub Actions run #118 (run ID `48520873237`) was observed in progress and later completed with failure. It was dispatched on source commit `575b8ecaedeec9505305941c0bede71d680c28f0`; the assistant did not start or rerun it.
+- Failure cause from job log: `scripts/apply_assets_ab_patch.py` generated `std::min(sizeof(buffer), payload_size - consumed)` with conflicting `unsigned int` and `size_t` argument types in `assets.cc`.
+- Corrected by commit `5732550e461f0017a08d6ea0481e50e7f8007ee8`: explicit `std::min<size_t>` and size conversion.
+- Additional review commits:
+  - `8ea48ac0226380b9acbf76f996bf05f0cc0ab9bd` — ESP-SR metadata validation uses heap-backed buffer rather than an 8 KiB HTTP task stack array.
+  - `dd03e450588bdf258fd08b0171a7b6cbd0f7bc14` — Assets upload/checksum I/O uses larger bounded chunks.
+  - `f8fd4219ab121ada99d46fa8040aec842db202ca` — runtime diagnostics report detector stopped when no wake phrases remain enabled.
+- Run #118 failed before artifact preparation; no firmware BIN, Assets BIN or Release was published by that run.
+- Run #118 reserved firmware version 80 in `firmware-version.txt`; the next manual workflow dispatch will reserve the next version.
+- The type mismatch is corrected in current `main`. No Actions/build/flash/OTA was started by the assistant. A new build is still required and must be started by the user.
