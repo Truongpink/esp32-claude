@@ -113,10 +113,10 @@ bool ValidateAssetsSlot(const esp_partition_t* partition, uint8_t slot,
     if (!count || count > 256 || !payload || payload > kAssetsSlotSize - 12 ||
         static_cast<uint64_t>(count) * 44 > payload ||
         (expected_image_size && expected_image_size != 12 + payload)) return false;
-    uint8_t chunk[1024]; uint32_t checksum = 0; size_t done = 0;
+    std::vector<uint8_t> chunk(4096); uint32_t checksum = 0; size_t done = 0;
     while (done < payload) {
-        const size_t n = std::min(sizeof(chunk), static_cast<size_t>(payload) - done);
-        if (esp_partition_read(partition, base + 12 + done, chunk, n) != ESP_OK) return false;
+        const size_t n = std::min(chunk.size(), static_cast<size_t>(payload) - done);
+        if (esp_partition_read(partition, base + 12 + done, chunk.data(), n) != ESP_OK) return false;
         for (size_t i = 0; i < n; ++i) checksum = (checksum + chunk[i]) & 0xFFFF;
         done += n;
     }
@@ -1818,15 +1818,15 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
         ESP_LOGE(TAG, "Assets inactive-slot erase failed: %s", esp_err_to_name(result));
         SendError(req, "500 Internal Server Error", "Không thể xóa slot dự phòng; slot đang hoạt động không bị thay đổi."); return ESP_OK;
     }
-    uint8_t buffer[1024]; size_t remaining = image_size, written = 0;
+    std::vector<uint8_t> buffer(4096); size_t remaining = image_size, written = 0;
     while (remaining > 0) {
-        const size_t wanted = std::min(remaining, sizeof(buffer));
-        const int n = httpd_req_recv(req, reinterpret_cast<char*>(buffer), wanted);
+        const size_t wanted = std::min(remaining, buffer.size());
+        const int n = httpd_req_recv(req, reinterpret_cast<char*>(buffer.data()), wanted);
         if (n <= 0) {
             ESP_LOGE(TAG, "Assets upload interrupted after %u bytes", static_cast<unsigned>(written));
             SendError(req, "400 Bad Request", "Tải Assets bị gián đoạn; slot đang hoạt động vẫn được giữ nguyên."); return ESP_OK;
         }
-        result = esp_partition_write(partition, target_offset + written, buffer, static_cast<size_t>(n));
+        result = esp_partition_write(partition, target_offset + written, buffer.data(), static_cast<size_t>(n));
         if (result != ESP_OK) {
             ESP_LOGE(TAG, "Assets write failed at %u: %s", static_cast<unsigned>(written), esp_err_to_name(result));
             SendError(req, "500 Internal Server Error", "Không thể ghi Assets vào slot dự phòng; slot đang hoạt động vẫn được giữ nguyên."); return ESP_OK;

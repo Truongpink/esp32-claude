@@ -64,7 +64,7 @@ bool ValidateChatAiAssetsSlot(const esp_partition_t* base, uint8_t slot) {
         payload_size == 0 || payload_size > kChatAiAssetsSlotSize - sizeof(header) ||
         static_cast<uint64_t>(file_count) * 44 > payload_size) return false;
 
-    uint8_t buffer[1024];
+    uint8_t buffer[2048];
     uint32_t checksum = 0;
     size_t consumed = 0;
     while (consumed < payload_size) {
