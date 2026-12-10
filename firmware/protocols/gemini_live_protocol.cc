@@ -114,12 +114,12 @@ bool GeminiLiveProtocol::SendText(const std::string& text) {
         if (!unavailable) sent = websocket_->Send(text);
     }
     if (unavailable) {
-        if (!closing_ && setup_complete_ && (listening_ || output_turn_started_) && StartRecovery("transport_unavailable"))
+        if (!closing_ && !error_occurred_ && setup_complete_ && (listening_ || output_turn_started_) && StartRecovery("transport_unavailable"))
             return false;
         return false;
     }
     if (!sent && !closing_) {
-        if (setup_complete_ && (listening_ || output_turn_started_) && StartRecovery("send_failed")) return false;
+        if (!error_occurred_ && setup_complete_ && (listening_ || output_turn_started_) && StartRecovery("send_failed")) return false;
         Fail("Gemini Live send failed");
     }
     return sent;
@@ -237,15 +237,16 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     }
     auto socket = network->CreateWebSocket(1);
     if (!socket) { WebAdminServer::AddGeminiDiagnosticLog("websocket_create_failed", "Không tạo được WebSocket."); Fail("Failed to create Gemini Live WebSocket"); return false; }
+    auto session_socket = std::shared_ptr<WebSocket>(std::move(socket));
     {
         std::lock_guard<std::mutex> lock(websocket_send_mutex_);
-        websocket_ = std::shared_ptr<WebSocket>(std::move(socket));
+        websocket_ = session_socket;
     }
     // The Gemini Developer API raw WebSocket contract requires ?key= in the
     // handshake URL. patch_wifi_portal.py redacts query strings from transport logs.
     binary_frame_warning_logged_ = false;
     large_message_diagnostic_logged_ = false;
-    websocket_->OnData([this, session_generation](const char* data, size_t size, bool binary) {
+    session_socket->OnData([this, session_generation](const char* data, size_t size, bool binary) {
         if (session_generation != session_generation_.load()) return;
         if (!size) {
             if (binary) {
@@ -328,7 +329,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
         }
         last_incoming_time_ = std::chrono::steady_clock::now();
     });
-    websocket_->OnError([this, session_generation](const NetworkError& error) {
+    session_socket->OnError([this, session_generation](const NetworkError& error) {
         if (session_generation != session_generation_.load() || closing_) return;
         if (!setup_complete_) xEventGroupSetBits(event_group_, kSetupFailed);
         const std::string detail = error.ToString();
@@ -344,7 +345,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
                                                setup_complete_ ? "complete" : "failed",
                                                "inactive", detail.substr(0, 240));
     });
-    websocket_->OnDisconnected([this, session_generation]() {
+    session_socket->OnDisconnected([this, session_generation]() {
         if (session_generation != session_generation_.load()) return;
         if (recovering_) {
             if (!setup_complete_) xEventGroupSetBits(event_group_, kSetupFailed);
@@ -378,7 +379,7 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     std::fill(api_key_.begin(), api_key_.end(), '\0');
     api_key_.clear();
     WebAdminServer::SetGeminiRuntimeStatus("connecting", "connecting", "not_started", "inactive");
-    if (auto connected = websocket_->Connect(url.c_str()); !connected) {
+    if (auto connected = session_socket->Connect(url.c_str()); !connected) {
         const NetworkError error = connected.error();
         WebAdminServer::AddGeminiDiagnosticLog("connect_failed", error.ToString());
         const std::string detail = error.ToString();
@@ -401,19 +402,24 @@ bool GeminiLiveProtocol::OpenAudioChannel() {
     }
     WebAdminServer::SetGeminiRuntimeStatus("setup_waiting", "connected", "waiting", "inactive");
     EventBits_t bits = xEventGroupWaitBits(event_group_, kSetupComplete | kSetupFailed, pdTRUE, pdFALSE, pdMS_TO_TICKS(20000));
-    if (!(bits & kSetupComplete)) {
+    if (!(bits & kSetupComplete) || (bits & kSetupFailed)) {
         const bool setup_failed = (bits & kSetupFailed) != 0;
         const std::string detail = !last_server_error_.empty()
             ? last_server_error_
             : (setup_failed ? "Gemini Live setup failed before setupComplete"
                             : "Gemini Live setup timed out");
         WebAdminServer::AddGeminiDiagnosticLog(setup_failed ? "setup_failed" : "setup_timeout", detail);
-        const bool transport_connected = websocket_ && websocket_->IsConnected();
+        const bool transport_connected = session_socket && session_socket->IsConnected();
         Fail(detail);
         WebAdminServer::SetGeminiRuntimeStatus("failed",
                                                transport_connected ? "connected" : "disconnected",
                                                setup_failed ? "failed" : "timeout",
                                                "inactive", detail.substr(0, 240));
+        CloseWebSocket();
+        return false;
+    }
+    if (recovery_cancelled_ || closing_ || session_generation != session_generation_.load() ||
+        !session_socket->IsConnected()) {
         CloseWebSocket();
         return false;
     }
