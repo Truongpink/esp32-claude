@@ -26,3 +26,17 @@ Do not resolve contradictory documentation or change protocol/storage choices by
 | Separate Assets HTTP reception from Flash erase/programming | IMPLEMENTED; USER-REPORTED DEVICE SUCCESS | Commit `c315af0129182acb389b88dfcb33663c47a6f2dc` stages the full request in PSRAM, then writes the inactive A/B slot using an internal-RAM staging buffer. User reports upload now works. Exact internal LWIP EIO origin remains unproven; see `docs/ASSETS_UPLOAD_TROUBLESHOOTING.md`. |
 | Assets A/B safety invariants | PRESERVED IN FINAL FIX | Only inactive 4 MiB slot is written; checksum/index/model/wake-phrase validation precedes NVS active-slot switch. Physical 8 MiB partition, OTA handler/partitions and LongTermMemory region unchanged. |
 | Assets upload verification claim | USER-REPORTED, NOT INDEPENDENTLY TESTED | User reports successful upload and wake/activation after installing the firmware. Assistant did not run Actions/build/flash/OTA or independently reproduce the hardware test. |
+
+
+## Wake Word architecture — documented implementation baseline
+
+| Decision | Status | Rationale / evidence |
+|---|---|---|
+| Use ESP-SR English MultiNet6 (`mn6_en`) for phrase wake | IMPLEMENTED IN SOURCE; USER-REPORTED DEVICE SUCCESS | Pinned XiaoZhi revision plus `scripts/apply_assets_ab_patch.py`; four Lily phrases are packaged into the Speech Assets index. User reports wake/activation works after installing firmware and Assets. |
+| Keep wake model in separate Speech Assets image | IMPLEMENTED IN SOURCE | The app loads ESP-SR models from Assets; workflow publishes a separate Assets BIN, not inside the application-only OTA ZIP. |
+| Preserve physical 8 MiB Assets partition and use logical 4 MiB A/B slots | IMPLEMENTED IN SOURCE; INVARIANT | Update only inactive slot; validate image/model/phrases before NVS active-slot switch; boot can fall back to the other valid slot. No partition-table change. |
+| Persist master and per-phrase controls in NVS | IMPLEMENTED IN SOURCE | Namespace `wake_word`; keys `enabled`, `hi_lily`, `hey_lily`, `hello_lily`, `lily`; changes apply after restart. |
+| Keep real-time recognition separate from protocol/state transitions | UPSTREAM IMPLEMENTATION | AFE feeds CustomWakeWord; detector callback posts AudioService/Application events; application task handles the wake and enters the active protocol's listening path. |
+| Wake recognition performance and long-duration reliability | NOT TESTED | No measured false-trigger/missed-trigger rate, range, latency, endurance or assistant-run hardware test is available. Preserve only the user's reported successful basic operation. |
+
+Detailed workflow, commit history, deployment checklist and known limits: `docs/WAKE_WORD_IMPLEMENTATION.md`.
