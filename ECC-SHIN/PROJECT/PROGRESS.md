@@ -154,3 +154,11 @@
 - USER-REPORTED: after installing the updated firmware, the user reported the Assets flow now works and wake/activation also works ("Chạy ok đánh thức cũng được rồi"). This is a successful user device report, not an independently reproduced assistant test.
 - Preserved: OTA handler/UI/partitions, physical partition table, logical 4 MiB A/B slots, active-slot NVS switch-after-validation, checksum/index/model/wake-phrase validation and LongTermMemory.
 - Assistant did not run Actions, build, flash or OTA. Do not claim the precise original LWIP EIO origin was proven. Treat Assets upload as a stable checkpoint; stop speculative edits unless a concrete regression is reported.
+
+
+## 2026-12-10 — Wake Word implementation workflow documented
+- Added [docs/WAKE_WORD_IMPLEMENTATION.md](../../docs/WAKE_WORD_IMPLEMENTATION.md) as the end-to-end engineering record for voice-keyword wake, distinct from the earlier manual Gemini Web Admin/BOOT wake button.
+- Verified from current source: pinned XiaoZhi revision `4de00aed740595a8713b01f8332b9b2cf30685bc`; ESP-SR English MultiNet6 model `mn6_en`; four Lily phrases; build-time phrase packaging; NVS phrase settings; AFE → CustomWakeWord → AudioService → Application event path; separate Assets BIN and logical A/B safety model.
+- The document records the development sequence, initial not-implemented boundary, build failure/correction history, Assets upload lessons, deployment procedure and a future acceptance checklist.
+- USER-REPORTED: after installing the firmware and successfully updating Assets, the user reported that wake/activation also worked. This is not an assistant-run hardware test or a measured accuracy/stability result.
+- Documentation-only change. No firmware source, Web Admin UI, partition, OTA path, Actions, build, flash or OTA operation was changed or run.
