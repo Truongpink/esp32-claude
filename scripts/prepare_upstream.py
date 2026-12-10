@@ -42,6 +42,11 @@ def main() -> None:
         cwd=ROOT,
         check=True,
     )
+    subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "apply_assets_ab_patch.py")],
+        cwd=ROOT,
+        check=True,
+    )
     print(f"Prepared XiaoZhi source at {PINNED_COMMIT}.")
     print("Next: cd xiaozhi-src && idf.py set-target esp32s3 && idf.py build")
 

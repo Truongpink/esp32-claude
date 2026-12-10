@@ -35,3 +35,14 @@ Stop and ask if repository HEAD changed unexpectedly, branch is not `main`, rele
 - No flash writes/erases, NVS changes, assets mounting, partition-table changes, or OTA changes.
 - Next: user installs the resulting app firmware and shares the displayed Gemini-tab diagnostics; only then decide whether the existing assets contain the required English MultiNet model and whether an assets-update path is needed.
 - MultiNet activation and English wake phrases are NOT implemented by this preflight.
+
+## MultiNet6 / Assets A-B handoff (2026-12-10)
+- Device diagnostics: 8 MiB Assets partition found; header readable; no wake model loaded; detector stopped; no runtime phrases.
+- XiaoZhi source pin: `4de00aed740595a8713b01f8332b9b2cf30685bc`; ESP-SR version recorded as 2.4.7.
+- User approved logical A/B slots inside the existing 8 MiB Assets partition. Do not change the physical partition table or LongTermMemory at `0x720000`, size `896 KiB`.
+- Build must publish a separate `chatai-tpios-assets-<version>.bin`; never put it inside the application-only OTA ZIP.
+- Web Admin upload writes only the inactive 4 MiB slot, validates checksum/index/mn6_en/four phrases, then updates the NVS active-slot key and restarts.
+- Interrupted uploads must leave the active slot unchanged. Firmware falls back to the other slot if selected slot checksum fails.
+- Wake phrase toggles persist in NVS and are applied after reboot.
+- Assistant must not run Actions/build/flash/OTA. User runs workflow and installs manually.
+- Actual microphone recognition accuracy remains NOT TESTED until hardware testing.

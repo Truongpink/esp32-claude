@@ -98,3 +98,12 @@
 - Added a compact diagnostic readout in the Gemini tab, refreshed by the existing status poll.
 - This is a preflight only: it does not enable MultiNet, alter index.json, update srmodels.bin, or claim that the assets checksum/model payload has been verified.
 - Hardware result remains NOT TESTED until the user installs the firmware and checks the Gemini tab.
+
+## 2026-12-10 — MultiNet6 and logical A/B Assets
+- User approved English MultiNet6 wake detection and a safe Assets A/B updater.
+- The existing physical 8 MiB `assets` partition and partition table are retained; two logical 4 MiB slots are used inside it for compatibility with application-only OTA.
+- Build pipeline publishes a separate versioned Assets BIN; it is not included in the firmware OTA ZIP.
+- Assets upload writes only the inactive slot, validates the packed image/checksum/model/phrases, then switches the active slot in NVS.
+- Legacy in-place Assets download is disabled to prevent overwriting the active slot.
+- Four wake phrases: Hi Lily, Hey Lily, Hello Lily, Lily. Phrase switches are stored in NVS and take effect after reboot.
+- Hardware recognition and actual build remain untested until the user runs Actions and installs firmware/assets.

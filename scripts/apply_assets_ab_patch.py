@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""Apply ChatAI TPIOS MultiNet6 and logical A/B Assets patches to pinned XiaoZhi."""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+UPSTREAM = ROOT / "xiaozhi-src"
+
+
+def replace_once(path: Path, old: str, new: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    if new in text:
+        return
+    count = text.count(old)
+    if count != 1:
+        raise SystemExit(f"Expected exactly one patch anchor in {path}: found {count}: {old[:100]!r}")
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+if not (UPSTREAM / "main" / "assets.cc").is_file():
+    raise SystemExit("Pinned XiaoZhi source is missing; refusing to patch.")
+
+# Keep the physical 8 MiB assets partition and split it into two logical 4 MiB slots.
+assets_h = UPSTREAM / "main" / "assets.h"
+replace_once(
+    assets_h,
+    "    const esp_partition_t* partition_ = nullptr;\n",
+    "    esp_partition_t partition_view_{};\n"
+    "    const esp_partition_t* partition_ = nullptr;\n",
+)
+
+assets_cc = UPSTREAM / "main" / "assets.cc"
+replace_once(assets_cc, "#include <cstring>\n", "#include <cstring>\n#include <vector>\n#include <nvs.h>\n")
+old_find = """bool Assets::FindPartition(Assets* assets) {
+    assets->partition_ = esp_partition_find_first(ESP_PARTITION_TYPE_ANY, ESP_PARTITION_SUBTYPE_ANY,
+                                                  PARTITION_LABEL);
+    if (assets->partition_ == nullptr) {
+        ESP_LOGI(TAG, "No assets partition found");
+        return false;
+    }
+    return true;
+}"""
+new_find = """namespace {
+constexpr size_t kChatAiAssetsSlotSize = 4 * 1024 * 1024;
+
+uint8_t ReadChatAiActiveAssetsSlot() {
+    nvs_handle_t handle{};
+    uint8_t slot = 0;
+    if (nvs_open("assets_ab", NVS_READONLY, &handle) == ESP_OK) {
+        (void)nvs_get_u8(handle, "active", &slot);
+        nvs_close(handle);
+    }
+    return slot < 2 ? slot : 0;
+}
+
+bool ValidateChatAiAssetsSlot(const esp_partition_t* base, uint8_t slot) {
+    if (base == nullptr || slot > 1 || base->size < 2 * kChatAiAssetsSlotSize) return false;
+    const size_t offset = static_cast<size_t>(slot) * kChatAiAssetsSlotSize;
+    uint32_t header[3]{};
+    if (esp_partition_read(base, offset, header, sizeof(header)) != ESP_OK) return false;
+    const uint32_t file_count = header[0];
+    const uint32_t expected_checksum = header[1] & 0xFFFF;
+    const uint32_t payload_size = header[2];
+    if (file_count == 0 || file_count > 256 ||
+        payload_size == 0 || payload_size > kChatAiAssetsSlotSize - sizeof(header) ||
+        static_cast<uint64_t>(file_count) * 44 > payload_size) return false;
+
+    uint8_t buffer[1024];
+    uint32_t checksum = 0;
+    size_t consumed = 0;
+    while (consumed < payload_size) {
+        const size_t count = std::min(sizeof(buffer), payload_size - consumed);
+        if (esp_partition_read(base, offset + sizeof(header) + consumed, buffer, count) != ESP_OK) {
+            return false;
+        }
+        for (size_t i = 0; i < count; ++i) checksum = (checksum + buffer[i]) & 0xFFFF;
+        consumed += count;
+    }
+    return checksum == expected_checksum;
+}
+}  // namespace
+
+bool Assets::FindPartition(Assets* assets) {
+    const esp_partition_t* base = esp_partition_find_first(
+        ESP_PARTITION_TYPE_ANY, ESP_PARTITION_SUBTYPE_ANY, PARTITION_LABEL);
+    if (base == nullptr) {
+        ESP_LOGI(TAG, "No assets partition found");
+        return false;
+    }
+
+    if (base->size >= 2 * kChatAiAssetsSlotSize) {
+        const uint8_t active = ReadChatAiActiveAssetsSlot();
+        const uint8_t candidates[] = {active, static_cast<uint8_t>(1 - active)};
+        for (uint8_t slot : candidates) {
+            if (!ValidateChatAiAssetsSlot(base, slot)) continue;
+            assets->partition_view_ = *base;
+            assets->partition_view_.address = base->address + slot * kChatAiAssetsSlotSize;
+            assets->partition_view_.size = kChatAiAssetsSlotSize;
+            assets->partition_ = &assets->partition_view_;
+            if (slot != active) {
+                ESP_LOGW(TAG, "Active Assets slot %c failed validation; using intact slot %c",
+                         active == 0 ? 'A' : 'B', slot == 0 ? 'A' : 'B');
+            } else {
+                ESP_LOGI(TAG, "Using ChatAI Assets slot %c", slot == 0 ? 'A' : 'B');
+            }
+            return true;
+        }
+        ESP_LOGW(TAG, "No valid 4 MiB A/B Assets slot found; trying legacy full partition");
+    }
+
+    assets->partition_view_ = *base;
+    assets->partition_ = &assets->partition_view_;
+    return true;
+}"""
+replace_once(assets_cc, old_find, new_find)
+
+# Prevent the upstream downloader from erasing the currently active slot.
+replace_once(
+    assets_cc,
+    '    ESP_LOGI(TAG, "Downloading new version of assets from %s", url.c_str());\n',
+    '    (void)url;\n'
+    '    (void)progress_callback;\n'
+    '    ESP_LOGW(TAG, "Legacy in-place Assets downloader is disabled; use the ChatAI TPIOS A/B updater.");\n'
+    '    return false;\n',
+)
+
+# Read Web Admin phrase toggles from NVS when constructing MultiNet commands.
+wake_cc = UPSTREAM / "main" / "audio" / "wake_words" / "custom_wake_word.cc"
+replace_once(wake_cc, "#include <cJSON.h>\n", "#include <cJSON.h>\n#include <nvs.h>\n")
+old_delete = """    cJSON_Delete(root);
+}
+
+
+bool CustomWakeWord::Initialize"""
+new_delete = """    cJSON_Delete(root);
+
+    nvs_handle_t settings{};
+    if (nvs_open("wake_word", NVS_READONLY, &settings) == ESP_OK) {
+        uint8_t enabled = 1;
+        if (nvs_get_u8(settings, "enabled", &enabled) == ESP_OK && enabled == 0) {
+            commands_.clear();
+        } else {
+            for (auto it = commands_.begin(); it != commands_.end();) {
+                const char* key = nullptr;
+                if (it->command == "hi lily") key = "hi_lily";
+                else if (it->command == "hey lily") key = "hey_lily";
+                else if (it->command == "hello lily") key = "hello_lily";
+                else if (it->command == "lily") key = "lily";
+                uint8_t phrase_enabled = 1;
+                if (key != nullptr &&
+                    nvs_get_u8(settings, key, &phrase_enabled) == ESP_OK &&
+                    phrase_enabled == 0) {
+                    it = commands_.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        }
+        nvs_close(settings);
+    }
+}
+
+
+bool CustomWakeWord::Initialize"""
+replace_once(wake_cc, old_delete, new_delete)
+
+# Build four independent phrase records from the pipe-delimited sdkconfig string.
+builder = UPSTREAM / "scripts" / "build_default_assets.py"
+old_commands = """            "commands": [
+                {
+                    "command": custom_wake_word_config['wake_word'],
+                    "text": custom_wake_word_config['display'],
+                    "action": "wake"
+                }
+            ]"""
+new_commands = """            "commands": [
+                {
+                    "command": phrase.strip(),
+                    "text": custom_wake_word_config['display'],
+                    "action": "wake"
+                }
+                for phrase in custom_wake_word_config['wake_word'].split("|")
+                if phrase.strip()
+            ]"""
+replace_once(builder, old_commands, new_commands)
+old_models = """    if wake_word_config['use_custom_wake_word']:
+        multinet_model_paths = get_multinet_model_paths(multinet_model_names, args.esp_sr_model_path)
+    elif multinet_model_names:"""
+new_models = """    if wake_word_config['use_custom_wake_word']:
+        multinet_model_paths = get_multinet_model_paths(multinet_model_names, args.esp_sr_model_path)
+        if len(multinet_model_paths) != len(multinet_model_names):
+            parser.error("Selected ESP-SR MultiNet model files are missing; refusing to build Assets without the requested model")
+    elif multinet_model_names:"""
+replace_once(builder, old_models, new_models)
+
+# Limit generated assets to one 4 MiB logical slot, not the full 8 MiB partition.
+cmake = UPSTREAM / "main" / "CMakeLists.txt"
+replace_once(
+    cmake,
+    '    partition_table_get_partition_info(assets_partition_size "--partition-name assets" "size")\n'
+    '    if(assets_partition_size)\n',
+    '    if(CONFIG_BOARD_TYPE_CHAT_AI_TPIOS)\n'
+    '        set(assets_partition_size "0x400000")\n'
+    '    else()\n'
+    '        partition_table_get_partition_info(assets_partition_size "--partition-name assets" "size")\n'
+    '    endif()\n'
+    '    if(assets_partition_size)\n',
+)
+replace_once(
+    cmake,
+    '    partition_table_get_partition_info(assets_limit "--partition-name assets" "size")\n'
+    '    if(assets_limit)\n',
+    '    if(CONFIG_BOARD_TYPE_CHAT_AI_TPIOS)\n'
+    '        set(assets_limit "0x400000")\n'
+    '    else()\n'
+    '        partition_table_get_partition_info(assets_limit "--partition-name assets" "size")\n'
+    '    endif()\n'
+    '    if(assets_limit)\n',
+)
+
+# No physical partition-table edit: A is the existing image at offset zero.
+sdkconfig = UPSTREAM / "sdkconfig.defaults"
+defaults = (
+    "\n# ChatAI TPIOS: ESP-SR 2.4.7 English MultiNet6 + Lily wake phrases\n"
+    "CONFIG_USE_CUSTOM_WAKE_WORD=y\n"
+    "CONFIG_SR_MN_EN_MULTINET6_QUANT=y\n"
+    'CONFIG_CUSTOM_WAKE_WORD="hi lily|hey lily|hello lily|lily"\n'
+    'CONFIG_CUSTOM_WAKE_WORD_DISPLAY="Lily"\n'
+    "CONFIG_CUSTOM_WAKE_WORD_THRESHOLD=20\n"
+    "CONFIG_SEND_WAKE_WORD_DATA=n\n"
+    "CONFIG_FLASH_DEFAULT_ASSETS=y\n"
+)
+current = sdkconfig.read_text(encoding="utf-8")
+if "CONFIG_SR_MN_EN_MULTINET6_QUANT=y" not in current:
+    sdkconfig.write_text(current.rstrip() + defaults, encoding="utf-8")
+
+print("Applied ChatAI TPIOS logical A/B Assets and ESP-SR MultiNet6 patches.")
