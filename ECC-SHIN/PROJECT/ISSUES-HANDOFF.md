@@ -46,3 +46,15 @@ Stop and ask if repository HEAD changed unexpectedly, branch is not `main`, rele
 - Wake phrase toggles persist in NVS and are applied after reboot.
 - Assistant must not run Actions/build/flash/OTA. User runs workflow and installs manually.
 - Actual microphone recognition accuracy remains NOT TESTED until hardware testing.
+
+## MultiNet6 / Assets A-B implementation status (2026-12-10)
+- Implementation commits: `0551a7dd`, `b017e89a`, `0a624448`, `855aa62b`, `4e6cf58c`, `2397fae1`, `92882541`, `fef1b6b4` (all on `main`).
+- Web Admin APIs: `GET/POST /api/wake-word/config`; `POST /api/assets`.
+- Wake phrases: `hi lily`, `hey lily`, `hello lily`, `lily`; defaults enabled; NVS controls applied at reboot.
+- Assets logical layout: A = offset 0, B = offset 4 MiB, each 4 MiB within the existing 8 MiB `assets` partition. NVS namespace `assets_ab`, key `active`.
+- Upload writes inactive slot only, checks checksum/index/model/phrase list, then changes active slot. If both logical slots are invalid and the legacy image claims more than 4 MiB, uploader refuses before erasing anything.
+- Firmware boot checks active slot checksum and falls back to the opposite valid slot. Legacy in-place Assets downloader is disabled.
+- Workflow publishes separate `chatai-tpios-assets-<version>.bin`; application OTA ZIP remains exactly one firmware BIN.
+- No physical partition table, OTA handler, OTA partitions or LongTermMemory region changed.
+- Validation: inline Web Admin JavaScript syntax PASS; source-level anchor review performed. Python patch script execution, ESP-IDF C++ compile, build artifact size, runtime model load, A/B interruption recovery and microphone recognition are NOT TESTED.
+- User must run GitHub Actions, install firmware OTA, download separate Assets BIN from the same release, then upload via Web Admin Gemini tab. Do not ask user to send PC/serial logs.

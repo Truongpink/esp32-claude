@@ -107,3 +107,20 @@
 - Legacy in-place Assets download is disabled to prevent overwriting the active slot.
 - Four wake phrases: Hi Lily, Hey Lily, Hello Lily, Lily. Phrase switches are stored in NVS and take effect after reboot.
 - Hardware recognition and actual build remain untested until the user runs Actions and installs firmware/assets.
+
+## 2026-12-10 — MultiNet6 / logical A-B Assets implementation checkpoint
+- ECC Shin guide, core governance, security policy, project architecture/decisions, and research/development/testing/review skills read.
+- User approved implementing MultiNet6 wake phrases and safe logical A/B Assets upload.
+- Commits on `main`:
+  - `0551a7dd5db7a9af440401e85ed0446ad9eb6651` — build pipeline and separate Assets release artifact.
+  - `b017e89a670629713c404134272e4096a86618f1` — Assets A/B upload and Wake Word NVS APIs.
+  - `0a6244482bfcd08f0013ef479973e5d09e6cccc1` — avoid checksum scanning on every status poll; guard legacy image overlap.
+  - `855aa62b637908bbee429183877b562bfa3898b1` — Web Admin Lily controls and Assets uploader.
+  - `4e6cf58c92ba3c3d3b0175242703fbcd413dda7e` — route capacity and diagnostic cleanup.
+  - `2397fae1557507fd662723cb17cf3ef6862cc708` — protect fallback active slot.
+  - `92882541c39fe8acc2d736d2acdeb0686d5feb25` — add required algorithm include to upstream patch script.
+  - `fef1b6b4b44be9a0a947686a8a9f85d465ea6134` — protect legacy full-size Assets before A/B writes.
+- Physical partition CSV, OTA handler/partition layout and LongTermMemory partition were not changed.
+- HTML inline JavaScript syntax check: PASS.
+- No GitHub Actions, build, flash, OTA or hardware test was run.
+- Build/patch script execution, C++ compilation, model availability at build time and physical wake recognition remain NOT TESTED.
