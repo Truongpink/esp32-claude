@@ -241,6 +241,15 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
 .gemini-top-grid{display:block;margin:8px 0 18px}
 .gemini-top-grid .audio-settings-card{width:100%;margin:0;padding:15px}
 @media(max-width:520px){.wake-word-row{grid-template-columns:minmax(0,1fr) auto}.wake-word-delete{grid-column:1/-1;width:100%}.wake-word-add-row{align-items:stretch}.wake-word-summary{padding:11px 12px}}
+
+.router-card{grid-column:1/-1}
+.router-status{margin:12px 0;padding:11px 13px;border-radius:12px;font-size:13px;font-weight:750;line-height:1.45}
+.router-safe{background:#e9f7ef;color:#17643a;border:1px solid #b8e2c8}
+.router-warning{background:#fff6df;color:#805600;border:1px solid #f0d48a}
+.router-critical{background:#fdecec;color:#a51f1f;border:1px solid #efb7b7}
+.router-starting{background:#edf2f8;color:#40536a;border:1px solid #d2dce8}
+.router-note{margin:12px 0 0;color:var(--muted,#667085);font-size:12px;line-height:1.55}
+@media(max-width:640px){.router-card{grid-column:auto}}
 </style>
 </head>
 <body>
@@ -305,6 +314,12 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
  <article class="overview-card">
   <div class="overview-card-title"><div><h3>Thông tin hệ thống</h3><small>Phần cứng, firmware và trạng thái khởi động</small></div></div>
   <div id="overviewDevice" class="overview-metrics"></div>
+ </article>
+ <article class="overview-card router-card">
+  <div class="overview-card-title"><div><h3>HTTP Router · Web Admin</h3><small>Giám sát đăng ký URL handler trực tiếp từ ESP32</small></div></div>
+  <div id="routerStatus" class="router-status router-starting" role="status" aria-live="polite">Đang kiểm tra router…</div>
+  <div id="routerMetrics" class="overview-metrics"></div>
+  <p class="router-note">Sức chứa được tính tự động từ số route khai báo cộng 4 slot dự phòng. Nếu có handler đăng ký thất bại hoặc số đã đăng ký không khớp, Web Admin sẽ cảnh báo nguy cơ và ghi URI lỗi cuối cùng.</p>
  </article>
 </div>
 </section>
@@ -1284,6 +1299,32 @@ function renderOverview(status){
   overviewMetric('Mã khởi động lại',status.reset_reason??'—')
  ].join('');
  $('overviewUpdated').textContent='Cập nhật '+new Date().toLocaleTimeString('vi-VN');
+ renderRouterDiagnostics(status);
+}
+function renderRouterDiagnostics(status){
+ const risk=String(status.router_risk||'starting');
+ const state={
+  safe:['ỔN ĐỊNH · tất cả URI handler đã đăng ký','router-safe'],
+  warning:['CẢNH BÁO · sức chứa router sắp hết','router-warning'],
+  critical:['NGUY HIỂM · đăng ký router không đầy đủ','router-critical'],
+  starting:['ĐANG KHỞI TẠO · chưa có kết quả đầy đủ','router-starting']
+ }[risk]||['KHÔNG RÕ · thiếu dữ liệu router','router-warning'];
+ $('routerStatus').className='router-status '+state[1];
+ $('routerStatus').textContent=state[0];
+ const declared=Number(status.router_declared||0);
+ const registered=Number(status.router_registered||0);
+ const capacity=Number(status.router_capacity||0);
+ const free=Number(status.router_free_slots||0);
+ const failures=Number(status.router_failures||0);
+ const lastUri=status.router_last_failed_uri||'Không có';
+ const lastError=status.router_last_error||'ESP_OK';
+ $('routerMetrics').innerHTML=[
+  overviewMetric('Handler đã đăng ký',registered+' / '+declared,'Số handler thực tế so với danh sách route'),
+  overviewMetric('Sức chứa tối đa',capacity,'Tự tính theo route + slot dự phòng'),
+  overviewMetric('Slot còn trống',free,'Sức chứa còn lại sau đăng ký'),
+  overviewMetric('Đăng ký thất bại',failures,failures?'Có route chưa hoạt động':'Không ghi nhận lỗi'),
+  overviewMetric('URI lỗi gần nhất',lastUri,'Mã lỗi: '+lastError)
+ ].join('');
 }
 function renderOtaFirmwareInfo(status){
  const address=value=>Number.isFinite(Number(value))&&Number(value)>=0?'0x'+Number(value).toString(16).toUpperCase():'—';
