@@ -234,3 +234,15 @@
 - **SCOPE:** documentation and project-policy changes only. No firmware source, Web Admin HTML/JS, local HTTP routes, provider protocol, OTA code, partitions, NVS schema, Assets path or workflow execution was changed.
 - **NOT TESTED:** no build, GitHub Actions, flash, OTA or device runtime test was run. Source audit only.
 - **Commits:** AGENTS.md 9fcc523421e33aaa614a9f347ad029c4970aa5b2; ECC Core 3ede6846e48c27875a618f23ca5cea8af76d03be; technical decisions 3c15776f8e365d3e7d668d74761705b452452105; architecture d1831feaf74d3eb3992c9c4673de681f63744f27; project memory 37ab2e969787e952a07279f0aec3c216f74be738.
+
+
+## 2026-12-11 — Wake Word save rejected while Gemini is connected but idle
+
+- **USER-REPORTED:** the custom Wake Word phrase list cannot be saved, and changing “Bật nhận diện từ đánh thức khi Standby” does not persist after reloading Web Admin.
+- **VERIFIED — source defect:** WakeWordConfigHandler() rejected POST whenever IsGeminiTransportBusy() returned true. That helper treated both transport=connecting and transport=connected as busy. GeminiLiveProtocol deliberately keeps the transport connected after setup while idle in Standby (phase=ready, transport=connected, setup=complete, session=active). Therefore a healthy connected-but-idle Gemini session was incorrectly treated as an active conversation and the Wake Word NVS save was rejected before reading the POST body.
+- **IMPLEMENTED:** commit fdf9d3d9fbd8d70ea6c5d09ac12a5320eaf550d8 adds IsGeminiAudioBusy(), which blocks only while Gemini is connecting, waiting for setup, listening or speaking. The Wake Word save handler now allows the ready/connected/active idle session.
+- **SAFETY PRESERVED:** the ota_mutex try-lock remains, so OTA/Assets Flash operations still block the write. Active audio states still block through Gemini listening/speaking and IsXiaozhiAudioBusy(). The existing validation, normalization, NVS transaction, legacy Lily keys and read-after-write verification are unchanged.
+- **SCOPE:** only firmware/board/chatai-tpios/web_admin_server.cc changed in the firmware fix. Web Admin HTML/JS and endpoint/schema are unchanged. OTA upload handler, OTA partitions, Assets A/B flow, Speech Assets, Gemini protocol and NVS schema are unchanged.
+- **EXPECTED EFFECT:** both the manual phrase-list Save button and the Standby checkbox autosave use the same POST route, so both should now save while Gemini is connected but idle in Standby.
+- **NOT TESTED:** ESP-IDF compilation, Actions, firmware installation, live HTTP POST, NVS persistence after page reload/reboot and actual wake recognition. Assistant did not run Actions/build/flash/OTA.
+- **NEXT TEST:** user runs the firmware-only workflow and installs the new BIN. With Gemini connected but idle in Standby, toggle the master checkbox and verify success; reload Web Admin and confirm it remains set. Then add/edit a custom phrase, press Save, reload and confirm the phrase remains. Reboot is still required for the updated phrase list to be registered by MultiNet.
