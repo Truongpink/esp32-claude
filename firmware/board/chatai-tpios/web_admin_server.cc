@@ -1953,7 +1953,7 @@ esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
             cJSON_AddBoolToObject(normalized_item, "enabled", phrase_on);
             cJSON_AddItemToArray(normalized, normalized_item);
         }
-    } else {
+    } else if (submitted == nullptr) {
         // Backward compatibility with the previous four-checkbox Web Admin payload.
         for (size_t i = 0; i < sizeof(kDefaultPhrases) / sizeof(kDefaultPhrases[0]); ++i) {
             const char* key = i == 0 ? "hi_lily" : i == 1 ? "hey_lily" : i == 2 ? "hello_lily" : "lily";
@@ -1965,6 +1965,8 @@ esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
             cJSON_AddBoolToObject(normalized_item, "enabled", phrase_on);
             cJSON_AddItemToArray(normalized, normalized_item);
         }
+    } else {
+        valid = false;
     }
     if (!globally_enabled) enabled_count = 0;
     if (!valid || (globally_enabled && enabled_count == 0)) {
