@@ -60,6 +60,21 @@ Mọi thay đổi phải xem xét và bảo toàn các phần đang hoạt độ
 
 Không thay đổi một pipeline hoặc giao thức chỉ để làm cho một phần khác thuận tiện hơn nếu chưa đánh giá tác động và được người dùng chấp thuận khi cần.
 
+## Chính sách kiến trúc — KHÔNG SỬ DỤNG BACKEND SERVICE ĐỘC LẬP (TOÀN DỰ ÁN)
+
+Đây là quyết định kiến trúc bắt buộc, áp dụng cho toàn bộ repository, firmware, Web Admin, cấu hình, scripts, workflow, tài liệu và mọi tính năng mới:
+
+- **CẤM** thêm, khôi phục, tích hợp, gọi, triển khai hoặc tạo phụ thuộc vào một Backend service độc lập do dự án vận hành hoặc bên thứ ba trung gian cung cấp (cloud backend, VPS/server riêng, API relay/proxy, service/container/process chạy ngoài ESP32).
+- **CẤM** chuyển xử lý cấu hình, Wake Word, bộ nhớ, xác thực, điều khiển thiết bị hoặc dữ liệu Web Admin sang một Backend service độc lập. Xử lý thuộc firmware phải chạy trực tiếp trên ESP32; dữ liệu cấu hình tiếp tục dùng cơ chế lưu trữ cục bộ hiện có như NVS/Flash.
+- ChatAI TPIOS phải giữ kiến trúc firmware độc lập trên ESP32. Không tạo thư mục/backend project, Docker/service deployment, URL backend riêng, secret backend, backend SDK hoặc bước CI/deploy dành cho Backend service.
+- **Phân biệt bắt buộc:** HTTP server và các /api/... handler chạy ngay trên ESP32 (web_admin_server.cc) là giao diện quản trị cục bộ của firmware, không phải Backend service độc lập. Không được xóa hoặc vô hiệu hóa chúng theo cách làm hỏng Web Admin, cấu hình, Wi-Fi, Bluetooth, bộ nhớ, Assets hoặc OTA.
+- Kết nối trực tiếp từ ESP32 tới API/giao thức chính thức của nhà cung cấp AI (ví dụ Gemini Live WSS hoặc Google Models API) là kết nối provider-to-device, không phải Backend service trung gian của dự án. Không thêm relay/proxy/backend trung gian. Không tự ý xóa các kết nối provider đang cần cho tính năng đã duyệt.
+- Các dịch vụ cập nhật firmware/Assets đám mây của XiaoZhi đã được overlay vô hiệu hóa; không được khôi phục chúng. Không nhầm điều này với giao thức hội thoại XiaoZhi nếu giao thức đó được người dùng duyệt sử dụng.
+- Trước khi thêm bất kỳ thành phần mạng/dịch vụ mới nào, phải chứng minh nó không tạo Backend service độc lập. Nếu yêu cầu mới chỉ có thể thực hiện bằng Backend service, dừng và hỏi người dùng; mặc định tìm phương án chạy trực tiếp trên ESP32.
+- Khi rà soát hoặc sửa code, không gọi phần xử lý nội bộ trên ESP32 là “Backend service”. Dùng tên chính xác: “ESP32 local HTTP server/API handler”, “firmware-side handler” hoặc “xử lý cục bộ trên thiết bị”.
+
+**Kết quả rà soát hiện tại (2026-12-11):** cây repository main không có project/service độc lập dành cho Backend. web_admin_server.cc là HTTP server cục bộ chạy trên ESP32; Wake Word config handler chuẩn hóa và lưu dữ liệu tại firmware/NVS. Gemini Live WSS và Google Models API là kết nối trực tiếp từ thiết bị tới Google. Overlay hiện tại đã bỏ các bước gọi dịch vụ cloud cập nhật firmware/Assets của XiaoZhi. Vì vậy không có Backend service độc lập nào trong cây source hiện tại để xóa; xóa web_admin_server.cc hoặc các API nội bộ sẽ phá Web Admin và các chức năng đang chạy, trái với yêu cầu bảo toàn.
+
 ## 5. Báo cáo và xác minh
 
 - Phân biệt rõ: đã sửa source, đã kiểm tra source-level, đã build thành công, đã chạy trên thiết bị.
