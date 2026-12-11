@@ -265,3 +265,14 @@ The Web Admin now supports adding, editing, enabling/disabling and deleting wake
 - **UI placement:** the Speech Assets uploader is now located in the OTA tab, separate from firmware BIN/ZIP installation. Its existing `POST /api/assets` endpoint and upload flow are unchanged. The Gemini tab retains the manual “Đánh thức Gemini” control and the microphone-driven Wake Word manager; the redundant live-state card was removed.
 - **Build policy:** this implementation changes firmware source and bundled Web Admin HTML, so the user must run the normal firmware-only workflow and install that firmware. It does not require a new Assets BIN for phrase-list management. The default firmware-only workflow remains unchanged; no Actions/build/flash/OTA was run by the assistant for this change.
 - **Verification boundary:** source and JavaScript syntax checks were performed. Firmware build, ESP32 boot, live MultiNet phrase recognition, NVS persistence after reboot, firmware OTA and Speech Assets upload were NOT TESTED.
+
+
+## 11. Wake Word save availability while Gemini is idle (2026-12-11)
+
+A source-level bug in the save gate was fixed in commit fdf9d3d9fbd8d70ea6c5d09ac12a5320eaf550d8.
+
+- Previous behavior treated any Gemini WebSocket connected state as busy. Gemini Live deliberately retains a connected session in Standby after setup, with setup=complete and session=active; this prevented the Wake Word configuration POST from reaching NVS even though no conversation audio was active.
+- Current behavior uses a narrower gate: block while Gemini is connecting, waiting for setup, listening or speaking; permit connected + setup complete + session active (idle Standby).
+- OTA/Assets exclusion remains protected by the existing ota_mutex. Active XiaoZhi/device audio states remain protected by IsXiaozhiAudioBusy().
+- Both the manual phrase Save button and master Standby checkbox autosave still use the existing /api/wake-word/config POST. The Web Admin UI, JSON payload, phrase defaults, limits, NVS layout and Assets/MultiNet registration path are unchanged.
+- **NOT TESTED:** firmware compile, HTTP/NVS runtime save, persistence after reload/reboot, or hardware wake recognition. The user must install the firmware and verify on the ESP32.
