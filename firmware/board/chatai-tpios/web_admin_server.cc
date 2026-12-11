@@ -279,18 +279,19 @@ bool ValidateAssetsSlot(const esp_partition_t* partition, uint8_t slot,
     const cJSON* commands = mn ? cJSON_GetObjectItemCaseSensitive(mn, "commands") : nullptr;
     bool phrases_ok = cJSON_IsString(language) && std::strcmp(language->valuestring, "en") == 0 &&
                       cJSON_IsArray(commands);
-    const char* required[] = {"hi lily", "hey lily", "hello lily", "lily"};
-    for (const char* phrase : required) {
-        bool found = false;
-        for (int i = 0; cJSON_IsArray(commands) && i < cJSON_GetArraySize(commands); ++i) {
-            const cJSON* item = cJSON_GetArrayItem(commands, i);
-            const cJSON* command = item ? cJSON_GetObjectItemCaseSensitive(item, "command") : nullptr;
-            const cJSON* action = item ? cJSON_GetObjectItemCaseSensitive(item, "action") : nullptr;
-            if (cJSON_IsString(command) && !std::strcmp(command->valuestring, phrase) &&
-                cJSON_IsString(action) && !std::strcmp(action->valuestring, "wake")) { found = true; break; }
+    bool has_wake_command = false;
+    for (int i = 0; cJSON_IsArray(commands) && i < cJSON_GetArraySize(commands); ++i) {
+        const cJSON* item = cJSON_GetArrayItem(commands, i);
+        const cJSON* command = item ? cJSON_GetObjectItemCaseSensitive(item, "command") : nullptr;
+        const cJSON* action = item ? cJSON_GetObjectItemCaseSensitive(item, "action") : nullptr;
+        if (cJSON_IsString(command) && command->valuestring &&
+            std::strlen(command->valuestring) >= 2 && std::strlen(command->valuestring) <= 48 &&
+            cJSON_IsString(action) && std::strcmp(action->valuestring, "wake") == 0) {
+            has_wake_command = true;
+            break;
         }
-        if (!found) phrases_ok = false;
     }
+    phrases_ok = phrases_ok && has_wake_command;
     uint32_t model_size = 0; size_t model_offset = 0;
     const bool has_model_file = cJSON_IsString(srmodels) &&
         locate(srmodels->valuestring, model_size, model_offset) && model_size >= 40;
