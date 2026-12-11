@@ -834,22 +834,23 @@ def patch_gemini_recovery_callbacks() -> None:
 patch_gemini_recovery_callbacks()
 
 # Set the device's local civil time to Vietnam (UTC+7) before application
-# startup. ESP-IDF/SNTP keeps the system clock in UTC; localtime()/strftime()
-# then apply this timezone for OLED and other local-time presentation.
+# startup. SNTP keeps the system epoch in UTC; localtime()/strftime() apply
+# this timezone for OLED and other local-time presentation.
 # POSIX TZ signs are reversed, so ICT-7 means UTC+07:00 (no DST).
 main_cc = UPSTREAM / "main" / "main.cc"
 replace_once(
     main_cc,
-    '#include <freertos/task.h>\\n',
-    '#include <freertos/task.h>\\n'
-    '#include <time.h>\\n',
+    '#include <freertos/task.h>\n',
+    '#include <freertos/task.h>\n'
+    '#include <stdlib.h>\n'
+    '#include <time.h>\n',
 )
 replace_once(
     main_cc,
-    'extern "C" void app_main(void)\\n{\\n',
-    'extern "C" void app_main(void)\\n{\\n'
-    '    // ChatAI TPIOS: Vietnam local time (ICT, UTC+7); system epoch remains UTC.\\n'
-    '    setenv("TZ", "ICT-7", 1);\\n'
-    '    tzset();\\n',
+    'extern "C" void app_main(void)\n{\n',
+    'extern "C" void app_main(void)\n{\n'
+    '    // ChatAI TPIOS: Vietnam local time (ICT, UTC+7); system epoch remains UTC.\n'
+    '    setenv("TZ", "ICT-7", 1);\n'
+    '    tzset();\n',
 )
 print("ChatAI TPIOS board overlay applied.")
