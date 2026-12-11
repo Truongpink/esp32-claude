@@ -108,11 +108,13 @@ The legacy in-place XiaoZhi Assets download path is disabled by the overlay so i
 
 ### Stage 4 — Load phrase preferences from NVS
 
-Web Admin provides a master Wake Word switch and individual switches for the four Lily phrase variants. The API is `/api/wake-word/config`:
+Web Admin provides a master Wake Word switch and an editable phrase list (add, edit, enable/disable and delete). The API is `/api/wake-word/config`:
 
 - GET reads the persisted values.
-- POST validates same-origin and idle-operation conditions, parses the JSON body and stores values in NVS namespace `wake_word`.
-- Keys: `enabled`, `hi_lily`, `hey_lily`, `hello_lily`, `lily`.
+- POST validates same-origin and idle-operation conditions, accepts up to 16 English phrases (2–48 ASCII letters/digits with single spaces), and stores the JSON phrase list plus master switch in NVS namespace `wake_word`.
+- Current keys: `enabled` and `phrases` (JSON array of `{phrase, enabled}`). The four legacy Lily keys remain synchronized for rollback compatibility with older firmware.
+- At boot, the board overlay loads the NVS phrase list and registers each enabled phrase through `esp_mn_commands_add()` / `esp_mn_commands_update()`. If no custom list has ever been saved, the original four Assets phrases and legacy switches remain the fallback.
+- Phrase-list changes take effect after reboot. They do not require rebuilding Speech Assets: MultiNet6 accepts the dynamic command list at runtime. The recognizer remains English (`mn6_en`); changing language/model is a separate Assets/model task.
 - Defaults are enabled when a key has not yet been stored.
 - The API response states that changes take effect after the ESP32 restarts.
 
@@ -206,7 +208,7 @@ Create/re-enable a dedicated Assets build/release path only when the packaged Mu
 The following milestones are recorded in project memory and commit history:
 
 - Initial state: manual Gemini wake button existed, but voice phrase recognition was explicitly recorded as not implemented because no verified English MultiNet model was packaged.
-- MultiNet6 and logical A/B Assets were then implemented, with four Lily phrases and NVS controls.
+- MultiNet6 and logical A/B Assets were first implemented with four Lily defaults and NVS controls. The 2026-12-11 dynamic phrase update adds a bounded NVS phrase-list override while retaining those defaults for devices that have not saved a custom list.
 - The first workflow attempt (#118, run ID `48520873237`) failed before artifact preparation because generated C++ passed mismatched integer types to `std::min`. Commit `5732550e461f0017a08d6ea0481e50e7f8007ee8` corrected the type conversion.
 - Additional source review moved model metadata validation away from a large HTTP task stack allocation, improved bounded Assets I/O and corrected runtime status when all phrases are disabled. See commits `8ea48ac0226380b9acbf76f996bf05f0cc0ab9bd`, `dd03e450588bdf258fd08b0171a7b6cbd0f7bc14`, `17caa7fe2481e8d25df56c6b312cf0abed66bc8d` and `f8fd4219ab121ada99d46fa8040aec842db202ca`.
 - The Assets upload initially failed intermittently. Runtime diagnostics did not prove the exact internal LWIP EIO origin. The stable correction stages the complete request in PSRAM first and only then performs Flash writes using an internal-RAM block buffer. Detailed history: [ASSETS_UPLOAD_TROUBLESHOOTING.md](ASSETS_UPLOAD_TROUBLESHOOTING.md).
@@ -248,3 +250,18 @@ The user confirmed that the Wake Word/Assets implementation is complete for now 
 - **Re-enable Assets build only when:** the MultiNet model, wake phrases/index, packaged speech payload, Assets image format/layout, or firmware Assets-loader compatibility contract changes.
 - **Preserved:** Assets A/B partition handling, safe inactive-slot upload, checksum/model/phrase validation, dedicated Web Admin uploader and verifier source remain in the repository. This workflow cleanup does not delete or disable the runtime updater.
 - **Verification status:** workflow source and documentation updated; no Actions run, build, firmware installation, Assets upload or hardware test was started by the assistant.
+
+
+## 10. Dynamic wake phrase management (2026-12-11)
+
+The Web Admin now supports adding, editing, enabling/disabling and deleting wake phrases without rebuilding the Speech Assets image.
+
+- **Runtime mechanism:** the pinned XiaoZhi `CustomWakeWord::ParseWakenetModelConfig()` still reads the model/language/default commands from `index.json`. The ChatAI TPIOS overlay then checks NVS namespace `wake_word`. If a `phrases` JSON array exists, it replaces the packaged command list with the enabled entries and uses each phrase as both the MultiNet command and its display text.
+- **Registration:** the existing MultiNet model is retained. Enabled commands are registered during initialization through `esp_mn_commands_add()` and `esp_mn_commands_update()`. No acoustic model is trained or replaced by this UI.
+- **Limits:** at most 16 phrases; each phrase is 2–48 characters and uses English ASCII letters/digits separated by single spaces. MultiNet model/language remains English `mn6_en`. These are input and resource bounds, not a promise that every arbitrary phrase will have equal recognition quality; verify each chosen phrase on the device.
+- **Persistence:** `enabled` and `phrases` are stored in NVS. Changes take effect after restarting the ESP32. Existing devices without a saved `phrases` key continue to use the four Lily defaults and the legacy per-phrase switches.
+- **Deletion:** deleting a phrase removes it from the NVS command list on the next boot. If the master switch is enabled, at least one phrase must remain enabled; users can disable the master switch when intentionally clearing the list.
+- **Assets compatibility:** the Web Admin Assets validator no longer requires the four literal Lily strings. It still requires English MultiNet configuration, at least one valid wake command in the uploaded image, a valid Assets structure/checksum and the `mn6_en` model. The active Assets slot is still never written during an update; validation must pass before switching to the inactive slot.
+- **UI placement:** the Speech Assets uploader is now located in the OTA tab, separate from firmware BIN/ZIP installation. Its existing `POST /api/assets` endpoint and upload flow are unchanged. The Gemini tab retains the manual “Đánh thức Gemini” control and the microphone-driven Wake Word manager; the redundant live-state card was removed.
+- **Build policy:** this implementation changes firmware source and bundled Web Admin HTML, so the user must run the normal firmware-only workflow and install that firmware. It does not require a new Assets BIN for phrase-list management. The default firmware-only workflow remains unchanged; no Actions/build/flash/OTA was run by the assistant for this change.
+- **Verification boundary:** source and JavaScript syntax checks were performed. Firmware build, ESP32 boot, live MultiNet phrase recognition, NVS persistence after reboot, firmware OTA and Speech Assets upload were NOT TESTED.
