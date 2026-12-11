@@ -336,7 +336,7 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
 </section>
 
 <section id="geminiSection" class="hidden">
-<h2>Gemini Live</h2>
+<h2>Cấu hình Gemini</h2>
 <div class="gemini-top-grid">
 <div class="audio-settings-card">
  <div class="overview-card-title"><span class="overview-icon icon-orange">♫</span><div><h3>Âm thanh Gemini</h3><small>Điều chỉnh loa và độ nhạy micro</small></div></div>
@@ -1005,7 +1005,7 @@ $('wakeWordPhraseList').addEventListener('click',event=>{
  if(Number.isInteger(index)&&index>=0&&index<wakeWordPhrases.length){wakeWordPhrases.splice(index,1);renderWakeWordPhrases();}
 });
 $('addWakeWordPhrase').addEventListener('click',()=>{
- const field=$('newWakeWordPhrase'),phrase=field.value.trim().replace(/\\s+/g,' ').toLowerCase();
+ const field=$('newWakeWordPhrase'),phrase=field.value.trim().replace(/\s+/g,' ').toLowerCase();
  if(!/^[a-z0-9]+(?: [a-z0-9]+)*$/.test(phrase)||phrase.length<2||phrase.length>48){$('wakeWordConfigResult').textContent='Cụm từ phải gồm chữ/số tiếng Anh, dài 2–48 ký tự.';return;}
  if(wakeWordPhrases.length>=16){$('wakeWordConfigResult').textContent='Đã đạt giới hạn 16 cụm từ.';return;}
  if(wakeWordPhrases.some(item=>item.phrase.toLowerCase()===phrase)){$('wakeWordConfigResult').textContent='Cụm từ này đã có trong danh sách.';return;}
@@ -1038,6 +1038,7 @@ async function saveWakeWordConfig(){
   const response=await fetch('/api/wake-word/config',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify(payload)});
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw Error(data.error||'HTTP '+response.status);
+  wakeWordPhrases=payload.phrases;renderWakeWordPhrases();
   $('wakeWordConfigResult').textContent=(data.message||'Đã lưu danh sách.')+' Khởi động lại ESP32 để áp dụng.';
  }catch(error){$('wakeWordConfigResult').textContent='Không lưu được danh sách: '+error.message;}
  finally{button.disabled=false;}
