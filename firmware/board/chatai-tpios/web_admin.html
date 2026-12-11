@@ -1002,7 +1002,7 @@ let wakeWordPhrases=[];
 let wakeWordListExpanded=false;
 let wakeWordEnabledSaved=true;
 let wakeWordSaveInFlight=false;
-function normalizeWakeWordPhrase(phrase){return String(phrase||'').trim().replace(/\\s+/g,' ').toLowerCase();}
+function normalizeWakeWordPhrase(phrase){return String(phrase||'').trim().replace(/\s+/g,' ').toLowerCase();}
 function isDefaultWakeWord(phrase){return defaultWakeWordPhrases.includes(normalizeWakeWordPhrase(phrase));}
 function updateWakeWordListSummary(){
  const custom=wakeWordPhrases.filter(item=>!isDefaultWakeWord(item.phrase));
@@ -1049,7 +1049,7 @@ $('addWakeWordPhrase').addEventListener('click',()=>{
  if(!/^[a-z0-9]+(?: [a-z0-9]+)*$/.test(phrase)||phrase.length<2||phrase.length>48){$('wakeWordConfigResult').textContent='Cụm từ phải gồm chữ/số tiếng Anh, dài 2–48 ký tự.';return;}
  if(isDefaultWakeWord(phrase)){$('wakeWordConfigResult').textContent='Đây là câu Lily mặc định, đã được giữ sẵn trong hệ thống.';return;}
  if(wakeWordPhrases.filter(item=>!isDefaultWakeWord(item.phrase)).length>=12){$('wakeWordConfigResult').textContent='Đã đạt giới hạn 12 cụm từ tùy chỉnh (16 từ tổng cộng, gồm 4 từ Lily mặc định).';return;}
- if(wakeWordPhrases.some(item=>item.phrase.toLowerCase()===phrase)){$('wakeWordConfigResult').textContent='Cụm từ này đã có trong danh sách.';return;}
+ if(wakeWordPhrases.some(item=>normalizeWakeWordPhrase(item.phrase)===phrase)){$('wakeWordConfigResult').textContent='Cụm từ này đã có trong danh sách.';return;}
  wakeWordPhrases.push({phrase,enabled:true});field.value='';renderWakeWordPhrases();
  $('wakeWordConfigResult').textContent='Đã thêm vào danh sách tạm. Nhấn Lưu để ghi vào ESP32.';
 });
@@ -1058,7 +1058,6 @@ async function loadWakeWordConfig(){
   const response=await fetch('/api/wake-word/config',{cache:'no-store'});
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw Error(data.error||'HTTP '+response.status);
-  $('wakeWordEnabled').checked=data.enabled!==false;
   $('wakeWordEnabled').checked=data.enabled!==false;
   wakeWordEnabledSaved=$('wakeWordEnabled').checked;
   const loaded=Array.isArray(data.phrases)
