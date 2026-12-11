@@ -141,7 +141,7 @@ new_delete = """    cJSON_Delete(root);
         bool custom_list_loaded = false;
         size_t phrases_size = 0;
         const esp_err_t size_result = nvs_get_str(settings, "phrases", nullptr, &phrases_size);
-        if (size_result == ESP_ERR_NVS_INVALID_LENGTH && phrases_size > 1 && phrases_size <= 2048) {
+        if ((size_result == ESP_OK || size_result == ESP_ERR_NVS_INVALID_LENGTH) && phrases_size > 1 && phrases_size <= 2048) {
             std::vector<char> phrases_json(phrases_size, '\\0');
             if (nvs_get_str(settings, "phrases", phrases_json.data(), &phrases_size) == ESP_OK) {
                 cJSON* phrase_list = cJSON_Parse(phrases_json.data());
