@@ -15,7 +15,7 @@
 Do not resolve contradictory documentation or change protocol/storage choices by assumption. Inspect source and configuration, document evidence, then ask for a decision when alternatives remain.
 
 | Logical Assets A/B inside existing 8 MiB partition | IMPLEMENTED IN SOURCE; NOT TESTED | Keep partition table and application-only OTA unchanged; two 4 MiB slots, NVS active selector, checksum fallback, dedicated Web Admin upload |
-| English MultiNet6 wake phrases | IMPLEMENTED IN SOURCE; NOT TESTED | ESP-SR 2.4.7 configuration selects `mn6_en`; four phrase commands are packed into `index.json`; per-phrase flags stored in NVS |
+| English MultiNet6 wake phrases | IMPLEMENTED IN SOURCE; NOT TESTED | ESP-SR 2.4.7 selects `mn6_en`; four Lily defaults remain packaged in `index.json`; a bounded editable NVS phrase list overrides them at boot and is registered dynamically with MultiNet |
 | Separate Assets release artifact | IMPLEMENTED IN SOURCE; NOT TESTED | Build produces versioned Assets BIN separately from OTA ZIP; upload only through dedicated Assets route |
 
 | Build-time Assets verifier | IMPLEMENTED IN SOURCE; NOT TESTED | Reject malformed or oversized generated Assets, missing English commands or absent `mn6_en` model metadata before release |
@@ -35,7 +35,7 @@ Do not resolve contradictory documentation or change protocol/storage choices by
 | Use ESP-SR English MultiNet6 (`mn6_en`) for phrase wake | IMPLEMENTED IN SOURCE; USER-REPORTED DEVICE SUCCESS | Pinned XiaoZhi revision plus `scripts/apply_assets_ab_patch.py`; four Lily phrases are packaged into the Speech Assets index. User reports wake/activation works after installing firmware and Assets. |
 | Keep wake model in separate Speech Assets image | IMPLEMENTED IN SOURCE | The app loads ESP-SR models from Assets; workflow publishes a separate Assets BIN, not inside the application-only OTA ZIP. |
 | Preserve physical 8 MiB Assets partition and use logical 4 MiB A/B slots | IMPLEMENTED IN SOURCE; INVARIANT | Update only inactive slot; validate image/model/phrases before NVS active-slot switch; boot can fall back to the other valid slot. No partition-table change. |
-| Persist master and per-phrase controls in NVS | IMPLEMENTED IN SOURCE | Namespace `wake_word`; keys `enabled`, `hi_lily`, `hey_lily`, `hello_lily`, `lily`; changes apply after restart. |
+| Persist master and editable phrase list in NVS | IMPLEMENTED IN SOURCE | Namespace `wake_word`; keys `enabled` and JSON `phrases`; legacy Lily boolean keys are synchronized for rollback; changes apply after restart. Up to 16 English phrases, 2–48 characters. |
 | Keep real-time recognition separate from protocol/state transitions | UPSTREAM IMPLEMENTATION | AFE feeds CustomWakeWord; detector callback posts AudioService/Application events; application task handles the wake and enters the active protocol's listening path. |
 | Wake recognition performance and long-duration reliability | NOT TESTED | No measured false-trigger/missed-trigger rate, range, latency, endurance or assistant-run hardware test is available. Preserve only the user's reported successful basic operation. |
 
@@ -52,3 +52,12 @@ Detailed workflow, commit history, deployment checklist and known limits: `docs/
 | Assets compatibility contract changes | REQUIRES REVIEW | If firmware changes the Assets image format, loader, partition interpretation or validation contract, assess compatibility and explicitly run an Assets build/validation workflow when needed. |
 
 The Assets A/B implementation, dedicated uploader, validation and safety invariants remain in source. They are not removed; only the default release pipeline's Assets packaging/publication steps are dormant. To build Assets again, deliberately restore a separate Assets build/release workflow when an approved Assets-content change requires it.
+
+
+## Dynamic Wake Word list — 2026-12-11
+
+- **DECISION:** Manage phrase strings in NVS and register them with the existing English MultiNet6 model at boot. Do not rebuild Speech Assets for ordinary phrase add/edit/delete operations.
+- **LIMITS:** UI/API accepts up to 16 English ASCII phrases of 2–48 characters (letters/digits separated by single spaces). This does not guarantee equal recognition quality for every phrase; hardware validation is required.
+- **COMPATIBILITY:** devices without the NVS `phrases` key continue to use the four packaged Lily phrases and legacy per-phrase flags. The Assets validator accepts a non-Lily command list but still requires a valid English MultiNet config and `mn6_en` model.
+- **UI:** Speech Assets uploader is grouped under OTA, but remains a distinct update path from firmware OTA. Existing `/api/assets` behavior and A/B safeguards are preserved. Gemini status-card markup is removed; manual wake action remains.
+- **Verification:** source/JavaScript checks only; no build, Actions, flash, OTA or device test.
