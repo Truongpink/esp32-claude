@@ -202,3 +202,14 @@
 - **SOURCE REVIEW:** normalization algorithm checked against Hi Yan Yan, Yan Yan, Hey Yan Yan, leading/trailing spaces and repeated spaces. C++ compilation, Actions, firmware build, NVS persistence and ESP32 hardware save/reboot behavior are **NOT TESTED**.
 - No Web Admin HTML/CSS/JavaScript, API contract, OTA, Assets, partition or firmware version file was changed. Assistant did not run Actions/build/flash/OTA.
 - Source commit: `107493d304002760832a5d1c63c1388d4e15419c`.
+
+## 2026-12-11 — Wake Word persistence diagnostics and Standby switch
+
+- **VERIFIED — UI behavior:** the global `Bật nhận diện từ đánh thức khi Standby` checkbox was only included in the explicit `Lưu danh sách từ đánh thức` POST. Changing the checkbox alone did not persist it; reloading before pressing Save reverted it.
+- **IMPLEMENTED — Web Admin:** changing the global Standby checkbox now immediately submits the complete current Wake Word configuration through the existing save endpoint. The existing Save button remains available for phrase edits.
+- **IMPLEMENTED — backend diagnostics:** replaced the single generic validation response with specific reasons for list count, malformed entries, unsupported characters, phrase length, normalized duplicates, no enabled phrase while the global switch is on, and memory allocation failures.
+- **IMPLEMENTED — NVS verification:** backend now reports the actual NVS error code and performs read-after-write verification of the global enabled flag and serialized phrase list before reporting success.
+- **PRESERVED:** existing API route and payload, NVS namespace/keys/schema, Lily defaults, custom phrase limit, MultiNet6/Assets, Gemini, OTA and partition layout.
+- **NOT TESTED:** ESP-IDF C++ compilation, JavaScript execution on iPhone, actual HTTP POST, NVS persistence after reboot, hardware wake recognition. No Actions/build/flash/OTA was run.
+- UI commit: `7047e08220167c72dfa0a15d30a3250a03aca9d1`.
+- Backend commit: `a73a14d1a8bf6df1ac2ef84f04adeac07478535c`.
