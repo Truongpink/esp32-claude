@@ -1867,7 +1867,7 @@ esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
         if (nvs_open("wake_word", NVS_READONLY, &handle) == ESP_OK) {
             size_t stored_size = 0;
             const esp_err_t size_result = nvs_get_str(handle, "phrases", nullptr, &stored_size);
-            if (size_result == ESP_ERR_NVS_INVALID_LENGTH && stored_size > 1 && stored_size <= 2048) {
+            if ((size_result == ESP_OK || size_result == ESP_ERR_NVS_INVALID_LENGTH) && stored_size > 1 && stored_size <= 2048) {
                 std::vector<char> stored(stored_size, '\0');
                 if (nvs_get_str(handle, "phrases", stored.data(), &stored_size) == ESP_OK) {
                     cJSON* parsed = cJSON_Parse(stored.data());
