@@ -181,6 +181,13 @@ new_delete = """    cJSON_Delete(root);
                 }
             }
         }
+        uint8_t sensitivity = 7;
+        if (nvs_get_u8(settings, "sensitivity", &sensitivity) != ESP_OK ||
+            sensitivity < 1 || sensitivity > 10) {
+            sensitivity = 7;
+        }
+        // Higher UI sensitivity means a lower MultiNet probability threshold.
+        threshold_ = 0.50f - static_cast<float>(sensitivity - 1) * 0.05f;
         nvs_close(settings);
     }
 }
@@ -192,6 +199,18 @@ replace_once(
     wake_cc,
     "    esp_mn_commands_update();",
     "    if (!commands_.empty()) {\n        esp_mn_commands_update();\n    }",
+)
+replace_once(
+    wake_cc,
+    "void CustomWakeWord::Start() {\n    running_ = true;\n}",
+    "bool CustomWakeWord::SetDetectionThreshold(float threshold) {\n"
+    "    if (threshold < 0.0f || threshold > 0.9999f || multinet_ == nullptr || multinet_model_data_ == nullptr) return false;\n"
+    "    std::lock_guard<std::mutex> lock(input_buffer_mutex_);\n"
+    "    if (multinet_->set_det_threshold(multinet_model_data_, threshold) != ESP_OK) return false;\n"
+    "    threshold_ = threshold;\n"
+    "    return true;\n"
+    "}\n\n"
+    "void CustomWakeWord::Start() {\n    running_ = true;\n}",
 )
 replace_once(
     wake_cc,
@@ -273,5 +292,56 @@ defaults = (
 current = sdkconfig.read_text(encoding="utf-8")
 if "CONFIG_SR_MN_EN_MULTINET6_QUANT=y" not in current:
     sdkconfig.write_text(current.rstrip() + defaults, encoding="utf-8")
+
+# Expose the ESP-SR MultiNet detection threshold as a real runtime control.
+wake_h = UPSTREAM / "main" / "audio" / "wake_words" / "custom_wake_word.h"
+replace_once(
+    wake_h,
+    "    void Start();\n",
+    "    bool SetDetectionThreshold(float threshold);\n    void Start();\n",
+)
+audio_engine_h = UPSTREAM / "main" / "audio" / "audio_engine.h"
+replace_once(
+    audio_engine_h,
+    "    virtual size_t GetFeedSize() const = 0;\n",
+    "    virtual size_t GetFeedSize() const = 0;\n"
+    "    virtual bool SetWakeWordThreshold(float threshold) { (void)threshold; return false; }\n",
+)
+afe_h = UPSTREAM / "main" / "audio" / "engines" / "afe_audio_engine.h"
+replace_once(
+    afe_h,
+    "    size_t GetFeedSize() const override;\n",
+    "    size_t GetFeedSize() const override;\n"
+    "    bool SetWakeWordThreshold(float threshold) override;\n",
+)
+afe_cc = UPSTREAM / "main" / "audio" / "engines" / "afe_audio_engine.cc"
+replace_once(
+    afe_cc,
+    "std::vector<std::string> AfeAudioEngine::GetWakeWords() const {",
+    "bool AfeAudioEngine::SetWakeWordThreshold(float threshold) {\n"
+    "    return custom_wake_word_ && custom_wake_word_->SetDetectionThreshold(threshold);\n"
+    "}\n\n"
+    "std::vector<std::string> AfeAudioEngine::GetWakeWords() const {",
+)
+audio_service_h = UPSTREAM / "main" / "audio" / "audio_service.h"
+replace_once(
+    audio_service_h,
+    "    std::vector<std::string> GetWakeWords() const;\n",
+    "    std::vector<std::string> GetWakeWords() const;\n"
+    "    bool SetWakeWordThreshold(float threshold);\n",
+)
+audio_service_cc = UPSTREAM / "main" / "audio" / "audio_service.cc"
+replace_once(
+    audio_service_cc,
+    "std::vector<std::string> AudioService::GetWakeWords() const {\n"
+    "    return audio_engine_initialized_ ? audio_engine_->GetWakeWords() : std::vector<std::string>{};\n"
+    "}\n",
+    "std::vector<std::string> AudioService::GetWakeWords() const {\n"
+    "    return audio_engine_initialized_ ? audio_engine_->GetWakeWords() : std::vector<std::string>{};\n"
+    "}\n\n"
+    "bool AudioService::SetWakeWordThreshold(float threshold) {\n"
+    "    return audio_engine_initialized_ && audio_engine_ && audio_engine_->SetWakeWordThreshold(threshold);\n"
+    "}\n",
+)
 
 print("Applied ChatAI TPIOS logical A/B Assets and ESP-SR MultiNet6 patches.")
