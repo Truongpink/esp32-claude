@@ -179,3 +179,12 @@ Stop and ask if repository HEAD changed unexpectedly, branch is not `main`, rele
 - **No NVS erase/reset.** No change to OTA, Assets, Gemini protocol, audio or MultiNet registration.
 - **NOT TESTED:** live iPhone Safari interaction, device POST/NVS, firmware build and hardware recognition. User must install firmware built from current main before retest.
 - **Still unknown:** exact POST body and actual device NVS contents. The screenshot suggests server duplicate validation but does not expose the payload. The compatibility fix is deliberately limited to built-in Lily duplicates; custom duplicates remain errors.
+
+
+## Wake Word sensitivity and built-in phrase visibility — 2026-12-11
+
+- **Custom phrase save:** explicitly PAUSED per user request. Do not continue speculative fixes to `/api/wake-word/config` or custom phrase NVS persistence unless user reopens the issue.
+- **Implemented runtime sensitivity:** ESP-SR `set_det_threshold()` is exposed through the pinned upstream patch pipeline. A dedicated endpoint stores `wake_word/sensitivity` (1–10) and calls the runtime setter if MultiNet is initialized; otherwise it applies on next initialization. UI mapping: 1→0.50, 7→0.20, 10→0.05; higher UI value means lower probability threshold/more sensitive.
+- **Visible defaults:** Web Admin renders `hi lily`, `hey lily`, `hello lily`, `lily` in a separate visible panel and displays their loaded enabled/disabled states. Custom list remains separate.
+- **Commits:** patch pipeline `75f42c15592f956feff545371a350c0b65c7fed3`; server endpoint `0d05864d93b0022285ec49ac8334c35ea3557ec0`; UI `35c9160667820d678c038e2adfe7f9470da3281e`; UI styling `6a1deb63c58ee4df1b8b098056217837bbe4c1e5`.
+- **NOT TESTED:** patch execution, firmware build, live API/NVS, actual recognition sensitivity or iPhone display. No Actions/build/flash/OTA was run.
