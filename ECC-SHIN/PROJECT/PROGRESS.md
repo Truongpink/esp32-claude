@@ -192,3 +192,13 @@
 - **SOURCE CHECKS:** Inline JavaScript parses successfully; no duplicate HTML IDs; default phrases remain in the save payload; Lily entries are hidden from the custom list; list starts collapsed. These are source-level checks only.
 - **NOT TESTED:** iPhone visual rendering, browser interactions against a live ESP32, NVS persistence after reboot, firmware build, Actions, OTA and hardware wake recognition. No Actions/build/flash/OTA was run by the assistant.
 - Commits: 17c886c20effdd0db939e6e74e4a7ba0a3a0b4cf (compact UI); f98bf76dde8f25a09fec1ae89549ebc4fa7e7517 (respect 16-phrase total limit).
+
+## 2026-12-11 — Wake Word save validation correction
+
+- **VERIFIED — source defect:** the Web Admin save path trims leading/trailing whitespace and lowercases phrases, but the backend rejected repeated whitespace inside a phrase instead of normalizing it. Editing a phrase directly in the list could therefore produce a payload rejected by the backend even when the words themselves were valid.
+- **IMPLEMENTED:** backend now canonicalizes any run of whitespace to one ASCII space, trims leading/trailing whitespace through the canonicalization pass, lowercases ASCII letters, then applies the existing 2–48 character, English letter/digit, duplicate and enabled-phrase checks.
+- **PRESERVED:** 16-phrase total limit, NVS keys/schema, API endpoint and JSON shape, Lily defaults, MultiNet6 runtime, Assets A/B, Gemini, OTA and all other Web Admin behavior.
+- **LIMIT:** this source defect explains rejection for phrases containing repeated/internal whitespace. The exact text submitted by the user was not captured, so it is not proven that this was the sole cause of the reported attempt; an over-limit list, duplicate or all-disabled list will still be correctly rejected.
+- **SOURCE REVIEW:** normalization algorithm checked against Hi Yan Yan, Yan Yan, Hey Yan Yan, leading/trailing spaces and repeated spaces. C++ compilation, Actions, firmware build, NVS persistence and ESP32 hardware save/reboot behavior are **NOT TESTED**.
+- No Web Admin HTML/CSS/JavaScript, API contract, OTA, Assets, partition or firmware version file was changed. Assistant did not run Actions/build/flash/OTA.
+- Source commit: `107493d304002760832a5d1c63c1388d4e15419c`.
