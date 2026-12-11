@@ -854,3 +854,157 @@ replace_once(
     '    tzset();\n',
 )
 print("ChatAI TPIOS board overlay applied.")
+
+
+# Render a lightweight 7-segment Flip Clock on the 128x64 ChatAI OLED.
+# Reuse Application's existing one-second clock tick; create no task or timer.
+def patch_oled_flip_clock() -> None:
+    oled_header = UPSTREAM / "main" / "display" / "oled_display.h"
+    oled_source = UPSTREAM / "main" / "display" / "oled_display.cc"
+    lvgl_source = UPSTREAM / "main" / "display" / "lvgl_display" / "lvgl_display.cc"
+
+    replace_once(
+        oled_header,
+        "    lv_obj_t* chat_message_label_ = nullptr;\\n",
+        "    lv_obj_t* chat_message_label_ = nullptr;\\n"
+        "    lv_obj_t* flip_clock_ = nullptr;\\n"
+        "    lv_obj_t* flip_clock_date_ = nullptr;\\n"
+        "    lv_obj_t* flip_clock_segments_[6][7] = {};\\n",
+    )
+    replace_once(
+        oled_header,
+        "    virtual void SetupUI() override;\\n",
+        "    virtual void SetupUI() override;\\n"
+        "    virtual void UpdateStatusBar(bool update_all = false) override;\\n",
+    )
+    replace_once(
+        oled_source,
+        '#include "oled_display.h"\\n',
+        '#include "oled_display.h"\\n'
+        '#include "application.h"\\n',
+    )
+
+    # Stop the generic status bar from replacing the standby state with HH:MM.
+    replace_once(
+        lvgl_source,
+        "    // Update time — show HH:MM when idle; refresh immediately on state\\n"
+        "    // transitions (update_all=true) and on every minute change thereafter.\\n"
+        "    if (app.GetDeviceState() == kDeviceStateIdle) {\\n"
+        "        time_t now = time(NULL);\\n"
+        "        struct tm* tm_now = localtime(&now);\\n"
+        "        if (tm_now->tm_year >= 2025 - 1900) {\\n"
+        "            int cur_min = tm_now->tm_hour * 60 + tm_now->tm_min;\\n"
+        "            if (update_all || cur_min != last_displayed_clock_min_) {\\n"
+        "                last_displayed_clock_min_ = cur_min;\\n"
+        "                char time_str[16];\\n"
+        "                strftime(time_str, sizeof(time_str), \"%H:%M\", tm_now);\\n"
+        "                SetStatus(time_str);\\n"
+        "            }\\n"
+        "        } else {\\n"
+        "            ESP_LOGW(TAG, \"System time not set (tm_year=%d)\", tm_now->tm_year);\\n"
+        "        }\\n"
+        "    } else {\\n"
+        "        // Reset so the clock re-appears immediately when idle resumes.\\n"
+        "        last_displayed_clock_min_ = -1;\\n"
+        "    }\\n",
+        "    // ChatAI TPIOS draws its standby clock in the OLED content area.\\n"
+        "    // Keep the shared status label for standby/listening/speaking states.\\n",
+    )
+
+    replace_once(
+        oled_source,
+        "    lv_obj_add_flag(low_battery_popup_, LV_OBJ_FLAG_HIDDEN);\\n"
+        "}\\n\\nvoid OledDisplay::SetupUI_128x32() {",
+        "    lv_obj_add_flag(low_battery_popup_, LV_OBJ_FLAG_HIDDEN);\\n"
+        "\\n"
+        "    // Dedicated 7-segment clock overlay: 6 digits fit the 128px panel.\\n"
+        "    flip_clock_ = lv_obj_create(screen);\\n"
+        "    lv_obj_set_size(flip_clock_, LV_HOR_RES, 48);\\n"
+        "    lv_obj_align(flip_clock_, LV_ALIGN_TOP_MID, 0, 16);\\n"
+        "    lv_obj_set_style_bg_opa(flip_clock_, LV_OPA_TRANSP, 0);\\n"
+        "    lv_obj_set_style_border_width(flip_clock_, 0, 0);\\n"
+        "    lv_obj_set_style_pad_all(flip_clock_, 0, 0);\\n"
+        "    lv_obj_set_scrollbar_mode(flip_clock_, LV_SCROLLBAR_MODE_OFF);\\n"
+        "    lv_obj_set_style_layout(flip_clock_, LV_LAYOUT_NONE, 0);\\n"
+        "    static const int digit_x[6] = {5, 22, 48, 65, 91, 108};\\n"
+        "    static const int seg_x[7] = {3, 13, 13, 3, 0, 13, 3};\\n"
+        "    static const int seg_y[7] = {0, 3, 15, 24, 15, 3, 3};\\n"
+        "    static const int seg_w[7] = {10, 3, 3, 10, 3, 3, 3};\\n"
+        "    static const int seg_h[7] = {3, 9, 9, 3, 9, 9, 9};\\n"
+        "    for (int digit = 0; digit < 6; ++digit) {\\n"
+        "        for (int segment = 0; segment < 7; ++segment) {\\n"
+        "            auto* bar = lv_obj_create(flip_clock_);\\n"
+        "            flip_clock_segments_[digit][segment] = bar;\\n"
+        "            lv_obj_set_size(bar, seg_w[segment], seg_h[segment]);\\n"
+        "            lv_obj_set_pos(bar, digit_x[digit] + seg_x[segment], 2 + seg_y[segment]);\\n"
+        "            lv_obj_set_style_radius(bar, 1, 0);\\n"
+        "            lv_obj_set_style_border_width(bar, 0, 0);\\n"
+        "            lv_obj_set_style_bg_color(bar, lv_color_black(), 0);\\n"
+        "            lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);\\n"
+        "        }\\n"
+        "    }\\n"
+        "    for (int colon = 0; colon < 2; ++colon) {\\n"
+        "        const int x = colon == 0 ? 42 : 85;\\n"
+        "        for (int dot = 0; dot < 2; ++dot) {\\n"
+        "            auto* point = lv_obj_create(flip_clock_);\\n"
+        "            lv_obj_set_size(point, 3, 3);\\n"
+        "            lv_obj_set_pos(point, x, dot == 0 ? 10 : 21);\\n"
+        "            lv_obj_set_style_radius(point, LV_RADIUS_CIRCLE, 0);\\n"
+        "            lv_obj_set_style_border_width(point, 0, 0);\\n"
+        "            lv_obj_set_style_bg_color(point, lv_color_black(), 0);\\n"
+        "            lv_obj_set_style_bg_opa(point, LV_OPA_COVER, 0);\\n"
+        "        }\\n"
+        "    }\\n"
+        "    flip_clock_date_ = lv_label_create(flip_clock_);\\n"
+        "    lv_obj_set_width(flip_clock_date_, LV_HOR_RES);\\n"
+        "    lv_obj_set_style_text_align(flip_clock_date_, LV_TEXT_ALIGN_CENTER, 0);\\n"
+        "    lv_obj_set_style_text_font(flip_clock_date_, text_font, 0);\\n"
+        "    lv_obj_align(flip_clock_date_, LV_ALIGN_BOTTOM_MID, 0, 0);\\n"
+        "    lv_label_set_text(flip_clock_date_, \"-- --/--/----\");\\n"
+        "    lv_obj_add_flag(flip_clock_, LV_OBJ_FLAG_HIDDEN);\\n"
+        "}\\n\\nvoid OledDisplay::SetupUI_128x32() {",
+    )
+
+    replace_once(
+        oled_source,
+        "bool OledDisplay::SetEmotion(const char* emotion) {",
+        "void OledDisplay::UpdateStatusBar(bool update_all) {\\n"
+        "    LvglDisplay::UpdateStatusBar(update_all);\\n"
+        "    if (height_ != 64 || flip_clock_ == nullptr) return;\\n"
+        "    const bool idle = Application::GetInstance().GetDeviceState() == kDeviceStateIdle;\\n"
+        "    DisplayLockGuard lock(this);\\n"
+        "    if (!idle) {\\n"
+        "        lv_obj_add_flag(flip_clock_, LV_OBJ_FLAG_HIDDEN);\\n"
+        "        if (content_ != nullptr) lv_obj_remove_flag(content_, LV_OBJ_FLAG_HIDDEN);\\n"
+        "        return;\\n"
+        "    }\\n"
+        "    if (content_ != nullptr) lv_obj_add_flag(content_, LV_OBJ_FLAG_HIDDEN);\\n"
+        "    lv_obj_remove_flag(flip_clock_, LV_OBJ_FLAG_HIDDEN);\\n"
+        "    const time_t now = time(nullptr);\\n"
+        "    struct tm local_time{};\\n"
+        "    if (localtime_r(&now, &local_time) == nullptr || local_time.tm_year < 125) {\\n"
+        "        lv_label_set_text(flip_clock_date_, \"DANG DONG BO\");\\n"
+        "        return;\\n"
+        "    }\\n"
+        "    const int digits[6] = {local_time.tm_hour / 10, local_time.tm_hour % 10,\\n"
+        "                           local_time.tm_min / 10, local_time.tm_min % 10,\\n"
+        "                           local_time.tm_sec / 10, local_time.tm_sec % 10};\\n"
+        "    static constexpr uint8_t masks[10] = {0x3f, 0x06, 0x5b, 0x4f, 0x66,\\n"
+        "                                           0x6d, 0x7d, 0x07, 0x7f, 0x6f};\\n"
+        "    for (int digit = 0; digit < 6; ++digit) {\\n"
+        "        const uint8_t mask = masks[digits[digit]];\\n"
+        "        for (int segment = 0; segment < 7; ++segment) {\\n"
+        "            if (mask & (1U << segment)) lv_obj_remove_flag(flip_clock_segments_[digit][segment], LV_OBJ_FLAG_HIDDEN);\\n"
+        "            else lv_obj_add_flag(flip_clock_segments_[digit][segment], LV_OBJ_FLAG_HIDDEN);\\n"
+        "        }\\n"
+        "    }\\n"
+        "    static const char* weekdays[7] = {\"CN\", \"T2\", \"T3\", \"T4\", \"T5\", \"T6\", \"T7\"};\\n"
+        "    char date_text[24];\\n"
+        "    snprintf(date_text, sizeof(date_text), \"%s %02d/%02d/%04d\", weekdays[local_time.tm_wday],\\n"
+        "             local_time.tm_mday, local_time.tm_mon + 1, local_time.tm_year + 1900);\\n"
+        "    lv_label_set_text(flip_clock_date_, date_text);\\n"
+        "}\\n\\nbool OledDisplay::SetEmotion(const char* emotion) {",
+    )
+
+
+patch_oled_flip_clock()
