@@ -54,6 +54,17 @@ Detailed workflow, commit history, deployment checklist and known limits: `docs/
 The Assets A/B implementation, dedicated uploader, validation and safety invariants remain in source. They are not removed; only the default release pipeline's Assets packaging/publication steps are dormant. To build Assets again, deliberately restore a separate Assets build/release workflow when an approved Assets-content change requires it.
 
 
+## No standalone Backend service — project-wide decision (2026-12-11)
+
+- **DECISION:** ChatAI TPIOS must not use, add, restore, deploy or depend on a standalone Backend service, API relay/proxy, VPS/cloud application server, container or external service process owned by the project or acting as an intermediary.
+- **ON-DEVICE:** Wake Word validation/normalization, configuration, memory and device-control logic stay in the ESP32 firmware and existing local NVS/Flash storage paths. Do not move these functions into a separate service.
+- **TERMINOLOGY:** web_admin_server.cc and its /api/... handlers are the ESP32's local HTTP server, not an independent Backend service. Preserve these routes because the existing Web Admin and device features depend on them.
+- **DIRECT PROVIDER CONNECTIONS:** Gemini Live WSS and Google Models API are direct device-to-provider connections, not a project Backend relay. Preserve required provider connectivity; do not add an intermediary proxy/backend.
+- **XIAOZHI CLOUD UPDATE SERVICES:** current overlay disables XiaoZhi cloud firmware/Assets update checks. Do not restore those update services. This is separate from any explicitly approved XiaoZhi conversation protocol.
+- **AUDIT RESULT (VERIFIED FROM CURRENT TREE/SOURCE):** no separately deployable Backend service project exists in main. The Wake Word normalization and NVS read-after-write logic are inside ESP32 firmware. Deleting the local HTTP server would remove Web Admin/API functionality and is explicitly out of scope.
+- **FUTURE CHANGE CONTROL:** any request that appears to require a Backend service must stop for user decision; the default design is on-device. This decision applies to all modules, scripts, workflows and future features.
+- **NOT TESTED:** no build/runtime test was run for this documentation/policy change.
+
 ## Dynamic Wake Word list — 2026-12-11
 
 - **DECISION:** Manage phrase strings in NVS and register them with the existing English MultiNet6 model at boot. Do not rebuild Speech Assets for ordinary phrase add/edit/delete operations.
