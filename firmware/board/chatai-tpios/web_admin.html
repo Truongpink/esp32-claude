@@ -230,6 +230,14 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
 .wake-word-add-row button{margin:0;min-width:78px}
 .wake-word-help{display:block;margin:9px 0 12px;font-size:11px;line-height:1.5}
 .wake-word-empty{padding:12px;border:1px dashed rgba(255,132,75,.25);border-radius:12px;color:var(--muted);font-size:12px}
+.wake-sensitivity-panel,.wake-word-defaults{margin:14px 0;padding:12px;border:1px solid rgba(255,132,75,.2);border-radius:13px;background:rgba(8,8,10,.32)}
+.wake-sensitivity-panel small{display:block;font-size:11px;line-height:1.5;margin-top:7px}
+#wakeWordSensitivityResult{margin-top:8px;font-size:12px;color:var(--muted)}
+.wake-word-defaults>strong{font-size:13px;color:#ffe1c8}
+.wake-word-default-row{grid-template-columns:minmax(0,1fr) auto}
+.wake-word-state{font-size:12px;font-weight:700;white-space:nowrap}
+.wake-word-state.is-enabled{color:#65dca1}
+.wake-word-state.is-disabled{color:#ffb15c}
 .gemini-top-grid{display:block;margin:8px 0 18px}
 .gemini-top-grid .audio-settings-card{width:100%;margin:0;padding:15px}
 @media(max-width:520px){.wake-word-row{grid-template-columns:minmax(0,1fr) auto}.wake-word-delete{grid-column:1/-1;width:100%}.wake-word-add-row{align-items:stretch}.wake-word-summary{padding:11px 12px}}
