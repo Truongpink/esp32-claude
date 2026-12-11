@@ -293,3 +293,26 @@ A source-level bug in the save gate was fixed in commit fdf9d3d9fbd8d70ea6c5d09a
 - The master checkbox change handler still submits the full list. If the POST fails, Web Admin now leaves the attempted checkbox value visible, explicitly reports that the value was not persisted, and releases the temporary disabled state in finally. Reloading the page still reflects the actual stored value.
 - Source inspection confirms no static disabled attribute or Wake Word CSS pointer-events blocker on the master checkbox. The apparent inability to tap was caused by the failed autosave reverting the checkbox to its previous saved value.
 - **NOT TESTED:** iPhone Safari runtime, actual device payload/NVS, firmware build, reload/reboot persistence or MultiNet recognition.
+
+
+## 14. MultiNet6 sensitivity and visible default phrases (2026-12-11)
+
+### Runtime threshold control
+
+ESP-SR's `esp_mn_iface_t` provides `set_det_threshold(model_data, det_threshold)`; the ESP32-S3 interface header documents a threshold range of 0.0–0.9999. The pinned XiaoZhi `CustomWakeWord::Initialize()` already applies `threshold_` through this API. The board patch now exposes the same API safely at runtime:
+
+`Web Admin → POST /api/wake-word/sensitivity → NVS read-back → AudioService → AudioEngine → AfeAudioEngine → CustomWakeWord::SetDetectionThreshold() → multinet_->set_det_threshold()`.
+
+`CustomWakeWord::SetDetectionThreshold()` locks `input_buffer_mutex_`, the same mutex used around `detect()`, so the threshold is not changed concurrently with an inference call. A separate NVS key `wake_word/sensitivity` stores a value from 1 to 10. The runtime endpoint saves the value even when the MultiNet engine is not initialized; in that case the patch reads it during the next MultiNet initialization.
+
+Mapping is intentionally monotonic and retains the existing default: sensitivity 1 → threshold 0.50; 7 → 0.20; 10 → 0.05. Higher UI sensitivity lowers the probability threshold and may increase false positives; lower sensitivity may reduce missed/false activations differently depending on microphone, room and phrase. The scale is a user-control mapping, not a calibrated detection probability or guaranteed accuracy rating. Default is 7, matching the previous configured threshold 0.20.
+
+### Default phrase display
+
+Web Admin displays the four built-in phrases separately from the custom phrase list: `hi lily`, `hey lily`, `hello lily`, `lily`. Each shows the enabled/disabled state loaded from the current Wake Word configuration. This display change does not rewrite NVS or change the model/Assets phrase list.
+
+### Scope and verification
+
+Custom phrase saving is paused per user request; this change does not modify its POST handler, validation or phrase persistence. The sensitivity feature uses a separate endpoint and NVS key. No microphone gain, model, Assets image, partition or standalone backend is changed.
+
+**NOT TESTED:** patch script execution on a full checkout, ESP-IDF build, device HTTP/NVS, runtime threshold effect, reboot persistence, iPhone rendering, or measured recognition accuracy/false-trigger rates. Tune empirically on the device before selecting a permanent value.
