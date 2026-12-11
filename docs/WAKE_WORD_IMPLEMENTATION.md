@@ -285,3 +285,11 @@ A source-level bug in the save gate was fixed in commit fdf9d3d9fbd8d70ea6c5d09a
 - Before POST, the UI checks canonical duplicates, constructs exactly one copy of each Lily default, and keeps custom phrases separate. Case/spacing variants such as “hi mimi” and “Hi Mimi” are treated as the same phrase.
 - Master-checkbox autosave and manual phrase Save still share the same validated endpoint. Saves are serialized; if a request fails, the checkbox returns to the last confirmed value rather than displaying an unsaved state.
 - **Source-level logic checks:** legacy double-space default collapses correctly; duplicate default collapses to one; “hi mimi” remains; case-insensitive custom duplicate is detected; four defaults remain. **NOT TESTED:** browser/device execution, firmware build, NVS persistence and actual MultiNet recognition.
+
+
+## 13. Duplicate built-in defaults and Standby switch failure feedback (2026-12-11)
+
+- Server-side POST validation now tolerates repeated canonical entries only when the phrase is one of the four built-in Lily defaults (hi lily, hey lily, hello lily, lily). It keeps one normalized entry and merges enabled state using logical OR. Duplicate custom phrases continue to return the existing validation error. This compatibility path does not clear or rewrite NVS until a valid user save occurs.
+- The master checkbox change handler still submits the full list. If the POST fails, Web Admin now leaves the attempted checkbox value visible, explicitly reports that the value was not persisted, and releases the temporary disabled state in finally. Reloading the page still reflects the actual stored value.
+- Source inspection confirms no static disabled attribute or Wake Word CSS pointer-events blocker on the master checkbox. The apparent inability to tap was caused by the failed autosave reverting the checkbox to its previous saved value.
+- **NOT TESTED:** iPhone Safari runtime, actual device payload/NVS, firmware build, reload/reboot persistence or MultiNet recognition.
