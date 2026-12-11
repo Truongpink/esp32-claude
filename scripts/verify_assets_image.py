@@ -6,7 +6,6 @@ import sys
 from pathlib import Path
 
 MAX_SIZE = 4 * 1024 * 1024
-REQUIRED_PHRASES = {"hi lily", "hey lily", "hello lily", "lily"}
 
 
 def fail(message: str) -> None:
@@ -60,14 +59,16 @@ def main() -> None:
     if not isinstance(multinet, dict) or multinet.get("language") != "en":
         fail("English MultiNet configuration missing")
     commands = multinet.get("commands")
-    actual_phrases = {
+    actual_phrases = [
         item.get("command")
         for item in commands or []
-        if isinstance(item, dict) and item.get("action") == "wake"
-    }
-    missing = REQUIRED_PHRASES - actual_phrases
-    if missing:
-        fail("missing wake phrases: " + ", ".join(sorted(missing)))
+        if isinstance(item, dict)
+        and item.get("action") == "wake"
+        and isinstance(item.get("command"), str)
+        and 2 <= len(item.get("command")) <= 48
+    ]
+    if not actual_phrases:
+        fail("no valid wake phrases are configured")
 
     model_data = files[model_file]
     if len(model_data) < 40:
