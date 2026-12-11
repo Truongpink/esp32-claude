@@ -276,3 +276,12 @@ A source-level bug in the save gate was fixed in commit fdf9d3d9fbd8d70ea6c5d09a
 - OTA/Assets exclusion remains protected by the existing ota_mutex. Active XiaoZhi/device audio states remain protected by IsXiaozhiAudioBusy().
 - Both the manual phrase Save button and master Standby checkbox autosave still use the existing /api/wake-word/config POST. The Web Admin UI, JSON payload, phrase defaults, limits, NVS layout and Assets/MultiNet registration path are unchanged.
 - **NOT TESTED:** firmware compile, HTTP/NVS runtime save, persistence after reload/reboot, or hardware wake recognition. The user must install the firmware and verify on the ESP32.
+
+
+## 12. Canonical phrase handling in Web Admin (2026-12-11)
+
+- Web Admin canonical form is `trim + collapse all whitespace runs to one ASCII space + lowercase`. The same function is used to recognize the four Lily defaults and detect duplicates.
+- On GET, legacy saved entries are canonicalized before display and duplicate canonical entries are collapsed, preventing a legacy “HI  LILY” entry from being submitted as a custom phrase alongside “hi lily”. The first occurrence is retained; missing defaults are then restored.
+- Before POST, the UI checks canonical duplicates, constructs exactly one copy of each Lily default, and keeps custom phrases separate. Case/spacing variants such as “hi mimi” and “Hi Mimi” are treated as the same phrase.
+- Master-checkbox autosave and manual phrase Save still share the same validated endpoint. Saves are serialized; if a request fails, the checkbox returns to the last confirmed value rather than displaying an unsaved state.
+- **Source-level logic checks:** legacy double-space default collapses correctly; duplicate default collapses to one; “hi mimi” remains; case-insensitive custom duplicate is detected; four defaults remain. **NOT TESTED:** browser/device execution, firmware build, NVS persistence and actual MultiNet recognition.
