@@ -81,3 +81,12 @@ The Assets A/B implementation, dedicated uploader, validation and safety invaria
 - **SAFETY:** retain ota_mutex and active-device-audio guards. OTA/Assets Flash operations and actual active audio turns remain excluded.
 - **COMMIT:** fdf9d3d9fbd8d70ea6c5d09ac12a5320eaf550d8.
 - **NOT TESTED:** build and ESP32 runtime/NVS persistence; see Project Progress and Issues Handoff.
+
+
+## Wake Word canonicalization contract — 2026-12-11
+
+- **DECISION:** the Web Admin and ESP32 must use equivalent canonicalization for duplicate detection: trim, collapse whitespace runs to one space, and lowercase English ASCII phrases.
+- **RATIONALE:** server-side validation correctly normalizes before duplicate comparison. Browser logic that only trims/lowercases can misclassify a whitespace-variant Lily default as a custom phrase and submit a collision.
+- **IMPLEMENTED:** Web Admin normalizes legacy GET data, removes duplicate canonical entries, validates canonical duplicates before POST, and preserves the last confirmed master-switch state on failed autosave. Commit `93a7fc72c159929147266d420b2a1e658bfcd4cc`.
+- **PRESERVE:** server-side duplicate validation remains enabled; do not bypass it. The four Lily defaults and existing NVS schema remain unchanged.
+- **NOT TESTED:** embedded browser, ESP32 runtime/NVS, firmware build or physical recognition.
