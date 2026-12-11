@@ -72,3 +72,12 @@ The Assets A/B implementation, dedicated uploader, validation and safety invaria
 - **COMPATIBILITY:** devices without the NVS `phrases` key continue to use the four packaged Lily phrases and legacy per-phrase flags. The Assets validator accepts a non-Lily command list but still requires a valid English MultiNet config and `mn6_en` model.
 - **UI:** Speech Assets uploader is grouped under OTA, but remains a distinct update path from firmware OTA. Existing `/api/assets` behavior and A/B safeguards are preserved. Gemini status-card markup is removed; manual wake action remains.
 - **Verification:** source/JavaScript checks only; no build, Actions, flash, OTA or device test.
+
+
+## Wake Word save gate — permit idle connected Gemini session (2026-12-11)
+
+- **DECISION:** a Gemini WebSocket being connected is not sufficient evidence that the device is in an active conversation. Do not block local Wake Word NVS configuration solely because transport=connected.
+- **IMPLEMENTED:** Wake Word POST blocks transport=connecting, setup=waiting, session=listening, or session=speaking; it permits the ready idle state transport=connected, setup=complete, session=active.
+- **SAFETY:** retain ota_mutex and active-device-audio guards. OTA/Assets Flash operations and actual active audio turns remain excluded.
+- **COMMIT:** fdf9d3d9fbd8d70ea6c5d09ac12a5320eaf550d8.
+- **NOT TESTED:** build and ESP32 runtime/NVS persistence; see Project Progress and Issues Handoff.
