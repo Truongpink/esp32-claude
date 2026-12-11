@@ -975,7 +975,7 @@ def patch_oled_digital_clock() -> None:
         "    lv_label_set_text(digital_clock_time_, time_text);\n"
         "\n"
         "    static const char* weekdays[7] = {\"CN\", \"T2\", \"T3\", \"T4\", \"T5\", \"T6\", \"T7\"};\n"
-        "    char date_text[24];\n"
+        "    char date_text[32];\n"
         "    std::snprintf(date_text, sizeof(date_text), \"%s %02d/%02d/%04d\", weekdays[local_time.tm_wday],\n"
         "                  local_time.tm_mday, local_time.tm_mon + 1, local_time.tm_year + 1900);\n"
         "    lv_label_set_text(digital_clock_date_, date_text);\n"
