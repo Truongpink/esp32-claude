@@ -188,3 +188,14 @@ Stop and ask if repository HEAD changed unexpectedly, branch is not `main`, rele
 - **Visible defaults:** Web Admin renders `hi lily`, `hey lily`, `hello lily`, `lily` in a separate visible panel and displays their loaded enabled/disabled states. Custom list remains separate.
 - **Commits:** patch pipeline `75f42c15592f956feff545371a350c0b65c7fed3`; server endpoint `0d05864d93b0022285ec49ac8334c35ea3557ec0`; UI `35c9160667820d678c038e2adfe7f9470da3281e`; UI styling `6a1deb63c58ee4df1b8b098056217837bbe4c1e5`.
 - **NOT TESTED:** patch execution, firmware build, live API/NVS, actual recognition sensitivity or iPhone display. No Actions/build/flash/OTA was run.
+
+
+## Web Admin router registration regression — hardened on 2026-12-11
+
+- Root cause was 29 declared HTTP URI handlers against a hard-coded capacity of 27. A registration failure caused the old startup path to call httpd_stop(), shutting down all Web Admin routes.
+- Capacity now derives from the actual route array plus four reserve slots; there is no manually synchronized route-count constant. A compile-time bound check guards the ESP-IDF 16-bit field.
+- Root / and GET /api/status are registered first. Registration proceeds through the complete table, logging and recording every failed URI/error. A failed route no longer causes the whole HTTP server to be stopped.
+- GET /api/status supplies live router diagnostics; System Overview displays declared/registered/capacity/free/failures and safe/warning/critical state plus the last failed URI/error.
+- Source commits: 29aa4f1dff2a91f4795cdf9993b789bf8cadafed (server), 1e6c372c60bb9874db9e634e4ac09024156376de (Web Admin UI), dbf9584192399e06dec7ea63b8387206174b925c (portable static bound), 4065c6745932275f857e091ce5e9396137991f70 (progress documentation).
+- NOT TESTED: compile, actual ESP-IDF handler allocation, device startup, browser rendering and runtime failure injection. Assistant did not run Actions/build/flash/OTA.
+- User should build/install and verify System Overview → HTTP Router reports all declared routes registered, zero failures, and stable state. If degraded, the UI should retain the server where possible and expose the failed URI/error.
