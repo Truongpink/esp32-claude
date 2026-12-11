@@ -1887,6 +1887,21 @@ esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
                 cJSON_AddItemToArray(phrases, item);
             }
         }
+        const char* legacy_keys[] = {"hi_lily", "hey_lily", "hello_lily", "lily"};
+        for (size_t i = 0; i < sizeof(kDefaultPhrases) / sizeof(kDefaultPhrases[0]); ++i) {
+            bool phrase_on = false;
+            for (int j = 0; phrases && j < cJSON_GetArraySize(phrases); ++j) {
+                const cJSON* item = cJSON_GetArrayItem(phrases, j);
+                const cJSON* phrase = item ? cJSON_GetObjectItemCaseSensitive(item, "phrase") : nullptr;
+                const cJSON* phrase_enabled = item ? cJSON_GetObjectItemCaseSensitive(item, "enabled") : nullptr;
+                if (cJSON_IsString(phrase) && phrase->valuestring &&
+                    std::strcmp(phrase->valuestring, kDefaultPhrases[i]) == 0) {
+                    phrase_on = !phrase_enabled || cJSON_IsTrue(phrase_enabled);
+                    break;
+                }
+            }
+            cJSON_AddBoolToObject(root, legacy_keys[i], phrase_on);
+        }
         cJSON_AddItemToObject(root, "phrases", phrases);
         SendJson(req, root); return ESP_OK;
     }
