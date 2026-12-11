@@ -171,3 +171,13 @@
 - Kept the Assets A/B firmware/runtime code, patch script, Web Admin uploader and partition behavior intact. No Assets source or device storage code was deleted.
 - Assets build is reintroduced only when model/phrase/index/speech payload or Assets format/layout/loader compatibility actually changes; ordinary firmware code changes reuse the installed Assets.
 - Workflow and ECC documentation were edited only. Assistant did not run GitHub Actions, build, flash or OTA. The user remains responsible for starting the next workflow.
+
+
+## 2026-12-11 — Dynamic Wake Word management and Web Admin cleanup
+
+- **IMPLEMENTED:** Web Admin Wake Word manager now supports add/edit/enable/disable/delete for up to 16 English phrases. `POST /api/wake-word/config` stores `enabled` and a JSON `phrases` list in NVS namespace `wake_word`; legacy Lily keys remain synchronized for rollback compatibility.
+- **IMPLEMENTED:** the pinned XiaoZhi `CustomWakeWord` overlay loads the NVS list at initialization and registers enabled phrases with the existing MultiNet6 model. If no custom list exists, the four packaged Lily phrases and legacy switches remain the fallback. Phrase changes take effect after reboot; no Speech Assets rebuild is required for list edits.
+- **IMPLEMENTED:** Assets upload validation no longer requires the literal four Lily phrases. It still checks English MultiNet config, at least one valid wake command, packed image/checksum structure and the `mn6_en` model before A/B activation.
+- **IMPLEMENTED:** redundant Gemini Live listening/speaking status card removed; manual Gemini wake control and runtime state handling remain. Speech Assets uploader moved from Gemini tab to OTA tab; `/api/assets` endpoint, upload client logic, inactive-slot write, validation and active-slot switch remain in place.
+- **Source checks:** Web Admin JavaScript syntax PASS; no duplicate HTML IDs; all `$()` DOM references resolve; Assets panel is in OTA only; Gemini status card IDs removed. These are source-level checks only.
+- **NOT TESTED:** firmware build, Actions, device OTA, reboot, custom phrase recognition quality, NVS persistence on hardware, Speech Assets upload or A/B failover. User must run the firmware-only workflow and install firmware; no Assets rebuild is needed for custom phrase list edits.
