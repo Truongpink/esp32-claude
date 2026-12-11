@@ -92,7 +92,7 @@ def main() -> None:
     if "mn6_en" not in model_names:
         fail("ESP-SR model table does not contain mn6_en")
 
-    print(f"Assets verification PASS: {len(data)} bytes; {file_count} assets; models={','.join(model_names)}; phrases={','.join(sorted(REQUIRED_PHRASES))}")
+    print(f"Assets verification PASS: {len(data)} bytes; {file_count} assets; models={','.join(model_names)}; phrases={','.join(sorted(actual_phrases))}")
 
 
 if __name__ == "__main__":
