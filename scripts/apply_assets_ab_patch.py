@@ -124,7 +124,7 @@ replace_once(
     '    return true;\n',
 )
 
-# Read Web Admin phrase toggles from NVS when constructing MultiNet commands.
+# Read the editable Web Admin phrase list from NVS before registering MultiNet commands.
 wake_cc = UPSTREAM / "main" / "audio" / "wake_words" / "custom_wake_word.cc"
 replace_once(wake_cc, "#include <cJSON.h>\n", "#include <cJSON.h>\n#include <nvs.h>\n")
 old_delete = """    cJSON_Delete(root);
@@ -136,10 +136,35 @@ new_delete = """    cJSON_Delete(root);
 
     nvs_handle_t settings{};
     if (nvs_open("wake_word", NVS_READONLY, &settings) == ESP_OK) {
-        uint8_t enabled = 1;
-        if (nvs_get_u8(settings, "enabled", &enabled) == ESP_OK && enabled == 0) {
+        uint8_t globally_enabled = 1;
+        (void)nvs_get_u8(settings, "enabled", &globally_enabled);
+        bool custom_list_loaded = false;
+        size_t phrases_size = 0;
+        const esp_err_t size_result = nvs_get_str(settings, "phrases", nullptr, &phrases_size);
+        if (size_result == ESP_ERR_NVS_INVALID_LENGTH && phrases_size > 1 && phrases_size <= 2048) {
+            std::vector<char> phrases_json(phrases_size, '\\0');
+            if (nvs_get_str(settings, "phrases", phrases_json.data(), &phrases_size) == ESP_OK) {
+                cJSON* phrase_list = cJSON_Parse(phrases_json.data());
+                if (cJSON_IsArray(phrase_list)) {
+                    commands_.clear();
+                    custom_list_loaded = true;
+                    for (int i = 0; i < cJSON_GetArraySize(phrase_list); ++i) {
+                        const cJSON* item = cJSON_GetArrayItem(phrase_list, i);
+                        const cJSON* phrase = item ? cJSON_GetObjectItemCaseSensitive(item, "phrase") : nullptr;
+                        const cJSON* phrase_enabled = item ? cJSON_GetObjectItemCaseSensitive(item, "enabled") : nullptr;
+                        if (cJSON_IsString(phrase) && phrase->valuestring &&
+                            (!phrase_enabled || cJSON_IsTrue(phrase_enabled))) {
+                            commands_.push_back({phrase->valuestring, phrase->valuestring, "wake"});
+                        }
+                    }
+                }
+                if (phrase_list) cJSON_Delete(phrase_list);
+            }
+        }
+        if (globally_enabled == 0) {
             commands_.clear();
-        } else {
+        } else if (!custom_list_loaded) {
+            // Backward compatibility for devices that still have only the four legacy NVS switches.
             for (auto it = commands_.begin(); it != commands_.end();) {
                 const char* key = nullptr;
                 if (it->command == "hi lily") key = "hi_lily";
