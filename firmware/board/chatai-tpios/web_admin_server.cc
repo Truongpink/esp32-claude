@@ -1991,7 +1991,7 @@ esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
                 if (is_builtin) {
                     // Tolerate legacy duplicate spellings of built-in Lily defaults.
                     // Keep one canonical entry and preserve an enabled duplicate.
-                    const size_t duplicate_index = static_cast<size_t>(std::distance(seen.begin(), duplicate));
+                    const size_t duplicate_index = static_cast<size_t>(duplicate - seen.begin());
                     cJSON* existing = cJSON_GetArrayItem(normalized, static_cast<int>(duplicate_index));
                     cJSON* existing_enabled = existing
                         ? cJSON_GetObjectItemCaseSensitive(existing, "enabled") : nullptr;
