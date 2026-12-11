@@ -1996,7 +1996,7 @@ esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
     } else {
         valid = false; validation_error = "Trường phrases phải là một mảng JSON.";
     }
-    if (globally_enabled && enabled_count == 0) {
+    if (valid && globally_enabled && enabled_count == 0) {
         valid = false; validation_error = "Đã bật nhận diện Standby nhưng không có cụm từ nào được bật.";
     }
     if (!valid) {
