@@ -990,6 +990,16 @@ bool IsGeminiTransportBusy() {
     return status.transport == "connecting" || status.transport == "connected";
 }
 
+// A connected Gemini session can remain ready while the device is in Standby.
+// Only block configuration writes during connection setup or active audio turns.
+bool IsGeminiAudioBusy() {
+    const GeminiRuntimeStatus status = WebAdminServer::GetGeminiRuntimeStatus();
+    return status.transport == "connecting" ||
+           status.setup == "waiting" ||
+           status.session == "listening" ||
+           status.session == "speaking";
+}
+
 bool IsXiaozhiAudioBusy() {
     switch (Application::GetInstance().GetDeviceState()) {
         case kDeviceStateConnecting:
@@ -1910,8 +1920,11 @@ esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
         SendError(req, "400 Bad Request", "Wake Word config body không hợp lệ"); return ESP_OK;
     }
     std::unique_lock<std::mutex> lock(ota_mutex, std::try_to_lock);
-    if (!lock.owns_lock() || IsGeminiTransportBusy() || IsXiaozhiAudioBusy()) {
-        SendError(req, "409 Conflict", "Chỉ lưu Wake Word khi thiết bị đang rảnh."); return ESP_OK;
+    // Keep the OTA/Assets Flash mutex and active-audio guards. Do not reject a
+    // save merely because Gemini's WebSocket remains connected while in Standby.
+    if (!lock.owns_lock() || IsGeminiAudioBusy() || IsXiaozhiAudioBusy()) {
+        SendError(req, "409 Conflict", "Không thể lưu Wake Word khi đang thiết lập kết nối, hội thoại âm thanh hoặc OTA. Hãy đợi ESP32 về Standby rồi thử lại.");
+        return ESP_OK;
     }
     std::string body(static_cast<size_t>(req->content_len), '\0'); size_t received = 0;
     while (received < body.size()) {
