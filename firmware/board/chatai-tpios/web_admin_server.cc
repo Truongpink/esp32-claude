@@ -1944,22 +1944,30 @@ esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
             const cJSON* phrase_item = item ? cJSON_GetObjectItemCaseSensitive(item, "phrase") : nullptr;
             const cJSON* phrase_enabled = item ? cJSON_GetObjectItemCaseSensitive(item, "enabled") : nullptr;
             if (!cJSON_IsString(phrase_item) || !cJSON_IsBool(phrase_enabled)) { valid = false; break; }
-            std::string phrase = phrase_item->valuestring ? phrase_item->valuestring : "";
-            while (!phrase.empty() && std::isspace(static_cast<unsigned char>(phrase.front()))) phrase.erase(phrase.begin());
-            while (!phrase.empty() && std::isspace(static_cast<unsigned char>(phrase.back()))) phrase.pop_back();
-            if (phrase.size() < 2 || phrase.size() > 48 || phrase.front() == ' ' || phrase.back() == ' ') { valid = false; break; }
-            bool previous_space = false, has_letter = false;
-            for (char& ch : phrase) {
-                const unsigned char c = static_cast<unsigned char>(ch);
-                if (c >= 'A' && c <= 'Z') ch = static_cast<char>(c - 'A' + 'a');
-                const unsigned char normalized_char = static_cast<unsigned char>(ch);
-                if (normalized_char >= 'a' && normalized_char <= 'z') { has_letter = true; previous_space = false; }
-                else if (normalized_char >= '0' && normalized_char <= '9') { previous_space = false; }
-                else if (normalized_char == ' ' && !previous_space) { previous_space = true; }
-                else { valid = false; break; }
+            const std::string raw_phrase = phrase_item->valuestring ? phrase_item->valuestring : "";
+            std::string phrase;
+            phrase.reserve(raw_phrase.size());
+            bool pending_space = false, has_letter = false;
+            for (unsigned char c : raw_phrase) {
+                if (std::isspace(c)) {
+                    if (!phrase.empty()) pending_space = true;
+                    continue;
+                }
+                if (pending_space) {
+                    phrase.push_back(' ');
+                    pending_space = false;
+                }
+                if (c >= 'A' && c <= 'Z') c = static_cast<unsigned char>(c - 'A' + 'a');
+                if (c >= 'a' && c <= 'z') has_letter = true;
+                else if (c < '0' || c > '9') { valid = false; break; }
+                phrase.push_back(static_cast<char>(c));
             }
-            if (!valid || !has_letter || previous_space ||
-                std::find(seen.begin(), seen.end(), phrase) != seen.end()) { valid = false; break; }
+            if (!valid || phrase.size() < 2 || phrase.size() > 48 || !has_letter) {
+                valid = false; break;
+            }
+            if (std::find(seen.begin(), seen.end(), phrase) != seen.end()) {
+                valid = false; break;
+            }
             seen.push_back(phrase);
             const bool phrase_on = cJSON_IsTrue(phrase_enabled);
             if (phrase_on) ++enabled_count;
