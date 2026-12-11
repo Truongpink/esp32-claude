@@ -212,7 +212,13 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
 .ota-device-actions .actions button:nth-child(2){background:linear-gradient(135deg,#a72b32,#e65a2e);border-color:rgba(255,142,107,.35)}
 @media(max-width:520px){#otaFirmwareInfo .overview-metric{padding:9px}.ota-log-content>.actions,.ota-device-actions .actions{gap:6px}.ota-log-content>.actions button,.ota-device-actions .actions button{font-size:10px;padding:7px 3px;min-height:38px}}
 @media(prefers-reduced-motion:reduce){.dock:before{animation:none!important;background-position:50% 50%}}
-/* Editable MultiNet wake phrase list */
+/* Compact, collapsible custom MultiNet wake phrase manager */
+.wake-word-manager{margin-top:12px}
+.wake-word-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin:0;padding:12px 14px;text-align:left;background:rgba(8,14,34,.62);border:1px solid rgba(137,170,235,.28);box-shadow:none}
+.wake-word-summary-label{min-width:0;font-size:13px;line-height:1.4}
+.wake-word-summary-count{display:block;margin-top:3px;color:var(--muted);font-size:11px;font-weight:500}
+.wake-word-summary-action{flex:0 0 auto;color:#a9ddff;font-size:12px}
+.wake-word-custom-content{padding-top:4px}
 .wake-word-list{display:grid;gap:8px;margin:12px 0}
 .wake-word-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;padding:9px;border:1px solid rgba(255,132,75,.2);border-radius:12px;background:rgba(8,8,10,.42)}
 .wake-word-row>input{min-width:0;margin:0;padding:9px 10px;font-size:13px}
@@ -226,7 +232,7 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
 .wake-word-empty{padding:12px;border:1px dashed rgba(255,132,75,.25);border-radius:12px;color:var(--muted);font-size:12px}
 .gemini-top-grid{display:block;margin:8px 0 18px}
 .gemini-top-grid .audio-settings-card{width:100%;margin:0;padding:15px}
-@media(max-width:520px){.wake-word-row{grid-template-columns:minmax(0,1fr) auto}.wake-word-delete{grid-column:1/-1;width:100%}.wake-word-add-row{align-items:stretch}}
+@media(max-width:520px){.wake-word-row{grid-template-columns:minmax(0,1fr) auto}.wake-word-delete{grid-column:1/-1;width:100%}.wake-word-add-row{align-items:stretch}.wake-word-summary{padding:11px 12px}}
 </style>
 </head>
 <body>
@@ -359,12 +365,20 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
 <div class="audio-settings-card" id="wakeWordSettings">
  <div class="overview-card-title"><span class="overview-icon icon-orange">✦</span><div><h3>Đánh thức bằng giọng nói</h3><small>ESP-SR MultiNet6 · nhận lệnh tiếng Anh</small></div></div>
  <label class="inline"><input id="wakeWordEnabled" type="checkbox" checked> Bật nhận diện từ đánh thức khi Standby</label>
- <div id="wakeWordPhraseList" class="wake-word-list" aria-live="polite"></div>
- <div class="wake-word-add-row">
-  <input id="newWakeWordPhrase" type="text" maxlength="48" autocomplete="off" placeholder="Nhập câu mới, ví dụ: hey chatai">
-  <button id="addWakeWordPhrase" class="secondary" type="button">Thêm</button>
+ <div class="wake-word-manager">
+  <button id="wakeWordListToggle" class="secondary wake-word-summary" type="button" aria-expanded="false" aria-controls="wakeWordCustomContent">
+   <span class="wake-word-summary-label">Từ đánh thức tùy chỉnh<span id="wakeWordListCount" class="wake-word-summary-count">0 từ đang bật</span></span>
+   <span id="wakeWordListAction" class="wake-word-summary-action">Mở rộng⌄</span>
+  </button>
+  <div id="wakeWordCustomContent" class="wake-word-custom-content hidden">
+   <div id="wakeWordPhraseList" class="wake-word-list" aria-live="polite"></div>
+   <div class="wake-word-add-row">
+    <input id="newWakeWordPhrase" type="text" maxlength="48" autocomplete="off" placeholder="Nhập câu mới, ví dụ: hey chatai">
+    <button id="addWakeWordPhrase" class="secondary" type="button">Thêm</button>
+   </div>
+   <small class="wake-word-help">Có thể thêm, sửa, bật/tắt hoặc xóa tối đa 16 cụm từ tùy chỉnh (2–48 ký tự). Bốn câu Lily mặc định được giữ trong hệ thống và ẩn khỏi danh sách này.</small>
+  </div>
  </div>
- <small class="wake-word-help">Có thể thêm, sửa, bật/tắt hoặc xóa tối đa 16 cụm từ tiếng Anh (2–48 ký tự). MultiNet6 nạp danh sách đã lưu khi khởi động lại; không cần tạo lại Speech Assets cho thao tác quản lý danh sách này.</small>
  <button id="saveWakeWordConfig" class="secondary" type="button">Lưu danh sách từ đánh thức</button>
  <div id="wakeWordConfigResult" role="status" aria-live="polite">Thay đổi được lưu vào NVS và áp dụng sau khi khởi động lại ESP32.</div>
 </div>
@@ -983,12 +997,32 @@ function renderMultiNetDiagnostics(status){
  lines.push('Checksum, index.json và mn6_en được kiểm tra đầy đủ trước khi chuyển sang slot mới.');
  panel.textContent=lines.join('\n');
 }
+const defaultWakeWordPhrases=['hi lily','hey lily','hello lily','lily'];
 let wakeWordPhrases=[];
+let wakeWordListExpanded=false;
+function isDefaultWakeWord(phrase){return defaultWakeWordPhrases.includes(String(phrase||'').trim().toLowerCase());}
+function updateWakeWordListSummary(){
+ const custom=wakeWordPhrases.filter(item=>!isDefaultWakeWord(item.phrase));
+ const enabled=custom.filter(item=>item.enabled===true).length;
+ $('wakeWordListCount').textContent=enabled+' / '+custom.length+' từ tùy chỉnh đang bật';
+ $('wakeWordListAction').textContent=wakeWordListExpanded?'Thu gọn⌃':'Mở rộng⌄';
+ $('wakeWordListToggle').setAttribute('aria-expanded',wakeWordListExpanded?'true':'false');
+ $('wakeWordCustomContent').classList.toggle('hidden',!wakeWordListExpanded);
+}
 function renderWakeWordPhrases(){
  const list=$('wakeWordPhraseList');
  if(!list)return;
- list.innerHTML=wakeWordPhrases.map((item,index)=>'<div class="wake-word-row" data-index="'+index+'"><input type="text" maxlength="48" value="'+escapeOverview(item.phrase)+'" data-role="phrase" aria-label="Cụm từ đánh thức '+(index+1)+'"><label class="wake-word-toggle"><input type="checkbox" data-role="enabled" '+(item.enabled?'checked':'')+'> Bật</label><button type="button" class="secondary wake-word-delete" data-action="delete">Xóa</button></div>').join('')||'<div class="wake-word-empty">Chưa có cụm từ. Hãy thêm ít nhất một câu hoặc tắt nhận diện.</div>';
+ const custom=wakeWordPhrases.filter(item=>!isDefaultWakeWord(item.phrase));
+ list.innerHTML=custom.map(item=>{
+  const index=wakeWordPhrases.indexOf(item);
+  return '<div class="wake-word-row" data-index="'+index+'"><input type="text" maxlength="48" value="'+escapeOverview(item.phrase)+'" data-role="phrase" aria-label="Cụm từ đánh thức tùy chỉnh"><label class="wake-word-toggle"><input type="checkbox" data-role="enabled" '+(item.enabled?'checked':'')+'> Bật</label><button type="button" class="secondary wake-word-delete" data-action="delete">Xóa</button></div>';
+ }).join('')||'<div class="wake-word-empty">Chưa có từ tùy chỉnh. Nhấn Thêm để tạo câu đánh thức mới.</div>';
+ updateWakeWordListSummary();
 }
+$('wakeWordListToggle').addEventListener('click',()=>{
+ wakeWordListExpanded=!wakeWordListExpanded;
+ updateWakeWordListSummary();
+});
 $('wakeWordPhraseList').addEventListener('input',event=>{
  const row=event.target.closest('.wake-word-row');if(!row)return;
  const index=Number(row.dataset.index);
@@ -997,7 +1031,10 @@ $('wakeWordPhraseList').addEventListener('input',event=>{
 $('wakeWordPhraseList').addEventListener('change',event=>{
  const row=event.target.closest('.wake-word-row');if(!row)return;
  const index=Number(row.dataset.index);
- if(event.target.dataset.role==='enabled'&&wakeWordPhrases[index])wakeWordPhrases[index].enabled=event.target.checked;
+ if(event.target.dataset.role==='enabled'&&wakeWordPhrases[index]){
+  wakeWordPhrases[index].enabled=event.target.checked;
+  updateWakeWordListSummary();
+ }
 });
 $('wakeWordPhraseList').addEventListener('click',event=>{
  const button=event.target.closest('[data-action="delete"]');if(!button)return;
@@ -1007,7 +1044,8 @@ $('wakeWordPhraseList').addEventListener('click',event=>{
 $('addWakeWordPhrase').addEventListener('click',()=>{
  const field=$('newWakeWordPhrase'),phrase=field.value.trim().replace(/\s+/g,' ').toLowerCase();
  if(!/^[a-z0-9]+(?: [a-z0-9]+)*$/.test(phrase)||phrase.length<2||phrase.length>48){$('wakeWordConfigResult').textContent='Cụm từ phải gồm chữ/số tiếng Anh, dài 2–48 ký tự.';return;}
- if(wakeWordPhrases.length>=16){$('wakeWordConfigResult').textContent='Đã đạt giới hạn 16 cụm từ.';return;}
+ if(isDefaultWakeWord(phrase)){$('wakeWordConfigResult').textContent='Đây là câu Lily mặc định, đã được giữ sẵn trong hệ thống.';return;}
+ if(wakeWordPhrases.filter(item=>!isDefaultWakeWord(item.phrase)).length>=16){$('wakeWordConfigResult').textContent='Đã đạt giới hạn 16 cụm từ tùy chỉnh.';return;}
  if(wakeWordPhrases.some(item=>item.phrase.toLowerCase()===phrase)){$('wakeWordConfigResult').textContent='Cụm từ này đã có trong danh sách.';return;}
  wakeWordPhrases.push({phrase,enabled:true});field.value='';renderWakeWordPhrases();
  $('wakeWordConfigResult').textContent='Đã thêm vào danh sách tạm. Nhấn Lưu để ghi vào ESP32.';
@@ -1021,18 +1059,18 @@ async function loadWakeWordConfig(){
   if(Array.isArray(data.phrases)){
    wakeWordPhrases=data.phrases.filter(item=>item&&typeof item.phrase==='string').map(item=>({phrase:item.phrase,enabled:item.enabled!==false}));
   }else{
-   wakeWordPhrases=[
-    {phrase:'hi lily',enabled:data.hi_lily!==false},
-    {phrase:'hey lily',enabled:data.hey_lily!==false},
-    {phrase:'hello lily',enabled:data.hello_lily!==false},
-    {phrase:'lily',enabled:data.lily!==false}
-   ];
+   wakeWordPhrases=defaultWakeWordPhrases.map(phrase=>({phrase,enabled:data[phrase.replace(/ /g,'_')]!==false}));
+  }
+  for(const phrase of defaultWakeWordPhrases){
+   if(!wakeWordPhrases.some(item=>isDefaultWakeWord(item.phrase)))wakeWordPhrases.push({phrase,enabled:true});
   }
   renderWakeWordPhrases();
  }catch(error){$('wakeWordConfigResult').textContent='Không đọc được cấu hình Wake Word: '+error.message;}
 }
 async function saveWakeWordConfig(){
- const payload={enabled:$('wakeWordEnabled').checked,phrases:wakeWordPhrases.map(item=>({phrase:item.phrase.trim().toLowerCase(),enabled:item.enabled===true}))};
+ const defaults=defaultWakeWordPhrases.map(phrase=>wakeWordPhrases.find(item=>isDefaultWakeWord(item.phrase))||({phrase,enabled:true}));
+ const custom=wakeWordPhrases.filter(item=>!isDefaultWakeWord(item.phrase));
+ const payload={enabled:$('wakeWordEnabled').checked,phrases:[...defaults,...custom].map(item=>({phrase:item.phrase.trim().toLowerCase(),enabled:item.enabled===true}))};
  const button=$('saveWakeWordConfig');button.disabled=true;
  try{
   const response=await fetch('/api/wake-word/config',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify(payload)});
