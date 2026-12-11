@@ -158,3 +158,13 @@ Stop and ask if repository HEAD changed unexpectedly, branch is not `main`, rele
 - **Not touched:** OTA handler/partition logic, Assets A/B code, Speech Assets image, Gemini Live protocol, Bluetooth and audio pipeline.
 - **NOT TESTED:** compile, GitHub Actions, firmware installation, actual POST/NVS readback, reload/reboot persistence and wake recognition. No Actions/build/flash/OTA was run by the assistant.
 - **Next step:** user builds/installs current main, then verifies the master switch survives reload and the custom phrase list survives reload. Reboot to activate the saved MultiNet phrase list. If the POST still fails, capture only the exact error text now shown in the Wake Word status area; the detailed NVS/validation diagnostics remain enabled.
+
+
+## Wake Word Standby checkbox and “hi mimi” duplicate — current fix (2026-12-11)
+
+- **USER-REPORTED:** Standby master switch still fails; adding “hi mimi” reports duplicate after normalization: “hi lily”.
+- **Regression trace:** `7047e08220167c72dfa0a15d30a3250a03aca9d1` added checkbox autosave by calling the full phrase-list save function. The manual Save button and checkbox therefore submit the same entire phrase array.
+- **Source defect:** server canonicalization collapses repeated whitespace and lowercases before duplicate detection; the Web Admin previously used only trim/lowercase for `isDefaultWakeWord` and phrase duplicate checks. A legacy phrase with whitespace/case variation could be classified as custom in the browser, then collide with a Lily default after server normalization. The reported backend error confirms a canonical collision in the submitted payload; the exact device NVS entry is not visible from source and remains unverified.
+- **Implemented:** `93a7fc72c159929147266d420b2a1e658bfcd4cc` updates only `firmware/board/chatai-tpios/web_admin.html`: shared canonical normalization; normalize/deduplicate loaded legacy entries; canonical duplicate validation before POST; serialize one copy of each default; prevent overlapping saves; revert the master checkbox to its last confirmed value on failure.
+- **Earlier guard fix remains:** `fdf9d3d9fbd8d70ea6c5d09ac12a5320eaf550d8` permits Gemini connected+ready+idle and retains OTA/Assets and active-audio guards. No source evidence currently proves the remaining checkbox failure is caused by that guard; actual device runtime states at POST time were not captured. Do not loosen safety guards without new evidence.
+- **NOT TESTED:** embedded-browser runtime, firmware build, ESP32 HTTP/NVS behavior, reload/reboot persistence and wake recognition. No Actions/build/flash/OTA was run by the assistant.
