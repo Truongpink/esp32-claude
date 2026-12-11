@@ -1936,14 +1936,17 @@ esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
     std::vector<std::string> seen;
     size_t enabled_count = 0;
     bool valid = normalized != nullptr;
+    std::string validation_error = valid ? "" : "Không đủ RAM để xử lý danh sách từ đánh thức.";
     if (cJSON_IsArray(submitted)) {
         const int count = cJSON_GetArraySize(submitted);
-        valid = valid && count <= 16;
+        if (count > 16) { valid = false; validation_error = "Danh sách có " + std::to_string(count) + " cụm từ; giới hạn tối đa là 16."; }
         for (int i = 0; valid && i < count; ++i) {
             const cJSON* item = cJSON_GetArrayItem(submitted, i);
             const cJSON* phrase_item = item ? cJSON_GetObjectItemCaseSensitive(item, "phrase") : nullptr;
             const cJSON* phrase_enabled = item ? cJSON_GetObjectItemCaseSensitive(item, "enabled") : nullptr;
-            if (!cJSON_IsString(phrase_item) || !cJSON_IsBool(phrase_enabled)) { valid = false; break; }
+            if (!cJSON_IsString(phrase_item) || !cJSON_IsBool(phrase_enabled)) {
+                valid = false; validation_error = "Mục thứ " + std::to_string(i + 1) + " thiếu phrase dạng chuỗi hoặc enabled dạng boolean."; break;
+            }
             const std::string raw_phrase = phrase_item->valuestring ? phrase_item->valuestring : "";
             std::string phrase;
             phrase.reserve(raw_phrase.size());
@@ -1953,25 +1956,26 @@ esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
                     if (!phrase.empty()) pending_space = true;
                     continue;
                 }
-                if (pending_space) {
-                    phrase.push_back(' ');
-                    pending_space = false;
-                }
+                if (pending_space) { phrase.push_back(' '); pending_space = false; }
                 if (c >= 'A' && c <= 'Z') c = static_cast<unsigned char>(c - 'A' + 'a');
                 if (c >= 'a' && c <= 'z') has_letter = true;
-                else if (c < '0' || c > '9') { valid = false; break; }
+                else if (c < '0' || c > '9') {
+                    valid = false; validation_error = "Cụm từ thứ " + std::to_string(i + 1) + " chứa ký tự không hợp lệ; chỉ dùng chữ cái tiếng Anh, số và khoảng trắng."; break;
+                }
                 phrase.push_back(static_cast<char>(c));
             }
-            if (!valid || phrase.size() < 2 || phrase.size() > 48 || !has_letter) {
-                valid = false; break;
+            if (!valid) break;
+            if (phrase.size() < 2 || phrase.size() > 48 || !has_letter) {
+                valid = false; validation_error = "Cụm từ thứ " + std::to_string(i + 1) + " phải dài 2–48 ký tự và có ít nhất một chữ cái tiếng Anh."; break;
             }
             if (std::find(seen.begin(), seen.end(), phrase) != seen.end()) {
-                valid = false; break;
+                valid = false; validation_error = "Cụm từ bị trùng sau khi chuẩn hóa: " + phrase + "."; break;
             }
             seen.push_back(phrase);
             const bool phrase_on = cJSON_IsTrue(phrase_enabled);
             if (phrase_on) ++enabled_count;
             cJSON* normalized_item = cJSON_CreateObject();
+            if (!normalized_item) { valid = false; validation_error = "Không đủ RAM để tạo mục từ đánh thức."; break; }
             cJSON_AddStringToObject(normalized_item, "phrase", phrase.c_str());
             cJSON_AddBoolToObject(normalized_item, "enabled", phrase_on);
             cJSON_AddItemToArray(normalized, normalized_item);
@@ -1984,18 +1988,21 @@ esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
             const bool phrase_on = cJSON_IsTrue(old_value);
             if (phrase_on) ++enabled_count;
             cJSON* normalized_item = cJSON_CreateObject();
+            if (!normalized_item) { valid = false; validation_error = "Không đủ RAM để tạo danh sách tương thích."; break; }
             cJSON_AddStringToObject(normalized_item, "phrase", kDefaultPhrases[i]);
             cJSON_AddBoolToObject(normalized_item, "enabled", phrase_on);
             cJSON_AddItemToArray(normalized, normalized_item);
         }
     } else {
-        valid = false;
+        valid = false; validation_error = "Trường phrases phải là một mảng JSON.";
     }
-    if (!globally_enabled) enabled_count = 0;
-    if (!valid || (globally_enabled && enabled_count == 0)) {
+    if (globally_enabled && enabled_count == 0) {
+        valid = false; validation_error = "Đã bật nhận diện Standby nhưng không có cụm từ nào được bật.";
+    }
+    if (!valid) {
         cJSON_Delete(normalized);
         cJSON_Delete(root);
-        SendError(req, "400 Bad Request", "Danh sách cần tối đa 16 cụm từ tiếng Anh (2–48 ký tự), không trùng nhau và phải có ít nhất một từ được bật."); return ESP_OK;
+        SendError(req, "400 Bad Request", validation_error.empty() ? "Cấu hình Wake Word không hợp lệ." : validation_error.c_str()); return ESP_OK;
     }
     char* serialized = cJSON_PrintUnformatted(normalized);
     const size_t serialized_size = serialized ? std::strlen(serialized) : 0;
@@ -2005,7 +2012,8 @@ esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
         cJSON_Delete(root);
         SendError(req, "413 Content Too Large", "Danh sách từ đánh thức vượt giới hạn lưu trữ."); return ESP_OK;
     }
-    nvs_handle_t handle{}; esp_err_t result = nvs_open("wake_word", NVS_READWRITE, &handle);
+    nvs_handle_t handle{};
+    esp_err_t result = nvs_open("wake_word", NVS_READWRITE, &handle);
     if (result == ESP_OK) result = nvs_set_u8(handle, "enabled", globally_enabled ? 1 : 0);
     if (result == ESP_OK) result = nvs_set_str(handle, "phrases", serialized);
     const char* legacy_keys[] = {"hi_lily", "hey_lily", "hello_lily", "lily"};
@@ -2027,9 +2035,50 @@ esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
     cJSON_free(serialized);
     cJSON_Delete(normalized);
     cJSON_Delete(root);
-    if (result != ESP_OK) { SendError(req, "500 Internal Server Error", "Không lưu được cấu hình Wake Word vào NVS"); return ESP_OK; }
+    if (result != ESP_OK) {
+        const std::string detail = std::string("Ghi cấu hình Wake Word vào NVS thất bại: ") + esp_err_to_name(result) + ".";
+        SendError(req, "500 Internal Server Error", detail.c_str()); return ESP_OK;
+    }
+
+    // Read-after-write verification ensures both the master switch and phrase list
+    // actually survived the NVS transaction before reporting success.
+    nvs_handle_t verify{};
+    result = nvs_open("wake_word", NVS_READONLY, &verify);
+    uint8_t stored_enabled = 0;
+    size_t stored_length = 0;
+    if (result == ESP_OK) result = nvs_get_u8(verify, "enabled", &stored_enabled);
+    if (result == ESP_OK) {
+        const esp_err_t length_result = nvs_get_str(verify, "phrases", nullptr, &stored_length);
+        if (length_result != ESP_ERR_NVS_INVALID_LENGTH && length_result != ESP_OK) result = length_result;
+    }
+    std::vector<char> stored_phrases;
+    if (result == ESP_OK && stored_length > 1 && stored_length <= 2048) {
+        stored_phrases.resize(stored_length, '\0');
+        result = nvs_get_str(verify, "phrases", stored_phrases.data(), &stored_length);
+    } else if (result == ESP_OK) {
+        result = ESP_ERR_NVS_INVALID_LENGTH;
+    }
+    if (verify) nvs_close(verify);
+    if (result != ESP_OK || stored_enabled != (globally_enabled ? 1 : 0)) {
+        const std::string detail = std::string("Đã ghi nhưng đọc xác minh NVS thất bại: ") + esp_err_to_name(result) + ".";
+        SendError(req, "500 Internal Server Error", detail.c_str()); return ESP_OK;
+    }
+    cJSON* verified_phrases = cJSON_Parse(stored_phrases.data());
+    char* verified_json = verified_phrases ? cJSON_PrintUnformatted(verified_phrases) : nullptr;
+    cJSON* expected_phrases = cJSON_Parse(serialized);
+    char* expected_json = expected_phrases ? cJSON_PrintUnformatted(expected_phrases) : nullptr;
+    const bool phrases_match = verified_json && expected_json && std::strcmp(verified_json, expected_json) == 0;
+    if (verified_json) cJSON_free(verified_json);
+    if (expected_json) cJSON_free(expected_json);
+    if (verified_phrases) cJSON_Delete(verified_phrases);
+    if (expected_phrases) cJSON_Delete(expected_phrases);
+    if (!phrases_match) {
+        SendError(req, "500 Internal Server Error", "NVS đã ghi nhưng danh sách đọc lại không khớp dữ liệu vừa lưu.");
+        return ESP_OK;
+    }
     cJSON* response = cJSON_CreateObject();
-    cJSON_AddStringToObject(response, "message", "Đã lưu danh sách từ đánh thức. Các thay đổi có hiệu lực sau khi khởi động lại ESP32.");
+    cJSON_AddStringToObject(response, "message", "Đã lưu và đọc xác minh cấu hình Wake Word trong NVS. Các thay đổi nhận diện có hiệu lực sau khi khởi động lại ESP32.");
+    cJSON_AddBoolToObject(response, "enabled", globally_enabled);
     SendJson(req, response); return ESP_OK;
 }
 
