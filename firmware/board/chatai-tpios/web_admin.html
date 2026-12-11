@@ -1000,7 +1000,10 @@ function renderMultiNetDiagnostics(status){
 const defaultWakeWordPhrases=['hi lily','hey lily','hello lily','lily'];
 let wakeWordPhrases=[];
 let wakeWordListExpanded=false;
-function isDefaultWakeWord(phrase){return defaultWakeWordPhrases.includes(String(phrase||'').trim().toLowerCase());}
+let wakeWordEnabledSaved=true;
+let wakeWordSaveInFlight=false;
+function normalizeWakeWordPhrase(phrase){return String(phrase||'').trim().replace(/\\s+/g,' ').toLowerCase();}
+function isDefaultWakeWord(phrase){return defaultWakeWordPhrases.includes(normalizeWakeWordPhrase(phrase));}
 function updateWakeWordListSummary(){
  const custom=wakeWordPhrases.filter(item=>!isDefaultWakeWord(item.phrase));
  const enabled=custom.filter(item=>item.enabled===true).length;
@@ -1056,10 +1059,20 @@ async function loadWakeWordConfig(){
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw Error(data.error||'HTTP '+response.status);
   $('wakeWordEnabled').checked=data.enabled!==false;
-  if(Array.isArray(data.phrases)){
-   wakeWordPhrases=data.phrases.filter(item=>item&&typeof item.phrase==='string').map(item=>({phrase:item.phrase,enabled:item.enabled!==false}));
-  }else{
-   wakeWordPhrases=defaultWakeWordPhrases.map(phrase=>({phrase,enabled:data[phrase.replace(/ /g,'_')]!==false}));
+  $('wakeWordEnabled').checked=data.enabled!==false;
+  wakeWordEnabledSaved=$('wakeWordEnabled').checked;
+  const loaded=Array.isArray(data.phrases)
+   ? data.phrases.filter(item=>item&&typeof item.phrase==='string').map(item=>({phrase:normalizeWakeWordPhrase(item.phrase),enabled:item.enabled!==false}))
+   : defaultWakeWordPhrases.map(phrase=>({phrase,enabled:data[phrase.replace(/ /g,'_')]!==false}));
+  // Older saved entries may contain repeated whitespace or casing variants.
+  // Canonicalize before rendering so a legacy "hi  lily" cannot collide with
+  // the built-in "hi lily" when the next full-list save is submitted.
+  wakeWordPhrases=[];
+  for(const item of loaded){
+   if(!item.phrase)continue;
+   if(!wakeWordPhrases.some(existing=>normalizeWakeWordPhrase(existing.phrase)===item.phrase)){
+    wakeWordPhrases.push(item);
+   }
   }
   for(const phrase of defaultWakeWordPhrases){
    if(!wakeWordPhrases.some(item=>isDefaultWakeWord(item.phrase)))wakeWordPhrases.push({phrase,enabled:true});
@@ -1068,18 +1081,35 @@ async function loadWakeWordConfig(){
  }catch(error){$('wakeWordConfigResult').textContent='Không đọc được cấu hình Wake Word: '+error.message;}
 }
 async function saveWakeWordConfig(){
- const defaults=defaultWakeWordPhrases.map(phrase=>wakeWordPhrases.find(item=>isDefaultWakeWord(item.phrase))||({phrase,enabled:true}));
- const custom=wakeWordPhrases.filter(item=>!isDefaultWakeWord(item.phrase));
- const payload={enabled:$('wakeWordEnabled').checked,phrases:[...defaults,...custom].map(item=>({phrase:item.phrase.trim().toLowerCase(),enabled:item.enabled===true}))};
- const button=$('saveWakeWordConfig');button.disabled=true;
+ if(wakeWordSaveInFlight)return;
+ const canonical=wakeWordPhrases.map(item=>({phrase:normalizeWakeWordPhrase(item.phrase),enabled:item.enabled===true}));
+ const seen=new Set();
+ for(const item of canonical){
+  if(!item.phrase)continue;
+  if(seen.has(item.phrase)){
+   $('wakeWordConfigResult').textContent='Cụm từ bị trùng sau khi chuẩn hóa: '+item.phrase+'. Hãy sửa hoặc xóa mục trùng trước khi lưu.';
+   $('wakeWordEnabled').checked=wakeWordEnabledSaved;
+   return;
+  }
+  seen.add(item.phrase);
+ }
+ const defaults=defaultWakeWordPhrases.map(phrase=>canonical.find(item=>isDefaultWakeWord(item.phrase))||({phrase,enabled:true}));
+ const custom=canonical.filter(item=>item.phrase&&!isDefaultWakeWord(item.phrase));
+ const payload={enabled:$('wakeWordEnabled').checked,phrases:[...defaults,...custom]};
+ const button=$('saveWakeWordConfig'),enabledControl=$('wakeWordEnabled');
+ wakeWordSaveInFlight=true;button.disabled=true;enabledControl.disabled=true;
  try{
   const response=await fetch('/api/wake-word/config',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify(payload)});
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw Error(data.error||'HTTP '+response.status);
-  wakeWordPhrases=payload.phrases;renderWakeWordPhrases();
+  wakeWordPhrases=payload.phrases;wakeWordEnabledSaved=payload.enabled;renderWakeWordPhrases();
   $('wakeWordConfigResult').textContent=(data.message||'Đã lưu danh sách.')+' Khởi động lại ESP32 để áp dụng.';
- }catch(error){$('wakeWordConfigResult').textContent='Không lưu được danh sách: '+error.message;}
- finally{button.disabled=false;}
+ }catch(error){
+  enabledControl.checked=wakeWordEnabledSaved;
+  $('wakeWordConfigResult').textContent='Không lưu được danh sách: '+error.message;
+ }finally{
+  wakeWordSaveInFlight=false;button.disabled=false;enabledControl.disabled=false;
+ } 
 }
 $('saveWakeWordConfig').addEventListener('click',saveWakeWordConfig);
 // The global Standby detector switch is persisted immediately through the same
