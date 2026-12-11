@@ -284,3 +284,15 @@
 - **SOURCE-LEVEL CHECKS:** upstream patch anchors exist at the pinned XiaoZhi revision; SDK setter API and numeric range confirmed; endpoint, NVS verification, live setter and UI wiring present. Mapping is monotonic and preserves existing default threshold.
 - **NOT TESTED:** patch script execution against a full prepared checkout, ESP-IDF compilation, HTTP/NVS on device, live threshold application, iPhone rendering, reboot persistence and measured false-positive/false-negative rates. No Actions/build/flash/OTA was run.
 - **USER TEST NEEDED:** use slider in Standby; confirm status says saved and applied immediately (or saved for next initialization); test levels 5, 7 and 9 in the same environment. Report changes in false triggers or missed detections.
+
+
+## 2026-12-11 — Web Admin URI router capacity and runtime diagnostics
+
+- **VERIFIED root cause:** WebAdminServer::Start() declared 29 URI handlers while hard-coding config.max_uri_handlers = 27. ESP-IDF rejected a later registration. The previous failure branch stopped the entire HTTP server, taking down Web Admin while the rest of the firmware could continue.
+- **IMPLEMENTED — commit 29aa4f1dff2a91f4795cdf9993b789bf8cadafed:** route count is derived directly from sizeof(routes) / sizeof(routes[0]); handler capacity is derived from that count plus four explicit reserve slots. A compile-time bound check prevents exceeding the ESP-IDF uint16_t configuration range. Root / and /api/status are registered first.
+- **IMPLEMENTED — same server change:** registration attempts every declared route, records each failure (URI and ESP error), logs degraded state and does not stop the whole HTTP server because one route failed. Root and status endpoints are prioritized so partial registration can still be inspected when possible.
+- **IMPLEMENTED — commit 1e6c372c60bb9874db9e634e4ac09024156376de:** /api/status exposes declared, registered, capacity, free slots, failure count, readiness, risk level, last failed URI and error. Web Admin System Overview displays a dedicated HTTP Router panel with safe/warning/critical status.
+- **IMPLEMENTED — commit dbf9584192399e06dec7ea63b8387206174b925c:** use a literal 16-bit bound in the compile-time assertion to avoid depending on macro availability.
+- **DESIGN GUARANTEE:** adding a route to the single route table automatically increases handler capacity; developers no longer need to manually synchronize a separate numeric limit. Four reserve slots provide explicit headroom.
+- **NOT TESTED:** ESP-IDF compilation, device startup, actual HTTP registration, iPhone Web Admin rendering and injected registration-failure behavior. No GitHub Actions, build, flash or OTA was run by the assistant.
+- **USER VERIFICATION:** after build/install, System Overview → HTTP Router should show registered == declared, failures == 0, four reserve slots and STABLE. A registration failure should show a critical warning and the last failed URI/error; server should continue instead of being stopped by the first failed route.
