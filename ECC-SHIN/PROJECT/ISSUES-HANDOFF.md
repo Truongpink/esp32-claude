@@ -168,3 +168,14 @@ Stop and ask if repository HEAD changed unexpectedly, branch is not `main`, rele
 - **Implemented:** `93a7fc72c159929147266d420b2a1e658bfcd4cc` updates only `firmware/board/chatai-tpios/web_admin.html`: shared canonical normalization; normalize/deduplicate loaded legacy entries; canonical duplicate validation before POST; serialize one copy of each default; prevent overlapping saves; revert the master checkbox to its last confirmed value on failure.
 - **Earlier guard fix remains:** `fdf9d3d9fbd8d70ea6c5d09ac12a5320eaf550d8` permits Gemini connected+ready+idle and retains OTA/Assets and active-audio guards. No source evidence currently proves the remaining checkbox failure is caused by that guard; actual device runtime states at POST time were not captured. Do not loosen safety guards without new evidence.
 - **NOT TESTED:** embedded-browser runtime, firmware build, ESP32 HTTP/NVS behavior, reload/reboot persistence and wake recognition. No Actions/build/flash/OTA was run by the assistant.
+
+
+## Wake Word persistent duplicate/default and master switch feedback — 2026-12-11
+
+- **USER-REPORTED:** `hi mimi` displayed but Save reported canonical duplicate `hi lily`; master Standby checkbox appeared not to accept a tap.
+- **VERIFIED source:** checkbox is native and has no static disabled attribute or CSS pointer-events block. The change listener submits the full phrase list; failed POST catch restored the last saved checkbox state, visually undoing the tap. The finally path unlocks the checkbox after a completed request.
+- **Implemented:** server commit 4bc7460c21ed952f44259a62edad5e2cfae6cc75 tolerates repeated canonical forms only for the four built-in Lily defaults, collapses them to one, and preserves enabled=true if any duplicate default is enabled. Duplicate custom phrases remain rejected.
+- **Implemented:** Web Admin commit 9a2d57e771377bbaaaffaabb5971ae4bba706ec8 keeps the attempted master-switch value visible after failure and states clearly that it is not saved; finally still unlocks controls. Iterator-index cleanup: c8075cea4eadd2d286fa86ac3e331fa337c44b0e.
+- **No NVS erase/reset.** No change to OTA, Assets, Gemini protocol, audio or MultiNet registration.
+- **NOT TESTED:** live iPhone Safari interaction, device POST/NVS, firmware build and hardware recognition. User must install firmware built from current main before retest.
+- **Still unknown:** exact POST body and actual device NVS contents. The screenshot suggests server duplicate validation but does not expose the payload. The compatibility fix is deliberately limited to built-in Lily duplicates; custom duplicates remain errors.
