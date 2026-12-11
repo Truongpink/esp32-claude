@@ -1865,6 +1865,91 @@ esp_err_t AudioConfigPostHandler(httpd_req_t* req) {
     return ESP_OK;
 }
 
+esp_err_t WakeWordSensitivityHandler(httpd_req_t* req) {
+    constexpr uint8_t kDefaultSensitivity = 7;
+    auto read_sensitivity = []() -> uint8_t {
+        nvs_handle_t handle{};
+        uint8_t value = kDefaultSensitivity;
+        if (nvs_open("wake_word", NVS_READONLY, &handle) == ESP_OK) {
+            if (nvs_get_u8(handle, "sensitivity", &value) != ESP_OK ||
+                value < 1 || value > 10) value = kDefaultSensitivity;
+            nvs_close(handle);
+        }
+        return value;
+    };
+    if (req->method == HTTP_GET) {
+        cJSON* response = cJSON_CreateObject();
+        cJSON_AddNumberToObject(response, "sensitivity", read_sensitivity());
+        cJSON_AddNumberToObject(response, "minimum", 1);
+        cJSON_AddNumberToObject(response, "maximum", 10);
+        SendJson(req, response);
+        return ESP_OK;
+    }
+    if (req->method != HTTP_POST || !IsSameOriginBrowserRequest(req)) {
+        SendError(req, "403 Forbidden", "Yêu cầu điều chỉnh độ nhạy không hợp lệ.");
+        return ESP_OK;
+    }
+    if (IsOtaBusy()) {
+        SendError(req, "409 Conflict", "Không thể đổi độ nhạy trong khi OTA đang chạy.");
+        return ESP_OK;
+    }
+    if (req->content_len == 0 || req->content_len > 256) {
+        SendError(req, "400 Bad Request", "Dữ liệu độ nhạy không hợp lệ.");
+        return ESP_OK;
+    }
+    std::vector<char> body(static_cast<size_t>(req->content_len) + 1, '\0');
+    size_t received = 0;
+    while (received < static_cast<size_t>(req->content_len)) {
+        const int count = httpd_req_recv(req, body.data() + received,
+                                         static_cast<size_t>(req->content_len) - received);
+        if (count <= 0) {
+            SendError(req, "400 Bad Request", "Không nhận đủ dữ liệu độ nhạy.");
+            return ESP_OK;
+        }
+        received += static_cast<size_t>(count);
+    }
+    cJSON* root = cJSON_Parse(body.data());
+    cJSON* sensitivity_json = root ? cJSON_GetObjectItemCaseSensitive(root, "sensitivity") : nullptr;
+    if (!cJSON_IsNumber(sensitivity_json) || sensitivity_json->valuedouble != sensitivity_json->valueint ||
+        sensitivity_json->valueint < 1 || sensitivity_json->valueint > 10) {
+        if (root) cJSON_Delete(root);
+        SendError(req, "400 Bad Request", "Độ nhạy phải từ 1 đến 10.");
+        return ESP_OK;
+    }
+    const uint8_t sensitivity = static_cast<uint8_t>(sensitivity_json->valueint);
+    cJSON_Delete(root);
+
+    nvs_handle_t handle{};
+    if (nvs_open("wake_word", NVS_READWRITE, &handle) != ESP_OK) {
+        SendError(req, "500 Internal Server Error", "Không mở được cấu hình Wake Word trong NVS.");
+        return ESP_OK;
+    }
+    esp_err_t result = nvs_set_u8(handle, "sensitivity", sensitivity);
+    if (result == ESP_OK) result = nvs_commit(handle);
+    uint8_t verified = 0;
+    if (result == ESP_OK) result = nvs_get_u8(handle, "sensitivity", &verified);
+    nvs_close(handle);
+    if (result != ESP_OK || verified != sensitivity) {
+        SendError(req, "500 Internal Server Error", "Không xác minh được độ nhạy sau khi lưu NVS.");
+        return ESP_OK;
+    }
+
+    // MultiNet6 exposes set_det_threshold() at runtime. Higher UI sensitivity
+    // maps to a lower probability threshold; the audio engine serializes this
+    // update against the active detect() call.
+    const float threshold = 0.50f - static_cast<float>(sensitivity - 1) * 0.05f;
+    const bool applied = Application::GetInstance().GetAudioService().SetWakeWordThreshold(threshold);
+    cJSON* response = cJSON_CreateObject();
+    cJSON_AddNumberToObject(response, "sensitivity", sensitivity);
+    cJSON_AddNumberToObject(response, "threshold", threshold);
+    cJSON_AddBoolToObject(response, "applied", applied);
+    cJSON_AddStringToObject(response, "message", applied
+        ? "Đã lưu và áp dụng độ nhạy MultiNet6 ngay lập tức."
+        : "Đã lưu độ nhạy. ESP32 sẽ áp dụng khi bộ nhận diện MultiNet6 khởi tạo.");
+    SendJson(req, response);
+    return ESP_OK;
+}
+
 esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
     static constexpr const char* kDefaultPhrases[] = {
         "hi lily", "hey lily", "hello lily", "lily"
@@ -2852,6 +2937,8 @@ void WebAdminServer::Start() {
         {.uri = "/api/gemini/wake", .method = HTTP_POST, .handler = GeminiWakeHandler, .user_ctx = nullptr},
         {.uri = "/api/wake-word/config", .method = HTTP_GET, .handler = WakeWordConfigHandler, .user_ctx = nullptr},
         {.uri = "/api/wake-word/config", .method = HTTP_POST, .handler = WakeWordConfigHandler, .user_ctx = nullptr},
+        {.uri = "/api/wake-word/sensitivity", .method = HTTP_GET, .handler = WakeWordSensitivityHandler, .user_ctx = nullptr},
+        {.uri = "/api/wake-word/sensitivity", .method = HTTP_POST, .handler = WakeWordSensitivityHandler, .user_ctx = nullptr},
         {.uri = "/api/assets/diagnostics", .method = HTTP_GET, .handler = AssetsUploadDiagnosticsHandler, .user_ctx = nullptr},
         {.uri = "/api/assets", .method = HTTP_POST, .handler = AssetsUploadHandler, .user_ctx = nullptr},
         {.uri = "/api/memory", .method = HTTP_GET, .handler = MemoryHandler, .user_ctx = nullptr},
