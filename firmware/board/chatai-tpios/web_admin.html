@@ -1082,6 +1082,9 @@ async function saveWakeWordConfig(){
  finally{button.disabled=false;}
 }
 $('saveWakeWordConfig').addEventListener('click',saveWakeWordConfig);
+// The global Standby detector switch is persisted immediately through the same
+// validated config transaction, so reloading the page cannot discard the toggle.
+$('wakeWordEnabled').addEventListener('change',saveWakeWordConfig);
 
 let assetsUploadInProgress=false;
 async function uploadAssetsBin(){
