@@ -146,3 +146,15 @@ Stop and ask if repository HEAD changed unexpectedly, branch is not `main`, rele
 - OTA handler and upload UI, OTA partitions, physical partition table, A/B layout, validation and active-slot switch semantics were preserved.
 - **Next action: none.** Do not keep changing the Assets path or request another diagnostic upload unless the user reports a new reproducible failure. If a regression is reported, compare it against this checkpoint and make one narrowly scoped change.
 - Assistant did not run GitHub Actions, build, flash or OTA.
+
+
+## Wake Word configuration save — source fix committed (2026-12-11)
+
+- **USER-REPORTED:** phrase list Save fails; the master checkbox “Bật nhận diện từ đánh thức khi Standby” reverts after Web Admin reload.
+- **VERIFIED root cause in source:** WakeWordConfigHandler() used IsGeminiTransportBusy(), which returns true for every transport=connected session. Gemini Live intentionally stays connected in Standby with setup=complete and session=active; this idle-ready state was therefore incorrectly rejected as busy.
+- **IMPLEMENTED:** commit fdf9d3d9fbd8d70ea6c5d09ac12a5320eaf550d8 adds IsGeminiAudioBusy() and uses it for the Wake Word save gate. It blocks connection setup and active listening/speaking, but permits a ready/connected/active idle Gemini session.
+- **Preserved guards:** ota_mutex try-lock remains; active XiaoZhi/device audio states remain blocked. This prevents overlapping NVS write with OTA/Assets Flash operations and avoids writing during active audio.
+- **Preserved behavior:** same POST /api/wake-word/config, JSON schema, four Lily defaults, 12 custom phrase UI allowance, 16 total API limit, validation/normalization, NVS keys and read-after-write verification. No Web Admin HTML/JS changes.
+- **Not touched:** OTA handler/partition logic, Assets A/B code, Speech Assets image, Gemini Live protocol, Bluetooth and audio pipeline.
+- **NOT TESTED:** compile, GitHub Actions, firmware installation, actual POST/NVS readback, reload/reboot persistence and wake recognition. No Actions/build/flash/OTA was run by the assistant.
+- **Next step:** user builds/installs current main, then verifies the master switch survives reload and the custom phrase list survives reload. Reboot to activate the saved MultiNet phrase list. If the POST still fails, capture only the exact error text now shown in the Wake Word status area; the detailed NVS/validation diagnostics remain enabled.
