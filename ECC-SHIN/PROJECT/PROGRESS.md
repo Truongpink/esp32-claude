@@ -187,7 +187,7 @@
 
 - **IMPLEMENTED:** The four built-in Lily phrases (Hi Lily, Hey Lily, Hello Lily, Lily) are retained in the configuration payload but filtered out of the editable Web Admin list. Their existing enabled/disabled state is preserved when present; missing defaults are restored as enabled.
 - **IMPLEMENTED:** Custom phrases are placed behind a collapsed-by-default summary row. Expanding reveals the custom list and existing add/edit/enable/disable/delete controls. The summary reports enabled custom phrases and total custom phrase count.
-- **LIMIT:** Backend validation allows 16 phrases total. The UI therefore allows up to 12 custom phrases in addition to the four Lily defaults; no backend limits or validation were changed.
+- **LIMIT:** Firmware-side Wake Word validation allows 16 phrases total. The UI therefore allows up to 12 custom phrases in addition to the four Lily defaults; no backend limits or validation were changed.
 - **PRESERVED:** /api/wake-word/config, NVS format, MultiNet6 model/runtime, phrase validation, existing custom phrases, Gemini controls, Speech Assets uploader and OTA behavior.
 - **SOURCE CHECKS:** Inline JavaScript parses successfully; no duplicate HTML IDs; default phrases remain in the save payload; Lily entries are hidden from the custom list; list starts collapsed. These are source-level checks only.
 - **NOT TESTED:** iPhone visual rendering, browser interactions against a live ESP32, NVS persistence after reboot, firmware build, Actions, OTA and hardware wake recognition. No Actions/build/flash/OTA was run by the assistant.
@@ -195,8 +195,8 @@
 
 ## 2026-12-11 — Wake Word save validation correction
 
-- **VERIFIED — source defect:** the Web Admin save path trims leading/trailing whitespace and lowercases phrases, but the backend rejected repeated whitespace inside a phrase instead of normalizing it. Editing a phrase directly in the list could therefore produce a payload rejected by the backend even when the words themselves were valid.
-- **IMPLEMENTED:** backend now canonicalizes any run of whitespace to one ASCII space, trims leading/trailing whitespace through the canonicalization pass, lowercases ASCII letters, then applies the existing 2–48 character, English letter/digit, duplicate and enabled-phrase checks.
+- **VERIFIED — source defect:** the Web Admin save path trims leading/trailing whitespace and lowercases phrases, but the ESP32 firmware-side handler rejected repeated whitespace inside a phrase instead of normalizing it. Editing a phrase directly in the list could therefore produce a payload rejected by the backend even when the words themselves were valid.
+- **IMPLEMENTED:** the ESP32 firmware-side handler now canonicalizes any run of whitespace to one ASCII space, trims leading/trailing whitespace through the canonicalization pass, lowercases ASCII letters, then applies the existing 2–48 character, English letter/digit, duplicate and enabled-phrase checks.
 - **PRESERVED:** 16-phrase total limit, NVS keys/schema, API endpoint and JSON shape, Lily defaults, MultiNet6 runtime, Assets A/B, Gemini, OTA and all other Web Admin behavior.
 - **LIMIT:** this source defect explains rejection for phrases containing repeated/internal whitespace. The exact text submitted by the user was not captured, so it is not proven that this was the sole cause of the reported attempt; an over-limit list, duplicate or all-disabled list will still be correctly rejected.
 - **SOURCE REVIEW:** normalization algorithm checked against Hi Yan Yan, Yan Yan, Hey Yan Yan, leading/trailing spaces and repeated spaces. C++ compilation, Actions, firmware build, NVS persistence and ESP32 hardware save/reboot behavior are **NOT TESTED**.
@@ -207,17 +207,17 @@
 
 - **VERIFIED — UI behavior:** the global `Bật nhận diện từ đánh thức khi Standby` checkbox was only included in the explicit `Lưu danh sách từ đánh thức` POST. Changing the checkbox alone did not persist it; reloading before pressing Save reverted it.
 - **IMPLEMENTED — Web Admin:** changing the global Standby checkbox now immediately submits the complete current Wake Word configuration through the existing save endpoint. The existing Save button remains available for phrase edits.
-- **IMPLEMENTED — backend diagnostics:** replaced the single generic validation response with specific reasons for list count, malformed entries, unsupported characters, phrase length, normalized duplicates, no enabled phrase while the global switch is on, and memory allocation failures.
-- **IMPLEMENTED — NVS verification:** backend now reports the actual NVS error code and performs read-after-write verification of the global enabled flag and serialized phrase list before reporting success.
+- **IMPLEMENTED — firmware-side handler diagnostics:** replaced the single generic validation response with specific reasons for list count, malformed entries, unsupported characters, phrase length, normalized duplicates, no enabled phrase while the global switch is on, and memory allocation failures.
+- **IMPLEMENTED — NVS verification:** the firmware-side handler now reports the actual NVS error code and performs read-after-write verification of the global enabled flag and serialized phrase list before reporting success.
 - **PRESERVED:** existing API route and payload, NVS namespace/keys/schema, Lily defaults, custom phrase limit, MultiNet6/Assets, Gemini, OTA and partition layout.
 - **NOT TESTED:** ESP-IDF C++ compilation, JavaScript execution on iPhone, actual HTTP POST, NVS persistence after reboot, hardware wake recognition. No Actions/build/flash/OTA was run.
 - UI commit: `7047e08220167c72dfa0a15d30a3250a03aca9d1`.
-- Backend commit: `a73a14d1a8bf6df1ac2ef84f04adeac07478535c`.
+- Firmware handler commit: `a73a14d1a8bf6df1ac2ef84f04adeac07478535c`.
 
 ### Follow-up implementation commits
 
 - Standby master checkbox now auto-saves the complete current Wake Word configuration on change; explicit Save remains for phrase-list edits. This addresses the previous UI behavior where toggling the master checkbox and reloading without pressing Save reverted it.
-- Backend now returns the specific validation failure instead of the previous catch-all 400 message, returns the ESP-IDF NVS error name on storage failures, and verifies the persisted master flag and phrase JSON by reading them back.
+- The firmware-side handler now returns the specific validation failure instead of the previous catch-all 400 message, returns the ESP-IDF NVS error name on storage failures, and verifies the persisted master flag and phrase JSON by reading them back.
 - Follow-up correction: retain the serialized expected payload before releasing its cJSON buffer, and preserve the first specific validation error rather than overwriting it with the enabled-count check.
 - Commits: `7047e08220167c72dfa0a15d30a3250a03aca9d1` (UI autosave), `a73a14d1a8bf6df1ac2ef84f04adeac07478535c` (diagnostics/readback), `00b3c6f5940e8eb4227ca521a77f39e66e9ebdc6` (payload lifetime), `93640b6286c03a44704e4564d88deadf82f3ed96` (validation error preservation).
 - **NOT TESTED:** compile, runtime HTTP/NVS, iPhone behavior, reboot persistence and hardware wake recognition. No Actions/build/flash/OTA was run.
