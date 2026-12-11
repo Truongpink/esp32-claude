@@ -14,6 +14,12 @@ Independent ESP32-S3 firmware with native networking, audio I/O, OLED, local Web
 ## Mandatory working rules
 See root `AGENTS.md` and `../CORE/ECC-SHIN-CORE.md`. ASK before changes; no new branches; no Actions/build/flash/OTA/deploy without separate permission. Web Admin UI is protected baseline.
 
+## Architecture invariant
+- No standalone Backend service is permitted anywhere in the project. All firmware-owned logic remains on the ESP32; configuration persists through existing local NVS/Flash mechanisms.
+- The ESP32's own local HTTP server (web_admin_server.cc) is retained for Web Admin and device APIs; it is not a separate Backend service.
+- Direct AI provider connections from the ESP32 are allowed where required by an explicitly approved feature; no project intermediary/relay/proxy may be introduced.
+- See AGENTS.md and TECHNICAL-DECISIONS.md for the binding rule and audit result.
+
 ## Evidence status
 - VERIFIED (repository docs): README describes direct Gemini Live over WSS/TLS and local Web Admin.
 - VERIFIED (repository docs): firmware project path is `firmware/standalone`; target is ESP32-S3.
