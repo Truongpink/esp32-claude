@@ -832,7 +832,6 @@ def patch_gemini_recovery_callbacks() -> None:
 
 
 patch_gemini_recovery_callbacks()
-print("ChatAI TPIOS board overlay applied.")
 
 # Set the device's local civil time to Vietnam (UTC+7) before application
 # startup. ESP-IDF/SNTP keeps the system clock in UTC; localtime()/strftime()
@@ -853,3 +852,4 @@ replace_once(
     '    setenv("TZ", "ICT-7", 1);\\n'
     '    tzset();\\n',
 )
+print("ChatAI TPIOS board overlay applied.")
