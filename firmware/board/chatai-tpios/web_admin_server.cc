@@ -59,6 +59,17 @@ constexpr size_t kMaxPromptBytes = PromptStore::kMaxPromptBytes;
 std::mutex ota_mutex;
 httpd_handle_t server = nullptr;
 std::mutex server_mutex;
+struct WebAdminRouterDiagnostics {
+    size_t declared = 0;
+    size_t capacity = 0;
+    size_t registered = 0;
+    size_t failures = 0;
+    bool registration_complete = false;
+    std::string last_failed_uri;
+    esp_err_t last_error = ESP_OK;
+};
+std::mutex router_diagnostics_mutex;
+WebAdminRouterDiagnostics router_diagnostics;
 std::atomic<bool> restart_requested{false};
 std::atomic<bool> restart_armed{false};
 std::atomic<bool> wifi_reconnect_pending{false};
@@ -551,6 +562,29 @@ esp_err_t StatusHandler(httpd_req_t* req) {
     auto& wifi = WifiManager::GetInstance();
     Settings settings("gemini", false);
     cJSON* root = cJSON_CreateObject();
+
+    WebAdminRouterDiagnostics router;
+    {
+        std::lock_guard<std::mutex> router_lock(router_diagnostics_mutex);
+        router = router_diagnostics;
+    }
+    const size_t router_free_slots = router.capacity > router.registered
+        ? router.capacity - router.registered : 0;
+    const char* router_risk = router.failures > 0 ||
+        (router.registration_complete && router.registered != router.declared) ? "critical" :
+        (!router.registration_complete ? "starting" :
+         (router.capacity < router.declared || router_free_slots == 0 ? "warning" : "safe"));
+    cJSON_AddNumberToObject(root, "router_declared", static_cast<double>(router.declared));
+    cJSON_AddNumberToObject(root, "router_registered", static_cast<double>(router.registered));
+    cJSON_AddNumberToObject(root, "router_capacity", static_cast<double>(router.capacity));
+    cJSON_AddNumberToObject(root, "router_free_slots", static_cast<double>(router_free_slots));
+    cJSON_AddNumberToObject(root, "router_failures", static_cast<double>(router.failures));
+    cJSON_AddBoolToObject(root, "router_ready",
+                          router.registration_complete && router.failures == 0 &&
+                          router.registered == router.declared);
+    cJSON_AddStringToObject(root, "router_risk", router_risk);
+    cJSON_AddStringToObject(root, "router_last_failed_uri", router.last_failed_uri.c_str());
+    cJSON_AddStringToObject(root, "router_last_error", esp_err_to_name(router.last_error));
 
     wifi_ap_record_t ap_info{};
     const bool wifi_connected = esp_wifi_sta_get_ap_info(&ap_info) == ESP_OK;
@@ -2903,18 +2937,6 @@ void WebAdminServer::Start() {
     std::lock_guard<std::mutex> lock(server_mutex);
     if (server) return;
 
-    httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-    config.server_port = 80;
-    config.max_uri_len = 1536;
-    config.max_uri_handlers = 27;
-    config.stack_size = 8192;
-
-    if (httpd_start(&server, &config) != ESP_OK) {
-        server = nullptr;
-        ESP_LOGE(TAG, "Could not start local Web Admin");
-        return;
-    }
-
     if (!assets_wifi_event_handler_registered.exchange(true)) {
         const esp_err_t wifi_handler_result = esp_event_handler_register(
             WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, AssetsWifiEventHandler, nullptr);
@@ -2926,14 +2948,14 @@ void WebAdminServer::Start() {
     }
 
     const httpd_uri_t routes[] = {
+        {.uri = "/", .method = HTTP_GET, .handler = IndexHandler, .user_ctx = nullptr},
+        {.uri = "/api/status", .method = HTTP_GET, .handler = StatusHandler, .user_ctx = nullptr},
         {.uri = "/api/wifi/scan", .method = HTTP_POST, .handler = WifiScanHandler, .user_ctx = nullptr},
         {.uri = "/api/wifi/config", .method = HTTP_POST, .handler = WifiConfigPostHandler, .user_ctx = nullptr},
         {.uri = "/api/bluetooth/status", .method = HTTP_GET, .handler = BluetoothStatusHandler, .user_ctx = nullptr},
         {.uri = "/api/bluetooth/devices", .method = HTTP_GET, .handler = BluetoothDevicesHandler, .user_ctx = nullptr},
         {.uri = "/api/bluetooth/scan/start", .method = HTTP_POST, .handler = BluetoothScanStartHandler, .user_ctx = nullptr},
         {.uri = "/api/bluetooth/scan/stop", .method = HTTP_POST, .handler = BluetoothScanStopHandler, .user_ctx = nullptr},
-        {.uri = "/", .method = HTTP_GET, .handler = IndexHandler, .user_ctx = nullptr},
-        {.uri = "/api/status", .method = HTTP_GET, .handler = StatusHandler, .user_ctx = nullptr},
         {.uri = "/api/gemini/wake", .method = HTTP_POST, .handler = GeminiWakeHandler, .user_ctx = nullptr},
         {.uri = "/api/wake-word/config", .method = HTTP_GET, .handler = WakeWordConfigHandler, .user_ctx = nullptr},
         {.uri = "/api/wake-word/config", .method = HTTP_POST, .handler = WakeWordConfigHandler, .user_ctx = nullptr},
@@ -2956,18 +2978,64 @@ void WebAdminServer::Start() {
         {.uri = "/api/ota", .method = HTTP_POST, .handler = OtaUploadHandler, .user_ctx = nullptr},
         {.uri = "/api/music", .method = HTTP_POST, .handler = MusicHandler, .user_ctx = nullptr},
     };
-    bool ok = true;
+    constexpr size_t kRouteReserveSlots = 4;
+    constexpr size_t kRouteCount = sizeof(routes) / sizeof(routes[0]);
+    static_assert(kRouteCount + kRouteReserveSlots <= UINT16_MAX,
+                  "Web Admin URI handler capacity exceeds ESP-IDF limit");
+
+    httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+    config.server_port = 80;
+    config.max_uri_len = 1536;
+    config.max_uri_handlers = static_cast<uint16_t>(kRouteCount + kRouteReserveSlots);
+    config.stack_size = 8192;
+
+    if (httpd_start(&server, &config) != ESP_OK) {
+        server = nullptr;
+        ESP_LOGE(TAG, "Could not start local Web Admin");
+        return;
+    }
+
+    {
+        std::lock_guard<std::mutex> router_lock(router_diagnostics_mutex);
+        router_diagnostics.declared = kRouteCount;
+        router_diagnostics.capacity = config.max_uri_handlers;
+        router_diagnostics.registered = 0;
+        router_diagnostics.failures = 0;
+        router_diagnostics.registration_complete = false;
+        router_diagnostics.last_failed_uri.clear();
+        router_diagnostics.last_error = ESP_OK;
+    }
     for (const auto& route : routes) {
-        if (httpd_register_uri_handler(server, &route) != ESP_OK) {
-            ok = false;
-            break;
+        const esp_err_t register_result = httpd_register_uri_handler(server, &route);
+        std::lock_guard<std::mutex> router_lock(router_diagnostics_mutex);
+        if (register_result == ESP_OK) {
+            ++router_diagnostics.registered;
+        } else {
+            ++router_diagnostics.failures;
+            router_diagnostics.last_failed_uri = route.uri ? route.uri : "(null)";
+            router_diagnostics.last_error = register_result;
+            ESP_LOGE(TAG, "URI registration failed: %s method=%d error=%s (%d); continuing with remaining routes",
+                     route.uri ? route.uri : "(null)", static_cast<int>(route.method),
+                     esp_err_to_name(register_result), static_cast<int>(register_result));
         }
     }
-    if (!ok) {
-        httpd_stop(server);
-        server = nullptr;
-        ESP_LOGE(TAG, "Could not register local Web Admin routes");
-        return;
+    {
+        std::lock_guard<std::mutex> router_lock(router_diagnostics_mutex);
+        router_diagnostics.registration_complete = true;
+        if (router_diagnostics.failures == 0 &&
+            router_diagnostics.registered == router_diagnostics.declared) {
+            ESP_LOGI(TAG, "Web Admin URI registration healthy: %u/%u handlers, capacity=%u",
+                     static_cast<unsigned>(router_diagnostics.registered),
+                     static_cast<unsigned>(router_diagnostics.declared),
+                     static_cast<unsigned>(router_diagnostics.capacity));
+        } else {
+            ESP_LOGE(TAG, "Web Admin router DEGRADED: registered=%u declared=%u failures=%u last_uri=%s error=%s",
+                     static_cast<unsigned>(router_diagnostics.registered),
+                     static_cast<unsigned>(router_diagnostics.declared),
+                     static_cast<unsigned>(router_diagnostics.failures),
+                     router_diagnostics.last_failed_uri.c_str(),
+                     esp_err_to_name(router_diagnostics.last_error));
+        }
     }
     // Advertise the existing Web Admin over mDNS. The ESP-IDF mDNS
     // component tracks the station netif, including DHCP address changes and
