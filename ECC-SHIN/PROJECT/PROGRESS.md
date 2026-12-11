@@ -221,3 +221,16 @@
 - Follow-up correction: retain the serialized expected payload before releasing its cJSON buffer, and preserve the first specific validation error rather than overwriting it with the enabled-count check.
 - Commits: `7047e08220167c72dfa0a15d30a3250a03aca9d1` (UI autosave), `a73a14d1a8bf6df1ac2ef84f04adeac07478535c` (diagnostics/readback), `00b3c6f5940e8eb4227ca521a77f39e66e9ebdc6` (payload lifetime), `93640b6286c03a44704e4564d88deadf82f3ed96` (validation error preservation).
 - **NOT TESTED:** compile, runtime HTTP/NVS, iPhone behavior, reboot persistence and hardware wake recognition. No Actions/build/flash/OTA was run.
+
+## 2026-12-11 — Repository-wide Backend service prohibition and source audit
+
+- **USER DECISION:** ChatAI TPIOS must not use or reintroduce a standalone Backend service anywhere in the project. This is a permanent architecture invariant for firmware, Web Admin, scripts, workflows, configuration, documentation and future features.
+- **IMPLEMENTED — repository policy:** added the binding prohibition and terminology boundary to root AGENTS.md and ECC-SHIN/CORE/ECC-SHIN-CORE.md; recorded the decision in PROJECT/TECHNICAL-DECISIONS.md, PROJECT/ARCHITECTURE.md and PROJECT/PROJECT.md.
+- **VERIFIED — current repository tree:** no separately deployable Backend application/service project, backend directory, container deployment or standalone backend runtime is present in current main.
+- **VERIFIED — Wake Word:** phrase normalization, validation, NVS write and read-after-write verification are implemented inside the ESP32 firmware in web_admin_server.cc. This is device-local request handling, not a remote Backend service.
+- **VERIFIED — local server boundary:** web_admin_server.cc starts ESP-IDF HTTP server on the ESP32 and serves the local Web Admin and device APIs. It is intentionally retained; deleting it would break Web Admin, configuration, Assets and OTA-related routes and violate the user's stability constraint.
+- **VERIFIED — direct provider boundary:** Gemini Live WSS and Google Models API are direct ESP32-to-Google connections, not a project-owned Backend relay. No intermediary service is present or permitted.
+- **VERIFIED — XiaoZhi update services:** scripts/apply_upstream_patches.py removes the upstream XiaoZhi cloud firmware/Assets update checks from the generated application path. Do not re-enable those update services. This is distinct from an explicitly approved XiaoZhi conversation protocol.
+- **SCOPE:** documentation and project-policy changes only. No firmware source, Web Admin HTML/JS, local HTTP routes, provider protocol, OTA code, partitions, NVS schema, Assets path or workflow execution was changed.
+- **NOT TESTED:** no build, GitHub Actions, flash, OTA or device runtime test was run. Source audit only.
+- **Commits:** AGENTS.md 9fcc523421e33aaa614a9f347ad029c4970aa5b2; ECC Core 3ede6846e48c27875a618f23ca5cea8af76d03be; technical decisions 3c15776f8e365d3e7d668d74761705b452452105; architecture d1831feaf74d3eb3992c9c4673de681f63744f27; project memory 37ab2e969787e952a07279f0aec3c216f74be738.
