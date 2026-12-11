@@ -191,7 +191,7 @@ replace_once(wake_cc, old_delete, new_delete)
 replace_once(
     wake_cc,
     "    esp_mn_commands_update();",
-    "    if (!commands_.empty()) {\\n        esp_mn_commands_update();\\n    }",
+    "    if (!commands_.empty()) {\n        esp_mn_commands_update();\n    }",
 )
 replace_once(
     wake_cc,
