@@ -181,3 +181,14 @@
 - **IMPLEMENTED:** redundant Gemini Live listening/speaking status card removed; manual Gemini wake control and runtime state handling remain. Speech Assets uploader moved from Gemini tab to OTA tab; `/api/assets` endpoint, upload client logic, inactive-slot write, validation and active-slot switch remain in place.
 - **Source checks:** Web Admin JavaScript syntax PASS; no duplicate HTML IDs; all `$()` DOM references resolve; Assets panel is in OTA only; Gemini status card IDs removed. These are source-level checks only.
 - **NOT TESTED:** firmware build, Actions, device OTA, reboot, custom phrase recognition quality, NVS persistence on hardware, Speech Assets upload or A/B failover. User must run the firmware-only workflow and install firmware; no Assets rebuild is needed for custom phrase list edits.
+
+
+## 2026-12-11 — Compact custom Wake Word manager
+
+- **IMPLEMENTED:** The four built-in Lily phrases (Hi Lily, Hey Lily, Hello Lily, Lily) are retained in the configuration payload but filtered out of the editable Web Admin list. Their existing enabled/disabled state is preserved when present; missing defaults are restored as enabled.
+- **IMPLEMENTED:** Custom phrases are placed behind a collapsed-by-default summary row. Expanding reveals the custom list and existing add/edit/enable/disable/delete controls. The summary reports enabled custom phrases and total custom phrase count.
+- **LIMIT:** Backend validation allows 16 phrases total. The UI therefore allows up to 12 custom phrases in addition to the four Lily defaults; no backend limits or validation were changed.
+- **PRESERVED:** /api/wake-word/config, NVS format, MultiNet6 model/runtime, phrase validation, existing custom phrases, Gemini controls, Speech Assets uploader and OTA behavior.
+- **SOURCE CHECKS:** Inline JavaScript parses successfully; no duplicate HTML IDs; default phrases remain in the save payload; Lily entries are hidden from the custom list; list starts collapsed. These are source-level checks only.
+- **NOT TESTED:** iPhone visual rendering, browser interactions against a live ESP32, NVS persistence after reboot, firmware build, Actions, OTA and hardware wake recognition. No Actions/build/flash/OTA was run by the assistant.
+- Commits: 17c886c20effdd0db939e6e74e4a7ba0a3a0b4cf (compact UI); f98bf76dde8f25a09fec1ae89549ebc4fa7e7517 (respect 16-phrase total limit).
