@@ -7,6 +7,14 @@
 - Web Admin is local and handles Gemini API key entry/replacement/deletion.
 - Display documented as SSD1306 128×64 at I²C address 0x3C.
 
+## Backend-service boundary — project-wide invariant
+
+- The project has no standalone Backend application/service and must not add one. No project-owned cloud/VPS API server, relay/proxy, container or external service process may become a runtime/build dependency.
+- Firmware-owned behavior (including Wake Word normalization/validation, NVS persistence, memory and device control) executes on the ESP32.
+- web_admin_server.cc runs ESP-IDF's HTTP server on the ESP32 and serves local Web Admin/API routes. It is not an independent Backend service; removing it would break local device administration and existing APIs.
+- Gemini Live WSS and Google Models API are direct ESP32-to-Google provider connections, not an intermediary Backend. The XiaoZhi cloud firmware/Assets update checks are disabled by the current build overlay and must remain disabled.
+- Current source audit: no separately deployable Backend service project was found in the main repository tree. Source inspection only; no build or device test was run for this audit.
+
 ## Security and deployment boundaries
 - README states local Web Admin uses HTTP and NVS encryption is not enabled; restrict access to trusted local networks.
 - README documents application-only OTA against a 16 MB dual-slot layout. The physical board's installed partition table has not been independently read back.
