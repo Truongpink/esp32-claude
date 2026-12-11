@@ -1981,11 +1981,29 @@ esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
             if (phrase.size() < 2 || phrase.size() > 48 || !has_letter) {
                 valid = false; validation_error = "Cụm từ thứ " + std::to_string(i + 1) + " phải dài 2–48 ký tự và có ít nhất một chữ cái tiếng Anh."; break;
             }
-            if (std::find(seen.begin(), seen.end(), phrase) != seen.end()) {
+            const bool phrase_on = cJSON_IsTrue(phrase_enabled);
+            const auto duplicate = std::find(seen.begin(), seen.end(), phrase);
+            if (duplicate != seen.end()) {
+                bool is_builtin = false;
+                for (const char* default_phrase : kDefaultPhrases) {
+                    if (phrase == default_phrase) { is_builtin = true; break; }
+                }
+                if (is_builtin) {
+                    // Tolerate legacy duplicate spellings of built-in Lily defaults.
+                    // Keep one canonical entry and preserve an enabled duplicate.
+                    const size_t duplicate_index = static_cast<size_t>(std::distance(seen.begin(), duplicate));
+                    cJSON* existing = cJSON_GetArrayItem(normalized, static_cast<int>(duplicate_index));
+                    cJSON* existing_enabled = existing
+                        ? cJSON_GetObjectItemCaseSensitive(existing, "enabled") : nullptr;
+                    if (existing_enabled && phrase_on && !cJSON_IsTrue(existing_enabled)) {
+                        existing_enabled->type = cJSON_True;
+                        ++enabled_count;
+                    }
+                    continue;
+                }
                 valid = false; validation_error = "Cụm từ bị trùng sau khi chuẩn hóa: " + phrase + "."; break;
             }
             seen.push_back(phrase);
-            const bool phrase_on = cJSON_IsTrue(phrase_enabled);
             if (phrase_on) ++enabled_count;
             cJSON* normalized_item = cJSON_CreateObject();
             if (!normalized_item) { valid = false; validation_error = "Không đủ RAM để tạo mục từ đánh thức."; break; }
