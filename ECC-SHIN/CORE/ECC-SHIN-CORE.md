@@ -46,6 +46,18 @@ Never remove an existing file, directory, function, API, endpoint, configuration
 - Do not claim a build, runtime or hardware test passed unless evidence exists.
 - Keep documentation consistent with source; flag unresolved conflicts instead of silently choosing a side.
 
+## Project architecture invariant — no standalone Backend service
+
+- A standalone project-owned or third-party intermediary Backend service is prohibited across the entire repository: do not add, restore, call, deploy or depend on a cloud/VPS/server process, API relay/proxy, container or service outside the ESP32.
+- Configuration, Wake Word, memory and device-control logic must remain on-device where implemented by firmware, using the existing local NVS/Flash paths. Never move them into a separate Backend service.
+- The ESP32-hosted web_admin_server.cc HTTP server and its /api/... handlers are local firmware interfaces, not a separate Backend service. Preserve them and their contracts where Web Admin, provisioning, device settings, Bluetooth, Assets or OTA depend on them.
+- Direct ESP32 connections to official AI provider endpoints (for example Gemini Live WSS and Google Models API) are device-to-provider protocols, not a project-owned Backend relay. Do not introduce an intermediary. Do not remove required provider protocols without an explicit feature decision.
+- The current overlay disables XiaoZhi cloud firmware/Assets update checks; do not re-enable those services. This does not by itself prohibit an explicitly approved XiaoZhi conversation protocol.
+- If a future feature appears to require a separate Backend service, stop and request a decision; default to an on-device implementation.
+- Use precise terminology: “ESP32 local HTTP server/API handler” or “firmware-side handler”, not “Backend service”, for code executing on the device.
+
+**Current audit result (2026-12-11):** no standalone Backend service project is present in the current main tree. Wake Word normalization and NVS persistence execute in the ESP32 firmware. Removing web_admin_server.cc or its local routes would break existing device functions and is not part of this decision.
+
 ## Evidence labels
 - **VERIFIED:** directly confirmed from current repository/source or an executed, evidenced test.
 - **USER-REPORTED:** supplied by the user, not independently verified.
