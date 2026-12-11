@@ -1855,13 +1855,38 @@ esp_err_t AudioConfigPostHandler(httpd_req_t* req) {
 }
 
 esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
+    static constexpr const char* kDefaultPhrases[] = {
+        "hi lily", "hey lily", "hello lily", "lily"
+    };
     if (req->method == HTTP_GET) {
         cJSON* root = cJSON_CreateObject();
         cJSON_AddBoolToObject(root, "enabled", ReadWakeWordSetting("enabled") != 0);
-        cJSON_AddBoolToObject(root, "hi_lily", ReadWakeWordSetting("hi_lily") != 0);
-        cJSON_AddBoolToObject(root, "hey_lily", ReadWakeWordSetting("hey_lily") != 0);
-        cJSON_AddBoolToObject(root, "hello_lily", ReadWakeWordSetting("hello_lily") != 0);
-        cJSON_AddBoolToObject(root, "lily", ReadWakeWordSetting("lily") != 0);
+        cJSON* phrases = nullptr;
+        nvs_handle_t handle{};
+        if (nvs_open("wake_word", NVS_READONLY, &handle) == ESP_OK) {
+            size_t stored_size = 0;
+            const esp_err_t size_result = nvs_get_str(handle, "phrases", nullptr, &stored_size);
+            if (size_result == ESP_ERR_NVS_INVALID_LENGTH && stored_size > 1 && stored_size <= 2048) {
+                std::vector<char> stored(stored_size, '\0');
+                if (nvs_get_str(handle, "phrases", stored.data(), &stored_size) == ESP_OK) {
+                    cJSON* parsed = cJSON_Parse(stored.data());
+                    if (cJSON_IsArray(parsed)) phrases = parsed;
+                    else if (parsed) cJSON_Delete(parsed);
+                }
+            }
+            nvs_close(handle);
+        }
+        if (!phrases) {
+            phrases = cJSON_CreateArray();
+            for (size_t i = 0; i < sizeof(kDefaultPhrases) / sizeof(kDefaultPhrases[0]); ++i) {
+                cJSON* item = cJSON_CreateObject();
+                cJSON_AddStringToObject(item, "phrase", kDefaultPhrases[i]);
+                cJSON_AddBoolToObject(item, "enabled", ReadWakeWordSetting(
+                    i == 0 ? "hi_lily" : i == 1 ? "hey_lily" : i == 2 ? "hello_lily" : "lily") != 0);
+                cJSON_AddItemToArray(phrases, item);
+            }
+        }
+        cJSON_AddItemToObject(root, "phrases", phrases);
         SendJson(req, root); return ESP_OK;
     }
     if (!IsSameOrigin(req)) { SendError(req, "403 Forbidden", "Cross-origin request rejected"); return ESP_OK; }
@@ -1880,23 +1905,105 @@ esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
     }
     cJSON* root = cJSON_ParseWithLength(body.data(), body.size());
     std::fill(body.begin(), body.end(), '\0');
-    if (!root) { SendError(req, "400 Bad Request", "Wake Word config JSON không hợp lệ"); return ESP_OK; }
-    auto value = [root](const char* key) -> uint8_t {
-        const cJSON* item = cJSON_GetObjectItemCaseSensitive(root, key);
-        return cJSON_IsTrue(item) ? 1 : 0;
-    };
-    nvs_handle_t h{}; esp_err_t result = nvs_open("wake_word", NVS_READWRITE, &h);
-    if (result == ESP_OK) result = nvs_set_u8(h, "enabled", value("enabled"));
-    if (result == ESP_OK) result = nvs_set_u8(h, "hi_lily", value("hi_lily"));
-    if (result == ESP_OK) result = nvs_set_u8(h, "hey_lily", value("hey_lily"));
-    if (result == ESP_OK) result = nvs_set_u8(h, "hello_lily", value("hello_lily"));
-    if (result == ESP_OK) result = nvs_set_u8(h, "lily", value("lily"));
-    if (result == ESP_OK) result = nvs_commit(h);
-    if (h) nvs_close(h);
+    if (!cJSON_IsObject(root)) {
+        if (root) cJSON_Delete(root);
+        SendError(req, "400 Bad Request", "Wake Word config JSON không hợp lệ"); return ESP_OK;
+    }
+    const cJSON* enabled_item = cJSON_GetObjectItemCaseSensitive(root, "enabled");
+    if (!cJSON_IsBool(enabled_item)) {
+        cJSON_Delete(root);
+        SendError(req, "400 Bad Request", "Thiếu trạng thái enabled hợp lệ"); return ESP_OK;
+    }
+    const bool globally_enabled = cJSON_IsTrue(enabled_item);
+    const cJSON* submitted = cJSON_GetObjectItemCaseSensitive(root, "phrases");
+    cJSON* normalized = cJSON_CreateArray();
+    std::vector<std::string> seen;
+    size_t enabled_count = 0;
+    bool valid = normalized != nullptr;
+    if (cJSON_IsArray(submitted)) {
+        const int count = cJSON_GetArraySize(submitted);
+        valid = valid && count <= 16;
+        for (int i = 0; valid && i < count; ++i) {
+            const cJSON* item = cJSON_GetArrayItem(submitted, i);
+            const cJSON* phrase_item = item ? cJSON_GetObjectItemCaseSensitive(item, "phrase") : nullptr;
+            const cJSON* phrase_enabled = item ? cJSON_GetObjectItemCaseSensitive(item, "enabled") : nullptr;
+            if (!cJSON_IsString(phrase_item) || !cJSON_IsBool(phrase_enabled)) { valid = false; break; }
+            std::string phrase = phrase_item->valuestring ? phrase_item->valuestring : "";
+            while (!phrase.empty() && std::isspace(static_cast<unsigned char>(phrase.front()))) phrase.erase(phrase.begin());
+            while (!phrase.empty() && std::isspace(static_cast<unsigned char>(phrase.back()))) phrase.pop_back();
+            if (phrase.size() < 2 || phrase.size() > 48 || phrase.front() == ' ' || phrase.back() == ' ') { valid = false; break; }
+            bool previous_space = false, has_letter = false;
+            for (char& ch : phrase) {
+                const unsigned char c = static_cast<unsigned char>(ch);
+                if (c >= 'A' && c <= 'Z') ch = static_cast<char>(c - 'A' + 'a');
+                const unsigned char normalized_char = static_cast<unsigned char>(ch);
+                if (normalized_char >= 'a' && normalized_char <= 'z') { has_letter = true; previous_space = false; }
+                else if (normalized_char >= '0' && normalized_char <= '9') { previous_space = false; }
+                else if (normalized_char == ' ' && !previous_space) { previous_space = true; }
+                else { valid = false; break; }
+            }
+            if (!valid || !has_letter || previous_space ||
+                std::find(seen.begin(), seen.end(), phrase) != seen.end()) { valid = false; break; }
+            seen.push_back(phrase);
+            const bool phrase_on = cJSON_IsTrue(phrase_enabled);
+            if (phrase_on) ++enabled_count;
+            cJSON* normalized_item = cJSON_CreateObject();
+            cJSON_AddStringToObject(normalized_item, "phrase", phrase.c_str());
+            cJSON_AddBoolToObject(normalized_item, "enabled", phrase_on);
+            cJSON_AddItemToArray(normalized, normalized_item);
+        }
+    } else {
+        // Backward compatibility with the previous four-checkbox Web Admin payload.
+        for (size_t i = 0; i < sizeof(kDefaultPhrases) / sizeof(kDefaultPhrases[0]); ++i) {
+            const char* key = i == 0 ? "hi_lily" : i == 1 ? "hey_lily" : i == 2 ? "hello_lily" : "lily";
+            const cJSON* old_value = cJSON_GetObjectItemCaseSensitive(root, key);
+            const bool phrase_on = cJSON_IsTrue(old_value);
+            if (phrase_on) ++enabled_count;
+            cJSON* normalized_item = cJSON_CreateObject();
+            cJSON_AddStringToObject(normalized_item, "phrase", kDefaultPhrases[i]);
+            cJSON_AddBoolToObject(normalized_item, "enabled", phrase_on);
+            cJSON_AddItemToArray(normalized, normalized_item);
+        }
+    }
+    if (!globally_enabled) enabled_count = 0;
+    if (!valid || (globally_enabled && enabled_count == 0)) {
+        cJSON_Delete(normalized);
+        cJSON_Delete(root);
+        SendError(req, "400 Bad Request", "Danh sách cần tối đa 16 cụm từ tiếng Anh (2–48 ký tự), không trùng nhau và phải có ít nhất một từ được bật."); return ESP_OK;
+    }
+    char* serialized = cJSON_PrintUnformatted(normalized);
+    const size_t serialized_size = serialized ? std::strlen(serialized) : 0;
+    if (!serialized || serialized_size > 1800) {
+        if (serialized) cJSON_free(serialized);
+        cJSON_Delete(normalized);
+        cJSON_Delete(root);
+        SendError(req, "413 Content Too Large", "Danh sách từ đánh thức vượt giới hạn lưu trữ."); return ESP_OK;
+    }
+    nvs_handle_t handle{}; esp_err_t result = nvs_open("wake_word", NVS_READWRITE, &handle);
+    if (result == ESP_OK) result = nvs_set_u8(handle, "enabled", globally_enabled ? 1 : 0);
+    if (result == ESP_OK) result = nvs_set_str(handle, "phrases", serialized);
+    const char* legacy_keys[] = {"hi_lily", "hey_lily", "hello_lily", "lily"};
+    for (size_t i = 0; result == ESP_OK && i < sizeof(kDefaultPhrases) / sizeof(kDefaultPhrases[0]); ++i) {
+        bool phrase_on = false;
+        for (int j = 0; j < cJSON_GetArraySize(normalized); ++j) {
+            const cJSON* item = cJSON_GetArrayItem(normalized, j);
+            const cJSON* phrase = item ? cJSON_GetObjectItemCaseSensitive(item, "phrase") : nullptr;
+            const cJSON* phrase_enabled = item ? cJSON_GetObjectItemCaseSensitive(item, "enabled") : nullptr;
+            if (cJSON_IsString(phrase) && std::strcmp(phrase->valuestring, kDefaultPhrases[i]) == 0) {
+                phrase_on = cJSON_IsTrue(phrase_enabled);
+                break;
+            }
+        }
+        result = nvs_set_u8(handle, legacy_keys[i], phrase_on ? 1 : 0);
+    }
+    if (result == ESP_OK) result = nvs_commit(handle);
+    if (handle) nvs_close(handle);
+    cJSON_free(serialized);
+    cJSON_Delete(normalized);
     cJSON_Delete(root);
     if (result != ESP_OK) { SendError(req, "500 Internal Server Error", "Không lưu được cấu hình Wake Word vào NVS"); return ESP_OK; }
     cJSON* response = cJSON_CreateObject();
-    cJSON_AddStringToObject(response, "message", "Đã lưu cấu hình Wake Word. Các thay đổi có hiệu lực sau khi khởi động lại ESP32.");
+    cJSON_AddStringToObject(response, "message", "Đã lưu danh sách từ đánh thức. Các thay đổi có hiệu lực sau khi khởi động lại ESP32.");
     SendJson(req, response); return ESP_OK;
 }
 
