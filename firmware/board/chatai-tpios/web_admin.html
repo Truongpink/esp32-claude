@@ -1104,8 +1104,10 @@ async function saveWakeWordConfig(){
   wakeWordPhrases=payload.phrases;wakeWordEnabledSaved=payload.enabled;renderWakeWordPhrases();
   $('wakeWordConfigResult').textContent=(data.message||'Đã lưu danh sách.')+' Khởi động lại ESP32 để áp dụng.';
  }catch(error){
-  enabledControl.checked=wakeWordEnabledSaved;
-  $('wakeWordConfigResult').textContent='Không lưu được danh sách: '+error.message;
+  // Keep the user's latest switch choice visible. A failed save must not make
+  // the control appear untappable; the status explicitly says it is not saved.
+  enabledControl.checked=payload.enabled;
+  $('wakeWordConfigResult').textContent='Không lưu được cấu hình Wake Word: '+error.message+'. Trạng thái đang hiển thị chưa được ghi vào ESP32.';
  }finally{
   wakeWordSaveInFlight=false;button.disabled=false;enabledControl.disabled=false;
  } 
