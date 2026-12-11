@@ -2980,7 +2980,7 @@ void WebAdminServer::Start() {
     };
     constexpr size_t kRouteReserveSlots = 4;
     constexpr size_t kRouteCount = sizeof(routes) / sizeof(routes[0]);
-    static_assert(kRouteCount + kRouteReserveSlots <= UINT16_MAX,
+    static_assert(kRouteCount + kRouteReserveSlots <= 0xFFFFU,
                   "Web Admin URI handler capacity exceeds ESP-IDF limit");
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
