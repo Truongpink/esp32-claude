@@ -376,7 +376,7 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
     <input id="newWakeWordPhrase" type="text" maxlength="48" autocomplete="off" placeholder="Nhập câu mới, ví dụ: hey chatai">
     <button id="addWakeWordPhrase" class="secondary" type="button">Thêm</button>
    </div>
-   <small class="wake-word-help">Có thể thêm, sửa, bật/tắt hoặc xóa tối đa 16 cụm từ tùy chỉnh (2–48 ký tự). Bốn câu Lily mặc định được giữ trong hệ thống và ẩn khỏi danh sách này.</small>
+   <small class="wake-word-help">Có thể thêm, sửa, bật/tắt hoặc xóa tối đa 12 cụm từ tùy chỉnh (2–48 ký tự). Bốn câu Lily mặc định được giữ trong hệ thống và ẩn khỏi danh sách này.</small>
   </div>
  </div>
  <button id="saveWakeWordConfig" class="secondary" type="button">Lưu danh sách từ đánh thức</button>
@@ -1045,7 +1045,7 @@ $('addWakeWordPhrase').addEventListener('click',()=>{
  const field=$('newWakeWordPhrase'),phrase=field.value.trim().replace(/\s+/g,' ').toLowerCase();
  if(!/^[a-z0-9]+(?: [a-z0-9]+)*$/.test(phrase)||phrase.length<2||phrase.length>48){$('wakeWordConfigResult').textContent='Cụm từ phải gồm chữ/số tiếng Anh, dài 2–48 ký tự.';return;}
  if(isDefaultWakeWord(phrase)){$('wakeWordConfigResult').textContent='Đây là câu Lily mặc định, đã được giữ sẵn trong hệ thống.';return;}
- if(wakeWordPhrases.filter(item=>!isDefaultWakeWord(item.phrase)).length>=16){$('wakeWordConfigResult').textContent='Đã đạt giới hạn 16 cụm từ tùy chỉnh.';return;}
+ if(wakeWordPhrases.filter(item=>!isDefaultWakeWord(item.phrase)).length>=12){$('wakeWordConfigResult').textContent='Đã đạt giới hạn 12 cụm từ tùy chỉnh (16 từ tổng cộng, gồm 4 từ Lily mặc định).';return;}
  if(wakeWordPhrases.some(item=>item.phrase.toLowerCase()===phrase)){$('wakeWordConfigResult').textContent='Cụm từ này đã có trong danh sách.';return;}
  wakeWordPhrases.push({phrase,enabled:true});field.value='';renderWakeWordPhrases();
  $('wakeWordConfigResult').textContent='Đã thêm vào danh sách tạm. Nhấn Lưu để ghi vào ESP32.';
