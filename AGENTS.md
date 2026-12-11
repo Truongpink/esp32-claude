@@ -27,7 +27,7 @@ Không tự ý xóa file, thư mục, hàm, API, endpoint, cấu hình, giao di�
 - Mọi thay đổi dù nhỏ liên quan đến giao diện đều phải được trình bày trước: file/khu vực bị tác động, nội dung thay đổi, lý do và ảnh hưởng dự kiến. **Chỉ thực hiện sau khi người dùng xác nhận rõ ràng.**
 - Nếu sửa firmware hoặc API phía sau, phải duy trì tương thích với giao diện hiện tại. Không được âm thầm đổi tên endpoint, schema JSON, phương thức HTTP, luồng lưu hoặc hành vi mà giao diện đang sử dụng.
 - Nếu phát hiện lỗi giao diện, chỉ báo cáo và đề xuất cách sửa; không tự sửa trước khi được phép.
-- Không coi yêu cầu sửa chức năng backend là sự cho phép sửa giao diện frontend.
+- Không coi yêu cầu sửa API/handler nội bộ của firmware là sự cho phép sửa giao diện frontend.
 
 ## 2. Quy trình trước khi chỉnh sửa
 
