@@ -2032,6 +2032,7 @@ esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
     }
     if (result == ESP_OK) result = nvs_commit(handle);
     if (handle) nvs_close(handle);
+    const std::string expected_serialized(serialized);
     cJSON_free(serialized);
     cJSON_Delete(normalized);
     cJSON_Delete(root);
@@ -2065,7 +2066,7 @@ esp_err_t WakeWordConfigHandler(httpd_req_t* req) {
     }
     cJSON* verified_phrases = cJSON_Parse(stored_phrases.data());
     char* verified_json = verified_phrases ? cJSON_PrintUnformatted(verified_phrases) : nullptr;
-    cJSON* expected_phrases = cJSON_Parse(serialized);
+    cJSON* expected_phrases = cJSON_Parse(expected_serialized.c_str());
     char* expected_json = expected_phrases ? cJSON_PrintUnformatted(expected_phrases) : nullptr;
     const bool phrases_match = verified_json && expected_json && std::strcmp(verified_json, expected_json) == 0;
     if (verified_json) cJSON_free(verified_json);
