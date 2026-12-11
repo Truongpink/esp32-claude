@@ -213,3 +213,11 @@
 - **NOT TESTED:** ESP-IDF C++ compilation, JavaScript execution on iPhone, actual HTTP POST, NVS persistence after reboot, hardware wake recognition. No Actions/build/flash/OTA was run.
 - UI commit: `7047e08220167c72dfa0a15d30a3250a03aca9d1`.
 - Backend commit: `a73a14d1a8bf6df1ac2ef84f04adeac07478535c`.
+
+### Follow-up implementation commits
+
+- Standby master checkbox now auto-saves the complete current Wake Word configuration on change; explicit Save remains for phrase-list edits. This addresses the previous UI behavior where toggling the master checkbox and reloading without pressing Save reverted it.
+- Backend now returns the specific validation failure instead of the previous catch-all 400 message, returns the ESP-IDF NVS error name on storage failures, and verifies the persisted master flag and phrase JSON by reading them back.
+- Follow-up correction: retain the serialized expected payload before releasing its cJSON buffer, and preserve the first specific validation error rather than overwriting it with the enabled-count check.
+- Commits: `7047e08220167c72dfa0a15d30a3250a03aca9d1` (UI autosave), `a73a14d1a8bf6df1ac2ef84f04adeac07478535c` (diagnostics/readback), `00b3c6f5940e8eb4227ca521a77f39e66e9ebdc6` (payload lifetime), `93640b6286c03a44704e4564d88deadf82f3ed96` (validation error preservation).
+- **NOT TESTED:** compile, runtime HTTP/NVS, iPhone behavior, reboot persistence and hardware wake recognition. No Actions/build/flash/OTA was run.
