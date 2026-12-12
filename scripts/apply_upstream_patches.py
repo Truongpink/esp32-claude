@@ -1050,7 +1050,7 @@ def patch_oled_digital_clock() -> None:
         "        }\n"
         "    }\n"
         "\n"
-        "    char date_text[11];\n"
+        "    char date_text[32];\n"
         "    std::snprintf(date_text, sizeof(date_text), \"%02d/%02d/%04d\",\n"
         "                  local_time.tm_mday, local_time.tm_mon + 1, local_time.tm_year + 1900);\n"
         "    lv_label_set_text(digital_clock_date_, date_text);\n"
