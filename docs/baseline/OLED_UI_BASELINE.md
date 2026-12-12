@@ -12,7 +12,7 @@
 - Wi-Fi icon at left only when connected.
 - Centered HH:MM:SS clock.
 - Battery icon/percentage at right only if a valid battery signal exists.
-- Bottom scrolling text for device status/conversation.
+- Bottom two-line solar/lunar calendar while idle; restore device status/conversation text when the device is active.
 - Display the router-assigned IP instead of generic “wifi ok”.
 - Show meaningful listening, waiting and speaking states.
 
