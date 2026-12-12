@@ -870,6 +870,7 @@ def patch_oled_digital_clock() -> None:
         "    lv_obj_t* digital_clock_row_ = nullptr;\n"
         "    lv_obj_t* digital_clock_digits_[6] = {};\n"
         "    lv_obj_t* digital_clock_date_ = nullptr;\n"
+        "    lv_obj_t* digital_clock_lunar_ = nullptr;\n"
         "    struct DigitFlipState { lv_obj_t* label = nullptr; char next_value = ' '; bool switched = false; };\n"
         "    DigitFlipState digit_flip_states_[6] = {};\n"
         "    char displayed_time_[7] = {};\n"
@@ -887,6 +888,7 @@ def patch_oled_digital_clock() -> None:
         '#include "oled_display.h"\n',
         '#include "oled_display.h"\n'
         '#include "application.h"\n'
+        '#include "vietnamese_lunar_calendar.h"\n'
         '#include <cstdio>\n'
         '#include <ctime>\n'
         '#include <cstring>\n',
@@ -955,10 +957,23 @@ def patch_oled_digital_clock() -> None:
         "\n"
         "    digital_clock_date_ = lv_label_create(container_);\n"
         "    lv_obj_set_width(digital_clock_date_, LV_HOR_RES);\n"
-        "    lv_obj_set_height(digital_clock_date_, 16);\n"
+        "    lv_obj_set_height(digital_clock_date_, 8);\n"
         "    lv_obj_set_style_text_align(digital_clock_date_, LV_TEXT_ALIGN_CENTER, 0);\n"
+        "    lv_obj_set_style_text_font(digital_clock_date_, text_font, 0);\n"
+        "    lv_obj_set_style_transform_scale_x(digital_clock_date_, 128, 0);\n"
+        "    lv_obj_set_style_transform_scale_y(digital_clock_date_, 128, 0);\n"
         "    lv_label_set_text(digital_clock_date_, \"--/--/----\");\n"
         "    lv_obj_add_flag(digital_clock_date_, LV_OBJ_FLAG_HIDDEN);\n"
+        "\n"
+        "    digital_clock_lunar_ = lv_label_create(container_);\n"
+        "    lv_obj_set_width(digital_clock_lunar_, LV_HOR_RES);\n"
+        "    lv_obj_set_height(digital_clock_lunar_, 8);\n"
+        "    lv_obj_set_style_text_align(digital_clock_lunar_, LV_TEXT_ALIGN_CENTER, 0);\n"
+        "    lv_obj_set_style_text_font(digital_clock_lunar_, text_font, 0);\n"
+        "    lv_obj_set_style_transform_scale_x(digital_clock_lunar_, 128, 0);\n"
+        "    lv_obj_set_style_transform_scale_y(digital_clock_lunar_, 128, 0);\n"
+        "    lv_label_set_text(digital_clock_lunar_, \"\");\n"
+        "    lv_obj_add_flag(digital_clock_lunar_, LV_OBJ_FLAG_HIDDEN);\n"
     )
     if "digital_clock_row_ = lv_obj_create(container_)" not in oled_text:
         oled_text = oled_text.replace(setup_marker, setup_marker + clock_ui, 1)
@@ -987,7 +1002,7 @@ def patch_oled_digital_clock() -> None:
         "}\n\n"
         "void OledDisplay::UpdateStatusBar(bool update_all) {\n"
         "    LvglDisplay::UpdateStatusBar(update_all);\n"
-        "    if (height_ != 64 || digital_clock_row_ == nullptr || digital_clock_date_ == nullptr) return;\n"
+        "    if (height_ != 64 || digital_clock_row_ == nullptr || digital_clock_date_ == nullptr || digital_clock_lunar_ == nullptr) return;\n"
         "\n"
         "    const bool idle = Application::GetInstance().GetDeviceState() == kDeviceStateIdle;\n"
         "    DisplayLockGuard lock(this);\n"
@@ -1002,6 +1017,7 @@ def patch_oled_digital_clock() -> None:
         "        digital_clock_initialized_ = false;\n"
         "        lv_obj_add_flag(digital_clock_row_, LV_OBJ_FLAG_HIDDEN);\n"
         "        lv_obj_add_flag(digital_clock_date_, LV_OBJ_FLAG_HIDDEN);\n"
+        "        lv_obj_add_flag(digital_clock_lunar_, LV_OBJ_FLAG_HIDDEN);\n"
         "        if (content_ != nullptr) lv_obj_remove_flag(content_, LV_OBJ_FLAG_HIDDEN);\n"
         "        return;\n"
         "    }\n"
@@ -1010,6 +1026,7 @@ def patch_oled_digital_clock() -> None:
         "    if (content_ != nullptr) lv_obj_add_flag(content_, LV_OBJ_FLAG_HIDDEN);\n"
         "    lv_obj_remove_flag(digital_clock_row_, LV_OBJ_FLAG_HIDDEN);\n"
         "    lv_obj_remove_flag(digital_clock_date_, LV_OBJ_FLAG_HIDDEN);\n"
+        "    lv_obj_remove_flag(digital_clock_lunar_, LV_OBJ_FLAG_HIDDEN);\n"
         "\n"
         "    const time_t now = time(nullptr);\n"
         "    struct tm local_time{};\n"
@@ -1022,6 +1039,7 @@ def patch_oled_digital_clock() -> None:
         "            lv_label_set_text(digital_clock_digits_[i], placeholder);\n"
         "        }\n"
         "        lv_label_set_text(digital_clock_date_, \"CHUA DONG BO GIO\");\n"
+        "        lv_label_set_text(digital_clock_lunar_, \"\");\n"
         "        digital_clock_initialized_ = false;\n"
         "        return;\n"
         "    }\n"
@@ -1058,10 +1076,17 @@ def patch_oled_digital_clock() -> None:
         "        }\n"
         "    }\n"
         "\n"
-        "    char date_text[32];\n"
-        "    std::snprintf(date_text, sizeof(date_text), \"%02d/%02d/%04d\",\n"
-        "                  local_time.tm_mday, local_time.tm_mon + 1, local_time.tm_year + 1900);\n"
+        "    const int full_year = local_time.tm_year + 1900;\n"
+        "    const chatai_calendar::LunarDate lunar = chatai_calendar::FromSolarDate(local_time.tm_mday, local_time.tm_mon + 1, full_year);\n"
+        "    char date_text[40];\n"
+        "    std::snprintf(date_text, sizeof(date_text), \"%02d/%02d/%04d  %02d/%02d%s AL\",\n"
+        "                  local_time.tm_mday, local_time.tm_mon + 1, full_year, lunar.day, lunar.month, lunar.leap_month ? \"*\" : \"\");\n"
         "    lv_label_set_text(digital_clock_date_, date_text);\n"
+        "    char can_chi[32];\n"
+        "    chatai_calendar::FormatCanChiYear(full_year, can_chi, sizeof(can_chi));\n"
+        "    char weekday_year[48];\n"
+        "    std::snprintf(weekday_year, sizeof(weekday_year), \"%s • %s\", chatai_calendar::Weekday(local_time.tm_wday), can_chi);\n"
+        "    lv_label_set_text(digital_clock_lunar_, weekday_year);\n"
         "}\n\nbool OledDisplay::SetEmotion(const char* emotion) {",
     )
 
