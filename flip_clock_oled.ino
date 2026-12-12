@@ -39,6 +39,8 @@ struct DigitAnimation {
   bool active = false;
 };
 DigitAnimation animations[8];
+GFXcanvas1 oldGlyph(DIGIT_W, DIGIT_H);
+GFXcanvas1 newGlyph(DIGIT_W, DIGIT_H);
 char shownTime[9] = "        ";
 char shownDate[11] = "";
 bool oledReady = false;
@@ -81,13 +83,8 @@ void renderFlipCell(int index, uint32_t now) {
   const int y = TIME_Y;
   DigitAnimation& a = animations[index];
 
-  if (!a.active) {
-    drawTextCell(x, y, shownTime[index]);
-    return;
-  }
+  if (!a.active) return;
 
-  GFXcanvas1 oldGlyph(DIGIT_W, DIGIT_H);
-  GFXcanvas1 newGlyph(DIGIT_W, DIGIT_H);
   makeGlyph(a.from, oldGlyph);
   makeGlyph(a.to, newGlyph);
 
@@ -251,10 +248,12 @@ void loop() {
     bool anyActive = false;
     for (int i = 0; i < 8; ++i) {
       if (i == 2 || i == 5) continue;
-      if (animations[i].active) anyActive = true;
-      renderFlipCell(i, now);
+      if (animations[i].active) {
+        anyActive = true;
+        renderFlipCell(i, now);
+      }
     }
-    if (anyActive || lastSecond == (uint32_t)localTime.tm_sec) display.display();
+    if (anyActive) display.display();
   }
 
   delay(1);  // Yield to WiFi; animation timing remains millis()-based.
