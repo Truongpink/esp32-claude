@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 
 namespace chatai_calendar {
@@ -122,7 +123,7 @@ inline const char* Weekday(int weekday) {
     return (weekday >= 0 && weekday <= 6) ? names[weekday] : "";
 }
 
-inline void FormatCanChiYear(int year, char* output, size_t output_size) {
+inline void FormatCanChiYear(int year, char* output, std::size_t output_size) {
     static const char* can[] = {"Giáp", "Ất", "Bính", "Đinh", "Mậu", "Kỷ", "Canh", "Tân", "Nhâm", "Quý"};
     static const char* chi[] = {"Tý", "Sửu", "Dần", "Mão", "Thìn", "Tỵ", "Ngọ", "Mùi", "Thân", "Dậu", "Tuất", "Hợi"};
     std::snprintf(output, output_size, "%s %s", can[(year + 6) % 10], chi[(year + 8) % 12]);
