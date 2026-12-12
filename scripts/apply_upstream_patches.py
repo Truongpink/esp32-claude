@@ -1059,3 +1059,58 @@ def patch_oled_digital_clock() -> None:
 
 
 patch_oled_digital_clock()
+
+ 
+# ChatAI TPIOS intentionally skips XiaoZhi cloud activation/version checks,
+# which were the upstream source of server_time. Start the ESP-IDF SNTP client
+# after Wi-Fi has obtained an IP address so the OLED clock has an independent,
+# non-blocking time source. The existing one-second display tick refreshes it.
+def patch_sntp_time_sync() -> None:
+    application = UPSTREAM / "main" / "application.cc"
+
+    replace_once(
+        application,
+        '#include <esp_log.h>\\n',
+        '#include <esp_log.h>\\n'
+        '#include <esp_netif_sntp.h>\\n',
+    )
+
+    replace_once(
+        application,
+        'void Application::HandleNetworkConnectedEvent() {\\n'
+        '    ESP_LOGI(TAG, "Network connected");\\n',
+        'void Application::HandleNetworkConnectedEvent() {\\n'
+        '    ESP_LOGI(TAG, "Network connected");\\n'
+        '    static bool sntp_initialized = false;\\n'
+        '    if (!sntp_initialized) {\\n'
+        '        esp_sntp_config_t sntp_config = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");\\n'
+        '        sntp_config.wait_for_sync = false;\\n'
+        '        sntp_config.sync_cb = [](struct timeval* tv) {\\n'
+        '            if (tv != nullptr) {\\n'
+        '                ESP_LOGI(TAG, "System time synchronized via SNTP (epoch=%lld)",\\n'
+        '                         static_cast<long long>(tv->tv_sec));\\n'
+        '            }\\n'
+        '        };\\n'
+        '        const esp_err_t sntp_result = esp_netif_sntp_init(&sntp_config);\\n'
+        '        if (sntp_result == ESP_OK) {\\n'
+        '            sntp_initialized = true;\\n'
+        '            ESP_LOGI(TAG, "SNTP started after Wi-Fi connection");\\n'
+        '        } else if (sntp_result == ESP_ERR_INVALID_STATE) {\\n'
+        '            sntp_initialized = true;\\n'
+        '            const esp_err_t restart_result = esp_netif_sntp_start();\\n'
+        '            if (restart_result != ESP_OK) {\\n'
+        '                ESP_LOGW(TAG, "SNTP already initialized but restart failed: %s", esp_err_to_name(restart_result));\\n'
+        '            }\\n'
+        '        } else {\\n'
+        '            ESP_LOGE(TAG, "Failed to initialize SNTP: %s", esp_err_to_name(sntp_result));\\n'
+        '        }\\n'
+        '    } else {\\n'
+        '        const esp_err_t sntp_result = esp_netif_sntp_start();\\n'
+        '        if (sntp_result != ESP_OK) {\\n'
+        '            ESP_LOGW(TAG, "Failed to restart SNTP after Wi-Fi reconnect: %s", esp_err_to_name(sntp_result));\\n'
+        '        }\\n'
+        '    }\\n',
+    )
+
+
+patch_sntp_time_sync()
