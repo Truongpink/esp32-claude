@@ -1083,7 +1083,7 @@ def patch_oled_digital_clock() -> None:
         "                  local_time.tm_mday, local_time.tm_mon + 1, full_year, lunar.day, lunar.month, lunar.leap_month ? \"*\" : \"\");\n"
         "    lv_label_set_text(digital_clock_date_, date_text);\n"
         "    char can_chi[32];\n"
-        "    chatai_calendar::FormatCanChiYear(full_year, can_chi, sizeof(can_chi));\n"
+        "    chatai_calendar::FormatCanChiYear(lunar.year, can_chi, sizeof(can_chi));\n"
         "    char weekday_year[48];\n"
         "    std::snprintf(weekday_year, sizeof(weekday_year), \"%s • %s\", chatai_calendar::Weekday(local_time.tm_wday), can_chi);\n"
         "    lv_label_set_text(digital_clock_lunar_, weekday_year);\n"
