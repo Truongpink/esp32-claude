@@ -1072,7 +1072,8 @@ def patch_sntp_time_sync() -> None:
         application,
         '#include <esp_log.h>\n',
         '#include <esp_log.h>\n'
-        '#include <esp_netif_sntp.h>\n',
+        '#include <esp_netif_sntp.h>\n'
+        '#include <time.h>\n',
     )
 
     replace_once(
