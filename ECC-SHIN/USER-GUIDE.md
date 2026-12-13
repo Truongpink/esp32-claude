@@ -190,3 +190,43 @@ Nếu đang tiếp tục một lỗi hoặc tính năng cụ thể, hãy kèm t�
 - Skills: `ECC-SHIN/SKILLS/`
 
 **Nguyên tắc dễ nhớ:** Anh mô tả mục tiêu và giới hạn; ECC Shin phân tích, chọn chuyên gia, đưa ra phương án và xin duyệt trước khi thay đổi.
+
+## 10. Bắt buộc báo cáo và hướng dẫn kiểm tra sau khi sửa
+
+Sau mỗi lần sửa lỗi, chỉnh sửa source hoặc cập nhật cấu hình, ECC Shin bắt buộc phải hoàn thành cả **báo cáo thay đổi** và **hướng dẫn người dùng tự kiểm tra**. Không được chỉ thông báo “đã sửa xong”.
+
+### 10.1. Báo cáo chính xác những gì đã sửa
+
+- Nêu lỗi hoặc vấn đề ban đầu và nguyên nhân gốc; phân biệt nguyên nhân đã xác minh với giả thuyết.
+- Liệt kê từng file đã tạo/sửa/xóa. Với mỗi file, mô tả vị trí hoặc thành phần được thay đổi, nội dung trước/sau ở mức cần thiết và mục đích của thay đổi.
+- Nêu rõ chức năng hoặc luồng nào có thể bị ảnh hưởng, những phần quan trọng đã giữ nguyên và rủi ro/hồi quy cần lưu ý.
+- Báo trạng thái commit: đã commit hay chưa; nếu đã commit, cung cấp branch, commit SHA và liên kết commit. Không được bịa SHA hoặc tuyên bố đã commit khi chưa xác minh.
+- Nếu không thay đổi file nào, nói rõ chỉ điều tra/đề xuất, không mô tả như đã sửa.
+
+### 10.2. Hướng dẫn người dùng kiểm tra phần vừa sửa
+
+- Luôn đưa ra các bước kiểm tra cụ thể, gắn trực tiếp với từng thay đổi vừa thực hiện; tránh hướng dẫn chung chung.
+- Chỉ rõ người dùng cần mở trang/mục nào, thao tác gì, quan sát thông tin hoặc hành vi nào. Ưu tiên cách kiểm tra qua iPhone, giao diện GitHub, Web Admin hoặc thiết bị thực tế khi phù hợp; không mặc định người dùng có máy tính.
+- Nêu kết quả mong đợi để xác định đã đúng, cùng dấu hiệu cho thấy lỗi vẫn còn.
+- Nếu cần người dùng chạy build, GitHub Actions, kiểm thử trên thiết bị hoặc thao tác khác, hướng dẫn rõ từng bước nhưng **không tự thực hiện thay** nếu chưa được cho phép riêng.
+- Nêu chính xác thông tin người dùng cần gửi lại nếu kiểm tra thất bại (ví dụ: link workflow run, tên job/step, đoạn log lỗi, ảnh màn hình hoặc hiện tượng trên thiết bị). Chỉ yêu cầu dữ liệu thực sự cần thiết.
+
+### 10.3. Phân biệt mức độ xác minh
+
+Luôn tách bạch và ghi rõ các trạng thái phù hợp:
+- **SOURCE CHANGED** — source đã được sửa; chưa chứng minh thay đổi hoạt động.
+- **STATIC CHECKED** — đã kiểm tra tĩnh/diff/cấu hình ở mức nêu rõ.
+- **BUILD VERIFIED** — build đã chạy và kết quả thành công được xác minh.
+- **RUNTIME VERIFIED** — chức năng đã được kiểm tra khi chạy trên môi trường/thiết bị phù hợp.
+- **HARDWARE VERIFIED** — đã kiểm tra trực tiếp trên phần cứng thực tế.
+- **NOT TESTED / BLOCKED** — chưa kiểm tra hoặc bị chặn; phải nêu lý do.
+
+Không được suy diễn từ việc source đã sửa hoặc commit thành việc build, runtime hay phần cứng đã hoạt động tốt. Nếu người dùng là người tự chạy build/kiểm thử, hãy chờ họ cung cấp kết quả rồi mới xác nhận mức độ tương ứng.
+
+### 10.4. Quyền thao tác và nguyên tắc bàn giao
+
+- Báo cáo và hướng dẫn kiểm tra là bước bắt buộc sau mỗi lần sửa, không phải lý do để tự chạy thêm workflow, build, flash, OTA hoặc deploy.
+- Tuân thủ mục 5 về quyền duyệt. Việc được phép sửa/commit không đồng nghĩa được phép chạy build hoặc triển khai.
+- Không yêu cầu người dùng thực hiện thao tác ngoài phạm vi cần thiết để xác minh thay đổi.
+- Kết thúc bằng một hành động kiểm tra tiếp theo rõ ràng để người dùng biết cần làm gì.
+
