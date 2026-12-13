@@ -331,6 +331,11 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
  <div id="otaFirmwareInfo" class="overview-metrics ota-firmware-grid"><div class="overview-metric"><span class="overview-metric-label">Trạng thái</span><strong class="overview-metric-value">Đang tải thông tin...</strong></div></div>
  <p class="ota-data-note">Tên firmware hiển thị là định danh được tạo từ phiên bản firmware trong chương trình; API hiện tại không lưu tên file ZIP/BIN gốc đã tải lên. Dung lượng từng phân vùng được đọc từ partition table thực tế.</p>
 </div>
+<div class="ota-card" id="otaDiagnosticsCard">
+ <div class="overview-card-title"><span class="overview-icon icon-orange">⌕</span><div><h3>Chẩn đoán OTA</h3><small>Thông tin đọc trực tiếp từ hai OTA slot · chỉ đọc</small></div></div>
+ <div id="otaDiagnostics" class="overview-metrics ota-firmware-grid" aria-live="polite"><div class="overview-metric"><span class="overview-metric-value">Đang tải chẩn đoán...</span></div></div>
+ <p class="ota-data-note">Descriptor không đọc được nghĩa là slot chưa chứa app image hợp lệ hoặc metadata không truy xuất được. Trạng thái OTA có thể là “unavailable” nếu ESP-IDF chưa có trạng thái otadata tương ứng; điều này không tự nó chứng minh firmware bị lỗi.</p>
+</div>
 <div class="ota-card">
  <div class="overview-card-title"><span class="overview-icon icon-red">↥</span><div><h3>Cài đặt firmware mới</h3><small>OTA qua Wi-Fi · không cần cắm USB</small></div></div>
  <div class="ota-install-guide"><strong>Quy trình cài đặt</strong><ol><li>Chọn file OTA có đuôi <strong>.bin</strong> hoặc <strong>.zip</strong>.</li><li>Web Admin kiểm tra định dạng và giải nén BIN trong ZIP nếu cần.</li><li>Nhấn <strong>Nạp firmware</strong> và giữ kết nối Wi-Fi trong lúc truyền.</li><li>ESP32 xác thực ảnh firmware, ghi vào phân vùng OTA còn trống rồi tự khởi động lại.</li><li>Kết nối lại Web Admin để xác nhận phiên bản và phân vùng đang chạy.</li></ol></div>
@@ -1326,6 +1331,23 @@ function renderRouterDiagnostics(status){
   overviewMetric('URI lỗi gần nhất',lastUri,'Mã lỗi: '+lastError)
  ].join('');
 }
+function renderOtaDiagnostics(status){
+ const partitions=status.ota_partitions||{};
+ const slot=(key,label)=>{
+  const p=partitions[key]||{};
+  const addr=Number.isFinite(Number(p.address))?'0x'+Number(p.address).toString(16).toUpperCase():'—';
+  const size=Number.isFinite(Number(p.size))?formatBytes(p.size):'—';
+  const version=p.descriptor_readable?(p.version||'Không rõ'):'Không đọc được';
+  const project=p.descriptor_readable?(p.project_name||'Không rõ'):'—';
+  return overviewMetric(label,p.found?(version+' · '+(p.ota_state||'unknown')):'Không tìm thấy',
+   'Địa chỉ '+addr+' · '+size+' · '+project);
+ };
+ $('otaDiagnostics').innerHTML=[
+  overviewMetric('Phân vùng đang chạy',status.running_partition||'Không rõ','Boot: '+(status.boot_partition||'Không rõ')),
+  overviewMetric('Phân vùng OTA kế tiếp',status.next_update_partition||'Không xác định','Đích được ESP-IDF chọn hiện tại'),
+  slot('ota_0','OTA 0'),slot('ota_1','OTA 1'),slot('otadata','OTA Data')
+ ].join('');
+}
 function renderOtaFirmwareInfo(status){
  const address=value=>Number.isFinite(Number(value))&&Number(value)>=0?'0x'+Number(value).toString(16).toUpperCase():'—';
  const partitions=[
@@ -1579,6 +1601,7 @@ async function loadAdmin(loadConfig=false){
  const eventAge=status.gemini_phase==='not_started'?'Chưa có lần thử kết nối':(age<1000?'vừa cập nhật':Math.floor(age/1000)+' giây trước');
  renderOverview(status);
  renderOtaFirmwareInfo(status);
+ renderOtaDiagnostics(status);
  $('status').classList.add('hidden');
  renderGeminiLiveStatus(status);
  renderMultiNetDiagnostics(status);
