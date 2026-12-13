@@ -1098,71 +1098,71 @@ def patch_oled_digital_clock() -> None:
 patch_oled_digital_clock()
 
 
-# ChatAI TPIOS intentionally skips XiaoZhi cloud activation/version checks,
-# which were the upstream source of server_time. Start the ESP-IDF SNTP client
-# after Wi-Fi has obtained an IP address so the OLED clock has an independent,
-# non-blocking time source. The existing one-second display tick refreshes it.
+# Set the ESP-IDF application descriptor version from the same value used
+# for the OTA filename and release. SystemInfo::GetUserAgent() and Web Admin
+# read esp_app_desc->version, which comes from PROJECT_VER (not a component
+# compile definition). Keep this synchronized with firmware-version.txt.
+root_cmake = UPSTREAM / "CMakeLists.txt"
+replace_once(
+    root_cmake,
+    'set(PROJECT_VER "2.6.0")\\nproject(xiaozhi)\\n',
+    'if(NOT DEFINED CHATAI_FIRMWARE_VERSION OR CHATAI_FIRMWARE_VERSION STREQUAL "")\\n'
+    '    message(FATAL_ERROR "CHATAI_FIRMWARE_VERSION must be provided by the firmware workflow")\\n'
+    'endif()\\n'
+    'set(PROJECT_VER "${CHATAI_FIRMWARE_VERSION}")\\n'
+    'project(xiaozhi)\\n',
+)
+
+
+# Let esp_netif_sntp_init start the SNTP client using its default start=true.
+# Avoid initializing it stopped and depending on a second start call. The
+# client remains active across Wi-Fi reconnects and periodically resynchronizes.
 def patch_sntp_time_sync() -> None:
     application = UPSTREAM / "main" / "application.cc"
 
     replace_once(
         application,
-        '#include <esp_log.h>\n',
-        '#include <esp_log.h>\n'
-        '#include <esp_netif_sntp.h>\n'
-        '#include <time.h>\n',
+        '#include <esp_log.h>\\n',
+        '#include <esp_log.h>\\n'
+        '#include <esp_netif_sntp.h>\\n'
+        '#include <time.h>\\n',
     )
 
     replace_once(
         application,
-        'void Application::HandleNetworkConnectedEvent() {\n'
-        '    ESP_LOGI(TAG, "Network connected");\n',
-        'void Application::HandleNetworkConnectedEvent() {\n'
-        '    ESP_LOGI(TAG, "Network connected");\n'
-        '    static bool sntp_initialized = false;\n'
-        '    static bool sntp_started = false;\n'
-        '    if (!sntp_initialized) {\n'
-        '        esp_sntp_config_t sntp_config = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");\n'
-        '        sntp_config.start = false;  // Start explicitly after initialization.\n'
-        '        sntp_config.wait_for_sync = false;\n'
-        '        sntp_config.sync_cb = [](struct timeval* tv) {\n'
-        '            if (tv == nullptr) return;\n'
-        '            const time_t synced_epoch = time(nullptr);\n'
-        '            struct tm local_time{};\n'
-        '            if (localtime_r(&synced_epoch, &local_time) == nullptr || local_time.tm_year < 125) {\n'
-        '                ESP_LOGE(TAG, "SNTP callback fired but system clock is still invalid (epoch=%lld)",\n'
-        '                         static_cast<long long>(synced_epoch));\n'
-        '                return;\n'
-        '            }\n'
-        '            ESP_LOGI(TAG, "System time synchronized via SNTP (epoch=%lld, ICT=%04d-%02d-%02d %02d:%02d:%02d)",\n'
-        '                     static_cast<long long>(tv->tv_sec), local_time.tm_year + 1900,\n'
-        '                     local_time.tm_mon + 1, local_time.tm_mday, local_time.tm_hour,\n'
-        '                     local_time.tm_min, local_time.tm_sec);\n'
-        '            auto display = Board::GetInstance().GetDisplay();\n'
-        '            if (display) display->UpdateStatusBar(true);\n'
-        '        };\n'
-        '        const esp_err_t init_result = esp_netif_sntp_init(&sntp_config);\n'
-        '        if (init_result == ESP_OK || init_result == ESP_ERR_INVALID_STATE) {\n'
-        '            sntp_initialized = true;\n'
-        '            if (init_result == ESP_ERR_INVALID_STATE) {\n'
-        '                ESP_LOGW(TAG, "SNTP was already initialized; reusing the existing client");\n'
-        '            }\n'
-        '        } else {\n'
-        '            ESP_LOGE(TAG, "SNTP initialization failed: %s (%d)",\n'
-        '                     esp_err_to_name(init_result), static_cast<int>(init_result));\n'
-        '            return;\n'
-        '        }\n'
-        '    }\n'
-        '    if (!sntp_started) {\n'
-        '        const esp_err_t start_result = esp_netif_sntp_start();\n'
-        '        if (start_result == ESP_OK) {\n'
-        '            sntp_started = true;\n'
-        '            ESP_LOGI(TAG, "SNTP client started (pool.ntp.org)");\n'
-        '        } else {\n'
-        '            ESP_LOGE(TAG, "SNTP start failed: %s (%d); will retry after next Wi-Fi connection",\n'
-        '                     esp_err_to_name(start_result), static_cast<int>(start_result));\n'
-        '        }\n'
-        '    }\n',
+        'void Application::HandleNetworkConnectedEvent() {\\n'
+        '    ESP_LOGI(TAG, "Network connected");\\n',
+        'void Application::HandleNetworkConnectedEvent() {\\n'
+        '    ESP_LOGI(TAG, "Network connected");\\n'
+        '    static bool sntp_initialized = false;\\n'
+        '    if (!sntp_initialized) {\\n'
+        '        esp_sntp_config_t sntp_config = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");\\n'
+        '        sntp_config.wait_for_sync = false;\\n'
+        '        sntp_config.sync_cb = [](struct timeval* tv) {\\n'
+        '            if (tv == nullptr) return;\\n'
+        '            const time_t synced_epoch = time(nullptr);\\n'
+        '            struct tm local_time{};\\n'
+        '            if (localtime_r(&synced_epoch, &local_time) == nullptr || local_time.tm_year < 125) {\\n'
+        '                ESP_LOGE(TAG, "SNTP callback fired but system clock is invalid (epoch=%lld)", static_cast<long long>(synced_epoch));\\n'
+        '                return;\\n'
+        '            }\\n'
+        '            ESP_LOGI(TAG, "System time synchronized via SNTP (ICT=%04d-%02d-%02d %02d:%02d:%02d)",\\n'
+        '                     local_time.tm_year + 1900, local_time.tm_mon + 1, local_time.tm_mday,\\n'
+        '                     local_time.tm_hour, local_time.tm_min, local_time.tm_sec);\\n'
+        '            auto display = Board::GetInstance().GetDisplay();\\n'
+        '            if (display) display->UpdateStatusBar(true);\\n'
+        '        };\\n'
+        '        const esp_err_t init_result = esp_netif_sntp_init(&sntp_config);\\n'
+        '        if (init_result == ESP_OK) {\\n'
+        '            sntp_initialized = true;\\n'
+        '            ESP_LOGI(TAG, "SNTP initialized and started (pool.ntp.org)");\\n'
+        '        } else if (init_result == ESP_ERR_INVALID_STATE) {\\n'
+        '            sntp_initialized = true;\\n'
+        '            ESP_LOGW(TAG, "SNTP was already initialized; reusing existing client");\\n'
+        '        } else {\\n'
+        '            ESP_LOGE(TAG, "SNTP initialization failed: %s (%d)", esp_err_to_name(init_result), static_cast<int>(init_result));\\n'
+        '        }\\n'
+        '    }\\n',
     )
 
 
