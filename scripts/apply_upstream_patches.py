@@ -882,8 +882,6 @@ def patch_oled_digital_clock() -> None:
         "    lv_obj_t* digital_clock_digits_[6] = {};\n"
         "    lv_obj_t* digital_clock_date_ = nullptr;\n"
         "    lv_obj_t* digital_clock_date_parts_[4] = {};\n"
-        "    struct DigitFlipState { lv_obj_t* label = nullptr; char next_value = ' '; bool switched = false; };\n"
-        "    DigitFlipState digit_flip_states_[6] = {};\n"
         "    char displayed_time_[7] = {};\n"
         "    bool digital_clock_initialized_ = false;\n",
     )
@@ -892,7 +890,6 @@ def patch_oled_digital_clock() -> None:
         "    virtual void SetupUI() override;\n",
         "    virtual void SetupUI() override;\n"
         "    virtual void UpdateStatusBar(bool update_all = false) override;\n"
-        "    static void AnimateDigitFlip(void* var, int32_t value);\n",
     )
     replace_once(
         oled_source,
@@ -974,7 +971,6 @@ def patch_oled_digital_clock() -> None:
         "        lv_obj_set_style_transform_scale_x(digital_clock_digits_[i], 358, 0);\n"
         "        lv_obj_set_style_transform_scale_y(digital_clock_digits_[i], 512, 0);\n"
         "        lv_label_set_text(digital_clock_digits_[i], \"0\");\n"
-        "        digit_flip_states_[i].label = digital_clock_digits_[i];\n"
         "    }\n"
         "    lv_obj_add_flag(digital_clock_row_, LV_OBJ_FLAG_HIDDEN);\n"
         "\n"
@@ -1011,24 +1007,7 @@ def patch_oled_digital_clock() -> None:
     replace_once(
         oled_source,
         "bool OledDisplay::SetEmotion(const char* emotion) {",
-        "void OledDisplay::AnimateDigitFlip(void* var, int32_t value) {\n"
-        "    auto* state = static_cast<DigitFlipState*>(var);\n"
-        "    if (state == nullptr || state->label == nullptr) return;\n"
-        "    int32_t scale = 0;\n"
-        "    if (value < 512) {\n"
-        "        scale = 512 - value;\n"
-        "    } else {\n"
-        "        if (!state->switched) {\n"
-        "            char digit[2] = {state->next_value, '\\0'};\n"
-        "            lv_label_set_text(state->label, digit);\n"
-        "            state->switched = true;\n"
-        "        }\n"
-        "        scale = value - 512;\n"
-        "    }\n"
-        "    if (scale < 0) scale = 0;\n"
-        "    if (scale > 512) scale = 512;\n"
-        "    lv_obj_set_style_transform_scale_y(state->label, scale, 0);\n"
-        "}\n\n"
+        "void OledDisplay::UpdateStatusBar(bool update_all) {\n"
         "void OledDisplay::UpdateStatusBar(bool update_all) {\n"
         "    LvglDisplay::UpdateStatusBar(update_all);\n"
         "    if (height_ != 64 || digital_clock_row_ == nullptr || digital_clock_date_ == nullptr) return;\n"
@@ -1039,8 +1018,6 @@ def patch_oled_digital_clock() -> None:
         "    if (!idle) {\n"
         "        if (status_label_ != nullptr && (notification_label_ == nullptr || lv_obj_has_flag(notification_label_, LV_OBJ_FLAG_HIDDEN))) lv_obj_remove_flag(status_label_, LV_OBJ_FLAG_HIDDEN);\n"
         "        for (int i = 0; i < 6; ++i) {\n"
-        "            lv_anim_delete(&digit_flip_states_[i], AnimateDigitFlip);\n"
-        "            digit_flip_states_[i].switched = false;\n"
         "            lv_obj_set_style_transform_scale_y(digital_clock_digits_[i], 512, 0);\n"
         "        }\n"
         "        digital_clock_initialized_ = false;\n"
@@ -1059,8 +1036,6 @@ def patch_oled_digital_clock() -> None:
         "    struct tm local_time{};\n"
         "    if (localtime_r(&now, &local_time) == nullptr || local_time.tm_year < 125) {\n"
         "        for (int i = 0; i < 6; ++i) {\n"
-        "            lv_anim_delete(&digit_flip_states_[i], AnimateDigitFlip);\n"
-        "            digit_flip_states_[i].switched = false;\n"
         "            lv_obj_set_style_transform_scale_y(digital_clock_digits_[i], 512, 0);\n"
         "            const char* placeholder = \"0\";\n"
         "            lv_label_set_text(digital_clock_digits_[i], placeholder);\n"
@@ -1075,8 +1050,6 @@ def patch_oled_digital_clock() -> None:
         "                  local_time.tm_hour, local_time.tm_min, local_time.tm_sec);\n"
         "    if (!digital_clock_initialized_) {\n"
         "        for (int i = 0; i < 6; ++i) {\n"
-        "            lv_anim_delete(&digit_flip_states_[i], AnimateDigitFlip);\n"
-        "            digit_flip_states_[i].switched = false;\n"
         "            lv_obj_set_style_transform_scale_y(digital_clock_digits_[i], 512, 0);\n"
         "            char digit[2] = {current_time[i], '\\0'};\n"
         "            lv_label_set_text(digital_clock_digits_[i], digit);\n"
@@ -1086,18 +1059,8 @@ def patch_oled_digital_clock() -> None:
         "    } else {\n"
         "        for (int i = 0; i < 6; ++i) {\n"
         "            if (current_time[i] == displayed_time_[i]) continue;\n"
-        "            auto& state = digit_flip_states_[i];\n"
-        "            lv_anim_delete(&state, AnimateDigitFlip);\n"
-        "            state.next_value = current_time[i];\n"
-        "            state.switched = false;\n"
-        "            lv_anim_t animation;\n"
-        "            lv_anim_init(&animation);\n"
-        "            lv_anim_set_var(&animation, &state);\n"
-        "            lv_anim_set_exec_cb(&animation, AnimateDigitFlip);\n"
-        "            lv_anim_set_values(&animation, 0, 1024);\n"
-        "            lv_anim_set_duration(&animation, 260);\n"
-        "            lv_anim_set_path_cb(&animation, lv_anim_path_linear);\n"
-        "            lv_anim_start(&animation);\n"
+        "            char digit[2] = {current_time[i], '\\0'};\n"
+        "            lv_label_set_text(digital_clock_digits_[i], digit);\n"
         "            displayed_time_[i] = current_time[i];\n"
         "        }\n"
         "    }\n"
@@ -1169,8 +1132,7 @@ def patch_sntp_time_sync() -> None:
         '            ESP_LOGI(TAG, "System time synchronized via SNTP (ICT=%04d-%02d-%02d %02d:%02d:%02d)",\n'
         '                     local_time.tm_year + 1900, local_time.tm_mon + 1, local_time.tm_mday,\n'
         '                     local_time.tm_hour, local_time.tm_min, local_time.tm_sec);\n'
-        '            auto display = Board::GetInstance().GetDisplay();\n'
-        '            if (display) display->UpdateStatusBar(true);\n'
+        '            ESP_LOGI(TAG, "SNTP callback completed; OLED refresh remains on the application event path");\n'
         '        };\n'
         '        const esp_err_t init_result = esp_netif_sntp_init(&sntp_config);\n'
         '        if (init_result == ESP_OK) {\n'
