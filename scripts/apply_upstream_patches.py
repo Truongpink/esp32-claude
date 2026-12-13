@@ -1102,7 +1102,7 @@ def patch_oled_digital_clock() -> None:
         "        }\n"
         "    }\n"
         "\n"
-        "    char year_text[5], month_text[3], day_text[3], weekday_text[4];\n"
+        "    char year_text[12], month_text[12], day_text[12], weekday_text[16];\n"
         "    std::snprintf(year_text, sizeof(year_text), \"%04d\", local_time.tm_year + 1900);\n"
         "    std::snprintf(month_text, sizeof(month_text), \"%02d\", local_time.tm_mon + 1);\n"
         "    std::snprintf(day_text, sizeof(day_text), \"%02d\", local_time.tm_mday);\n"
