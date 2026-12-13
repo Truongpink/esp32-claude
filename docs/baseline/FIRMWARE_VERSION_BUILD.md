@@ -1,38 +1,48 @@
 # Firmware Version and Build
 
-## Version source
+## Current build evidence — 2026-12-13
 
-Repository file `firmware-version.txt` contains `15` at audit HEAD. The workflow reads the current integer, increments it, commits the reservation to `main`, and uses the reserved value for the application build and artifacts.
+- Workflow: `.github/workflows/build-firmware.yml` (manual `workflow_dispatch`).
+- Latest successful run: #144, run ID `49070551901`.
+- Run source commit: `4db5ef7d032d73bd7d1adfe269ffedead7d78dd6`.
+- Version reservation commit: `4aac988fc1cf2c4474ff6ba4a9e49f11791b7595` (parent is the run source commit; only `firmware-version.txt` changes from 105 to 106).
+- Reserved firmware version: `106`.
+- Build: ESP-IDF v6.1, ESP32-S3; all build, packaging, artifact-upload and Release-publish steps succeeded.
+- Actions artifact: `chatai-tpios-106`, 2,893,770 bytes; SHA-256 `0df0760573a0269fbc6785e2a4094adb2b5b964269add4d9e25f8b99c98eba3e`.
+- Release: [ChatAI TPIOS 106](https://github.com/Truongpink/esp32-claude/releases/tag/chatai-tpios-106).
+- Release asset: `chatai-tpios-106.zip`, 2,893,754 bytes; contains exactly one application-only BIN, `chatai-tpios-106.bin`.
 
-## Current version 15 evidence
+## Why the device can still report firmware 102
 
-- Workflow: Build ChatAI TPIOS firmware.
-- Run number: #53.
-- Run ID: `46613235905`.
-- Source commit dispatched: `57db02071583a2410234a2c9ea735d9d13fd6740`.
-- Automatic reservation commit / current HEAD: `3424758914a813127acbfadd0893cb4461343398`.
-- Build: ESP-IDF v6.1, target ESP32-S3, successful.
-- Artifact: `chatai-tpios-15`, 2,473,176 bytes.
-- SHA-256: `3a07a0273d79b4ebaef24fa2b648d7a18f780c9726bfdcec0504b0dd8e2f3c16`.
-- Release ZIP packaging and publish steps succeeded.
+The device's Web Admin status supplied on 2026-12-13 reports firmware `102`, file `chatai-tpios-102.bin`, running partition `ota_1`, and OTA status valid. That is the firmware currently running on the board; it is not changed when a GitHub Actions build or Release is published.
 
-The workflow reserves the next version before build. A failed build can therefore leave the counter incremented; this is intentional reservation behavior and must not be misread as a successfully installed release.
+Firmware 102 corresponds to successful workflow run #140 (run ID `48994349913`), whose source commit was `6c31b4e4ff63a75ce01a285c83a2ddafb212b519`. Firmware 106 was built later by run #144 from `4db5ef7d032d73bd7d1adfe269ffedead7d78dd6`. Therefore the board is still running the older 102 image and has not yet booted the 106 image.
 
-## Workflow contract
+The 102 source already contained an earlier flip-clock implementation, but it predates later OLED geometry and monochrome-rendering corrections. The 106 source includes the current corrected patch. A successful build or published Release does not install itself on the ESP32.
 
-- Manual dispatch only (`workflow_dispatch`).
-- Checks out `main`.
-- Reserves/commits next integer version.
-- Fetches pinned XiaoZhi source and applies overlay.
-- Builds with ESP-IDF 6.1.
-- Copies application `xiaozhi.bin` to versioned BIN.
-- Creates ZIP containing exactly that one BIN.
-- Uploads Actions artifact and publishes GitHub Release.
+## Version source and build contract
+
+- `firmware-version.txt` stores the last reserved integer. It is currently `106`.
+- Workflow reserves the next integer before building and commits that reservation to `main`.
+- The same reserved value is passed as `CHATAI_FIRMWARE_VERSION` to ESP-IDF.
+- `scripts/apply_upstream_patches.py` sets the pinned upstream root `PROJECT_VER` from that value. This controls `esp_app_desc->version`.
+- The main component receives the same compile definition for Web Admin's `firmware_version` and `firmware_file` fields.
+- The workflow names the BIN, Actions artifact and Release using the same reserved value.
+
+A failed build can leave the counter incremented because the version is reserved first. This is intentional and must not be interpreted as a successfully built or installed release.
 
 ## Version terminology
 
 - Git commit SHA identifies source.
-- Firmware version identifies release/build metadata.
-- Artifact name identifies downloadable package.
-- Device JSON identifies the firmware actually running.
+- Firmware version identifies build/application metadata.
+- Artifact and Release identify downloadable packages.
+- Device Web Admin JSON identifies the firmware actually running and its active partition.
 These values are related but not interchangeable. Record all four when validating a release.
+
+## Manual OTA verification
+
+1. Download the ZIP from the Release link above; it contains exactly one application-only BIN.
+2. Upload the ZIP through the device Web Admin OTA page (the page extracts the BIN in the browser).
+3. Wait for the device to reboot and reconnect.
+4. Re-open Web Admin and verify firmware `106`, file `chatai-tpios-106.bin`, and the new running OTA partition.
+5. Treat the upgrade as complete only after the device reports 106 after reboot. A successful upload response alone is not proof that the new image booted.
