@@ -32,7 +32,8 @@ Do not mark the requested final layout as fully implemented/verified unless curr
 - First calendar line: Gregorian date plus Vietnamese lunar day/month. A trailing `*` marks a leap lunar month.
 - Second calendar line: Vietnamese weekday plus the lunar-year Can Chi name.
 - Lunar conversion uses the Vietnam UTC+7 timezone and the standard new-moon / solar-longitude method, including leap-month detection.
-- Existing SNTP client, one-second status update path, Wi-Fi/battery status icons, audio, buttons, Web Admin and OTA code are not intentionally changed.
+- Existing one-second OLED update path, Wi-Fi/battery status icons, audio, buttons and OTA partition/update flow remain unchanged. SNTP initialization now uses the ESP-IDF default auto-start configuration rather than setting `start=false` and making a second explicit start call.
+- Firmware version metadata is now sourced from `CHATAI_FIRMWARE_VERSION` via the root ESP-IDF `PROJECT_VER`, so `esp_app_desc->version` matches the OTA filename/release version. The previous component-only compile definition did not update the application descriptor used by `SystemInfo::GetUserAgent()`.
 
 ### Verification status
 
