@@ -2941,7 +2941,7 @@ esp_err_t OtaUploadHandler(httpd_req_t* req) {
     SetOtaDiagnosticText(diagnostic.project_name, sizeof(diagnostic.project_name), image_desc.project_name);
     diagnostic.bytes_written = static_cast<uint32_t>(written);
     if (!expected_version.empty() && expected_version != diagnostic.image_version) {
-        const std::string mismatch = "BIN descriptor version " + diagnostic.image_version +
+        const std::string mismatch = std::string("BIN descriptor version ") + diagnostic.image_version +
             " does not match filename version " + expected_version;
         SetOtaDiagnosticText(diagnostic.status, sizeof(diagnostic.status), "version_mismatch");
         SetOtaDiagnosticText(diagnostic.stage, sizeof(diagnostic.stage), "descriptor_check");
