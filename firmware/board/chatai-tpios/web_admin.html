@@ -1337,6 +1337,7 @@ function renderOtaDiagnostics(status){
   const p=partitions[key]||{};
   const addr=Number.isFinite(Number(p.address))?'0x'+Number(p.address).toString(16).toUpperCase():'—';
   const size=Number.isFinite(Number(p.size))?formatBytes(p.size):'—';
+  if(key==='otadata')return overviewMetric(label,p.found?'Có mặt':'Không tìm thấy','Địa chỉ '+addr+' · '+size+' · metadata chọn OTA slot');
   const version=p.descriptor_readable?(p.version||'Không rõ'):'Không đọc được';
   const project=p.descriptor_readable?(p.project_name||'Không rõ'):'—';
   return overviewMetric(label,p.found?(version+' · '+(p.ota_state||'unknown')):'Không tìm thấy',
