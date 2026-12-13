@@ -547,6 +547,30 @@ const char* OtaStateName(const esp_partition_t* partition) {
     }
 }
 
+
+// OTA diagnostics are strictly read-only: inspect partition metadata and app descriptors only.
+void AddOtaPartitionDiagnostic(cJSON* parent, const char* key, const esp_partition_t* partition) {
+    if (parent == nullptr || key == nullptr) return;
+    cJSON* item = cJSON_CreateObject();
+    if (item == nullptr) return;
+    cJSON_AddBoolToObject(item, "found", partition != nullptr);
+    if (partition != nullptr) {
+        cJSON_AddStringToObject(item, "label", partition->label);
+        cJSON_AddNumberToObject(item, "address", static_cast<double>(partition->address));
+        cJSON_AddNumberToObject(item, "size", static_cast<double>(partition->size));
+        cJSON_AddStringToObject(item, "ota_state", OtaStateName(partition));
+        esp_app_desc_t description{};
+        const bool descriptor_readable =
+            esp_ota_get_partition_description(partition, &description) == ESP_OK;
+        cJSON_AddBoolToObject(item, "descriptor_readable", descriptor_readable);
+        if (descriptor_readable) {
+            cJSON_AddStringToObject(item, "version", description.version);
+            cJSON_AddStringToObject(item, "project_name", description.project_name);
+        }
+    }
+    cJSON_AddItemToObject(parent, key, item);
+}
+
 esp_err_t IndexHandler(httpd_req_t* req) {
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
@@ -652,6 +676,22 @@ esp_err_t StatusHandler(httpd_req_t* req) {
     cJSON_AddStringToObject(root, "running_partition", running ? running->label : "unknown");
     cJSON_AddStringToObject(root, "boot_partition", boot ? boot->label : "unknown");
     cJSON_AddStringToObject(root, "ota_state", OtaStateName(running));
+    const esp_partition_t* ota0 = esp_partition_find_first(
+        ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, "ota_0");
+    const esp_partition_t* ota1 = esp_partition_find_first(
+        ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, "ota_1");
+    const esp_partition_t* otadata = esp_partition_find_first(
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_OTA, "otadata");
+    const esp_partition_t* next_update = esp_ota_get_next_update_partition(nullptr);
+    cJSON_AddStringToObject(root, "next_update_partition",
+                            next_update ? next_update->label : "unknown");
+    cJSON* ota_partitions = cJSON_CreateObject();
+    if (ota_partitions != nullptr) {
+        AddOtaPartitionDiagnostic(ota_partitions, "ota_0", ota0);
+        AddOtaPartitionDiagnostic(ota_partitions, "ota_1", ota1);
+        AddOtaPartitionDiagnostic(ota_partitions, "otadata", otadata);
+        cJSON_AddItemToObject(root, "ota_partitions", ota_partitions);
+    }
     cJSON_AddBoolToObject(root, "enabled", settings.GetBool("enabled", false));
     cJSON_AddBoolToObject(root, "key_configured", !settings.GetString("api_key").empty());
     const GeminiRuntimeStatus gemini = WebAdminServer::GetGeminiRuntimeStatus();
