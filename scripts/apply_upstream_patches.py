@@ -1082,7 +1082,7 @@ def patch_oled_digital_clock() -> None:
         "        std::memcpy(displayed_time_, current_time, sizeof(displayed_time_));\n"
         "        digital_clock_initialized_ = true;\n"
         "    } else {\n"
-        "        for (int i = 0; i < 8; ++i) {\n"
+        "        for (int i = 0; i < 6; ++i) {\n"
         "            if (current_time[i] == displayed_time_[i]) continue;\n"
         "            auto& state = digit_flip_states_[i];\n"
         "            lv_anim_delete(&state, AnimateDigitFlip);\n"
