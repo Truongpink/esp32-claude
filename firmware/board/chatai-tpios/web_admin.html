@@ -1351,16 +1351,18 @@ function renderOtaDiagnostics(status){
 }
 function renderOtaFirmwareInfo(status){
  const address=value=>Number.isFinite(Number(value))&&Number(value)>=0?'0x'+Number(value).toString(16).toUpperCase():'—';
- const partitions=[
-  'OTA 0: '+formatBytes(status.ota0_partition_size)+' · '+address(status.ota0_partition_address),
-  'OTA 1: '+formatBytes(status.ota1_partition_size)+' · '+address(status.ota1_partition_address),
-  'OTA Data: '+formatBytes(status.otadata_partition_size)+' · '+address(status.otadata_partition_address)
+ const partitions=status.ota_partitions||{};
+ const describe=key=>{const p=partitions[key]||{};return (p.found?formatBytes(p.size):'—')+' · '+address(p.address);};
+ const partitionsText=[
+  'OTA 0: '+describe('ota_0'),
+  'OTA 1: '+describe('ota_1'),
+  'OTA Data: '+describe('otadata')
  ].join('  |  ');
  $('otaFirmwareInfo').innerHTML=[
   overviewMetric('Firmware',status.firmware_version||'Chưa có dữ liệu',status.firmware_file||'Chưa có định danh'),
   overviewMetric('Phân vùng',status.running_partition||'Chưa xác định','Đang chạy · Boot: '+(status.boot_partition||'Chưa xác định')),
   overviewMetric('Trạng thái OTA',status.ota_state||'Chưa có dữ liệu'),
-  overviewMetric('Dung lượng phân vùng',partitions,'Đọc trực tiếp từ partition table')
+  overviewMetric('Dung lượng phân vùng',partitionsText,'Đọc trực tiếp từ partition table')
  ].join('');
 }
 let audioControlRevision=0,audioDraftDirty=false,audioSaveInFlight=false;
