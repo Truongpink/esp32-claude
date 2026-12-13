@@ -25,9 +25,10 @@ Do not mark the requested final layout as fully implemented/verified unless curr
 ## Flip-clock reference implementation — source updated 2026-12-13
 
 - Reference: `IMG_0423.jpeg` in the repository. Layout uses six large digit cells grouped as HH / MM / SS, with a visible gap between groups.
-- Clock labels now explicitly inherit the selected Noto Sans 14px font and scale it to a 30px-tall digit presentation. Horizontal scale is 1.5×; vertical full scale is 480/256. Flip animation now collapses/expands against that same 480 scale.
+- Six digit labels use compact 13×18px layout boxes with the existing Noto Sans 14px font. The glyph/tile presentation scales horizontally to 1.25× and vertically to 1.75× (448/256), keeping the six cells and HH / MM / SS group gaps within the 128px display width. Flip animation collapses/expands against the same 448 scale (0→896).
 - This deliberately reuses the existing 1bpp Noto Sans font instead of linking the 30px 4bpp font asset, avoiding an approximately 1.46 MB font object that could consume OTA application-partition headroom.
-- The 128×64 idle layout reserves 16px for the top status row, 30px for the six-digit clock, and 8px each for two compact calendar lines (62px total).
+- The 128×64 idle layout reserves 16px for the top status row, 30px for the six-digit clock row, and 8px each for two compact calendar lines (62px total). Calendar text uses 0.5× scaling so it remains small but more legible than the previous 0.3125× setting.
+- The SSD1306 is monochrome: the flip tiles use a solid white fill with black digits for maximum contrast. A true green tile cannot be produced on this hardware.
 - First calendar line: Gregorian date plus Vietnamese lunar day/month. A trailing `*` marks a leap lunar month.
 - Second calendar line: Vietnamese weekday plus the lunar-year Can Chi name.
 - Lunar conversion uses the Vietnam UTC+7 timezone and the standard new-moon / solar-longitude method, including leap-month detection.
