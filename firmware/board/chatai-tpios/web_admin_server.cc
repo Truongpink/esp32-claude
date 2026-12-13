@@ -558,14 +558,16 @@ void AddOtaPartitionDiagnostic(cJSON* parent, const char* key, const esp_partiti
         cJSON_AddStringToObject(item, "label", partition->label);
         cJSON_AddNumberToObject(item, "address", static_cast<double>(partition->address));
         cJSON_AddNumberToObject(item, "size", static_cast<double>(partition->size));
-        cJSON_AddStringToObject(item, "ota_state", OtaStateName(partition));
-        esp_app_desc_t description{};
-        const bool descriptor_readable =
-            esp_ota_get_partition_description(partition, &description) == ESP_OK;
-        cJSON_AddBoolToObject(item, "descriptor_readable", descriptor_readable);
-        if (descriptor_readable) {
-            cJSON_AddStringToObject(item, "version", description.version);
-            cJSON_AddStringToObject(item, "project_name", description.project_name);
+        if (partition->type == ESP_PARTITION_TYPE_APP) {
+            cJSON_AddStringToObject(item, "ota_state", OtaStateName(partition));
+            esp_app_desc_t description{};
+            const bool descriptor_readable =
+                esp_ota_get_partition_description(partition, &description) == ESP_OK;
+            cJSON_AddBoolToObject(item, "descriptor_readable", descriptor_readable);
+            if (descriptor_readable) {
+                cJSON_AddStringToObject(item, "version", description.version);
+                cJSON_AddStringToObject(item, "project_name", description.project_name);
+            }
         }
     }
     cJSON_AddItemToObject(parent, key, item);
