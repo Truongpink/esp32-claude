@@ -1008,7 +1008,6 @@ def patch_oled_digital_clock() -> None:
         oled_source,
         "bool OledDisplay::SetEmotion(const char* emotion) {",
         "void OledDisplay::UpdateStatusBar(bool update_all) {\n"
-        "void OledDisplay::UpdateStatusBar(bool update_all) {\n"
         "    LvglDisplay::UpdateStatusBar(update_all);\n"
         "    if (height_ != 64 || digital_clock_row_ == nullptr || digital_clock_date_ == nullptr) return;\n"
         "\n"
