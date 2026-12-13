@@ -951,7 +951,7 @@ def patch_oled_digital_clock() -> None:
         "        lv_obj_set_style_text_align(digital_clock_digits_[i], LV_TEXT_ALIGN_CENTER, 0);\n"
         "        lv_obj_set_style_transform_pivot_y(digital_clock_digits_[i], 18, 0);\n"
         "        lv_obj_set_style_transform_scale_x(digital_clock_digits_[i], 358, 0);\n"
-        "lv_obj_set_style_transform_scale_y(digital_clock_digits_[i], 512, 0);\n"
+        "        lv_obj_set_style_transform_scale_y(digital_clock_digits_[i], 512, 0);\n"
         "        lv_label_set_text(digital_clock_digits_[i], (i == 2 || i == 5) ? \":\" : \"-\");\n"
         "        digit_flip_states_[i].label = digital_clock_digits_[i];\n"
         "    }\n"
