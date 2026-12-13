@@ -1,35 +1,39 @@
 # Firmware Version and Build
 
-## Current build evidence — 2026-12-13
+## Workflow #144 and firmware 106 — artifact inspection
 
-- Workflow: `.github/workflows/build-firmware.yml` (manual `workflow_dispatch`).
-- Latest successful run: #144, run ID `49070551901`.
-- Run source commit: `4db5ef7d032d73bd7d1adfe269ffedead7d78dd6`.
-- Version reservation commit: `4aac988fc1cf2c4474ff6ba4a9e49f11791b7595` (parent is the run source commit; only `firmware-version.txt` changes from 105 to 106).
-- Reserved firmware version: `106`.
-- Build: ESP-IDF v6.1, ESP32-S3; all build, packaging, artifact-upload and Release-publish steps succeeded.
-- Actions artifact: `chatai-tpios-106`, 2,893,770 bytes; SHA-256 `0df0760573a0269fbc6785e2a4094adb2b5b964269add4d9e25f8b99c98eba3e`.
-- Release: [ChatAI TPIOS 106](https://github.com/Truongpink/esp32-claude/releases/tag/chatai-tpios-106).
-- Release asset: `chatai-tpios-106.zip`, 2,893,754 bytes; contains exactly one application-only BIN, `chatai-tpios-106.bin`.
+- Workflow: `.github/workflows/build-firmware.yml`, manual `workflow_dispatch`.
+- Run #144, ID `49070551901`, completed successfully.
+- Checked-out source commit: `4db5ef7d032d73bd7d1adfe269ffedead7d78dd6`.
+- Reservation commit: `4aac988fc1cf2c4474ff6ba4a9e49f11791b7595`; it changes `firmware-version.txt` from 105 to 106 and has the source commit as its parent.
+- Build job: `150942875842`; all checkout, version reservation, source preparation, cache, ESP-IDF build, packaging, artifact upload and Release publication steps completed successfully.
+- ESP-IDF: v6.1; target: ESP32-S3.
+- Actions artifact: `chatai-tpios-106`; artifact archive 2,893,770 bytes; API digest `sha256:0df0760573a0269fbc6785e2a4094adb2b5b964269add4d9e25f8b99c98eba3e`.
+- Extracted artifact contents: exactly one file, `chatai-tpios-106.bin`, 2,893,616 bytes.
+- Extracted BIN SHA-256: `18495a1ce60f1d97d02b99e706e8d101321765f21a8beae709ce422b2cad5e1f`.
+- ESP-IDF application descriptor parsed from the BIN at offset `0x20`: version `106`, project `xiaozhi`, ESP-IDF `v6.1`.
+- Release ZIP: `chatai-tpios-106.zip`, 2,893,754 bytes; Release asset digest `sha256:aa0b39439704d061d4d8b154b86a0df166e750a022a64b8a3ed631f6b8201b24`.
+- Release: https://github.com/Truongpink/esp32-claude/releases/tag/chatai-tpios-106
 
-## Why the device can still report firmware 102
+## What the binary inspection proves
 
-The device's Web Admin status supplied on 2026-12-13 reports firmware `102`, file `chatai-tpios-102.bin`, running partition `ota_1`, and OTA status valid. That is the firmware currently running on the board; it is not changed when a GitHub Actions build or Release is published.
+The extracted application BIN contains strings uniquely associated with the current ChatAI overlay, including `ICT-7`, `pool.ntp.org`, `SNTP initialized and started`, and `CHUA DONG BO GIO`. Together with the successful workflow source-preparation and build steps, this supports that the Vietnam timezone, SNTP patch and flip-clock update code were linked into firmware 106.
 
-Firmware 102 corresponds to successful workflow run #140 (run ID `48994349913`), whose source commit was `6c31b4e4ff63a75ce01a285c83a2ddafb212b519`. Firmware 106 was built later by run #144 from `4db5ef7d032d73bd7d1adfe269ffedead7d78dd6`. Therefore the board is still running the older 102 image and has not yet booted the 106 image.
+This is a binary-level presence check, not a full source-map/debug-symbol proof and not a physical OLED test. The binary is an ESP-IDF application image, not an ELF file with full source/debug metadata.
 
-The 102 source already contained an earlier flip-clock implementation, but it predates later OLED geometry and monochrome-rendering corrections. The 106 source includes the current corrected patch. A successful build or published Release does not install itself on the ESP32.
+## Source preparation and cache review
 
-## Version source and build contract
+- Workflow #144 checked out the source commit above.
+- `scripts/prepare_upstream.py` pins XiaoZhi to `4de00aed740595a8713b01f8332b9b2cf30685bc` and calls `scripts/apply_upstream_patches.py` and `scripts/apply_assets_ab_patch.py` before compilation.
+- The workflow's prepare step completed successfully.
+- Managed-component cache key includes hashes of the prepare/patch scripts; the pinned upstream SHA is declared in `prepare_upstream.py`, so changing the pin also changes that script hash.
+- Compiler cache uses ccache, which validates compiler flags and source content before reusing objects. The workflow creates a per-run cache key with a restore prefix; no specific stale-object defect was found in run #144.
+- The version reservation occurs before build. The run source commit has `firmware-version.txt = 105`; the workflow increments and commits 106, then passes 106 into ESP-IDF and artifact naming.
+- No workflow defect was found in run #144.
 
-- `firmware-version.txt` stores the last reserved integer. It is currently `106`.
-- Workflow reserves the next integer before building and commits that reservation to `main`.
-- The same reserved value is passed as `CHATAI_FIRMWARE_VERSION` to ESP-IDF.
-- `scripts/apply_upstream_patches.py` sets the pinned upstream root `PROJECT_VER` from that value. This controls `esp_app_desc->version`.
-- The main component receives the same compile definition for Web Admin's `firmware_version` and `firmware_file` fields.
-- The workflow names the BIN, Actions artifact and Release using the same reserved value.
+## Device installation status
 
-A failed build can leave the counter incremented because the version is reserved first. This is intentional and must not be interpreted as a successfully built or installed release.
+The user has now confirmed that firmware 106 was installed on the ESP32. A fresh Web Admin JSON/screenshot after installation has not yet been independently inspected in this audit. Therefore installation is user-reported, while the artifact's embedded version 106 is independently verified from the downloaded BIN.
 
 ## Version terminology
 
@@ -38,11 +42,3 @@ A failed build can leave the counter incremented because the version is reserved
 - Artifact and Release identify downloadable packages.
 - Device Web Admin JSON identifies the firmware actually running and its active partition.
 These values are related but not interchangeable. Record all four when validating a release.
-
-## Manual OTA verification
-
-1. Download the ZIP from the Release link above; it contains exactly one application-only BIN.
-2. Upload the ZIP through the device Web Admin OTA page (the page extracts the BIN in the browser).
-3. Wait for the device to reboot and reconnect.
-4. Re-open Web Admin and verify firmware `106`, file `chatai-tpios-106.bin`, and the new running OTA partition.
-5. Treat the upgrade as complete only after the device reports 106 after reboot. A successful upload response alone is not proof that the new image booted.
