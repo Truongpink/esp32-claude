@@ -13,6 +13,7 @@
 #include <esp_crt_bundle.h>
 #include <mdns.h>
 #include <esp_ota_ops.h>
+#include <esp_app_desc.h>
 #include <esp_partition.h>
 #include <esp_system.h>
 #include <nvs.h>
@@ -2640,6 +2641,183 @@ esp_err_t AssetsUploadHandler(httpd_req_t* req) {
     vTaskDelay(pdMS_TO_TICKS(900)); esp_restart(); return ESP_OK;
 }
 
+
+constexpr uint32_t kOtaDiagnosticMagic = 0x3141544FU; // "OTA1"
+constexpr uint16_t kOtaDiagnosticSchema = 1;
+std::mutex ota_diagnostics_mutex;
+
+struct OtaDiagnosticRecord {
+    uint32_t magic = kOtaDiagnosticMagic;
+    uint16_t schema = kOtaDiagnosticSchema;
+    char status[24]{};
+    char stage[24]{};
+    char filename[64]{};
+    char expected_version[24]{};
+    char image_version[24]{};
+    char project_name[32]{};
+    char target_partition[8]{};
+    uint32_t target_address = 0;
+    uint32_t target_size = 0;
+    uint32_t image_size = 0;
+    uint32_t bytes_written = 0;
+    uint32_t reset_reason_at_upload = 0;
+    char error[96]{};
+};
+
+void SetOtaDiagnosticText(char* destination, size_t capacity, const char* value) {
+    if (destination == nullptr || capacity == 0) return;
+    std::snprintf(destination, capacity, "%s", value != nullptr ? value : "");
+}
+
+esp_err_t StoreOtaDiagnosticRecord(const OtaDiagnosticRecord& record) {
+    std::lock_guard<std::mutex> lock(ota_diagnostics_mutex);
+    nvs_handle_t handle = 0;
+    esp_err_t result = nvs_open("ota_diag", NVS_READWRITE, &handle);
+    if (result != ESP_OK) return result;
+    result = nvs_set_blob(handle, "record", &record, sizeof(record));
+    if (result == ESP_OK) result = nvs_commit(handle);
+    nvs_close(handle);
+    return result;
+}
+
+bool LoadOtaDiagnosticRecord(OtaDiagnosticRecord& record) {
+    std::lock_guard<std::mutex> lock(ota_diagnostics_mutex);
+    nvs_handle_t handle = 0;
+    if (nvs_open("ota_diag", NVS_READONLY, &handle) != ESP_OK) return false;
+    size_t length = sizeof(record);
+    const esp_err_t result = nvs_get_blob(handle, "record", &record, &length);
+    nvs_close(handle);
+    return result == ESP_OK && length == sizeof(record) &&
+           record.magic == kOtaDiagnosticMagic && record.schema == kOtaDiagnosticSchema;
+}
+
+void PersistOtaDiagnosticRecord(const OtaDiagnosticRecord& record) {
+    const esp_err_t result = StoreOtaDiagnosticRecord(record);
+    if (result != ESP_OK) {
+        ESP_LOGW(TAG, "OTA diagnostic record could not be persisted: %s", esp_err_to_name(result));
+    }
+}
+
+void SetOtaDiagnosticFailure(OtaDiagnosticRecord& record, const char* stage,
+                             const char* error, size_t bytes_written) {
+    SetOtaDiagnosticText(record.status, sizeof(record.status), "upload_failed");
+    SetOtaDiagnosticText(record.stage, sizeof(record.stage), stage);
+    SetOtaDiagnosticText(record.error, sizeof(record.error), error);
+    record.bytes_written = static_cast<uint32_t>(bytes_written);
+    PersistOtaDiagnosticRecord(record);
+}
+
+std::string ExtractOtaFilenameVersion(const char* filename) {
+    const std::string name = filename != nullptr ? filename : "";
+    constexpr char prefix[] = "chatai-tpios-";
+    constexpr char suffix[] = ".bin";
+    if (name.rfind(prefix, 0) != 0 || name.size() <= sizeof(prefix) - 1 + sizeof(suffix) - 1 ||
+        name.compare(name.size() - (sizeof(suffix) - 1), sizeof(suffix) - 1, suffix) != 0) {
+        return {};
+    }
+    const std::string version = name.substr(sizeof(prefix) - 1,
+        name.size() - (sizeof(prefix) - 1) - (sizeof(suffix) - 1));
+    if (version.empty() || !std::all_of(version.begin(), version.end(),
+        [](unsigned char c) { return std::isdigit(c) != 0; })) return {};
+    return version;
+}
+
+const esp_partition_t* FindOtaPartitionByLabel(const char* label) {
+    if (label == nullptr) return nullptr;
+    if (std::strcmp(label, "ota_0") == 0) {
+        return esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, "ota_0");
+    }
+    if (std::strcmp(label, "ota_1") == 0) {
+        return esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, "ota_1");
+    }
+    return nullptr;
+}
+
+const char* OtaImageStateName(esp_ota_img_states_t state) {
+    switch (state) {
+        case ESP_OTA_IMG_NEW: return "new";
+        case ESP_OTA_IMG_PENDING_VERIFY: return "pending_verify";
+        case ESP_OTA_IMG_VALID: return "valid";
+        case ESP_OTA_IMG_INVALID: return "invalid";
+        case ESP_OTA_IMG_ABORTED: return "aborted";
+        default: return "unknown";
+    }
+}
+
+esp_err_t OtaDiagnosticsGetHandler(httpd_req_t* req) {
+    OtaDiagnosticRecord record{};
+    const bool record_found = LoadOtaDiagnosticRecord(record);
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    const esp_partition_t* boot = esp_ota_get_boot_partition();
+    const esp_partition_t* target = record_found ? FindOtaPartitionByLabel(record.target_partition) : nullptr;
+    esp_ota_img_states_t target_state{};
+    const bool target_state_available = target != nullptr &&
+        esp_ota_get_state_partition(target, &target_state) == ESP_OK;
+
+    const char* effective_status = record_found ? record.status : "no_record";
+    if (record_found && target != nullptr && running != nullptr) {
+        if (target_state_available && target_state == ESP_OTA_IMG_ABORTED && running != target) {
+            effective_status = "rolled_back";
+        } else if (running == target) {
+            if (target_state_available && target_state == ESP_OTA_IMG_PENDING_VERIFY) {
+                effective_status = "booted_pending_verify";
+            } else if (target_state_available && target_state == ESP_OTA_IMG_VALID) {
+                effective_status = "booted_valid";
+            } else {
+                effective_status = "running_target_state_unknown";
+            }
+        } else if (std::strcmp(record.status, "uploading") == 0) {
+            effective_status = target_state_available && target_state == ESP_OTA_IMG_INVALID
+                ? "upload_interrupted_or_invalid" : "upload_not_selected_or_incomplete";
+        } else if (std::strcmp(record.status, "boot_pending") == 0) {
+            effective_status = "previous_firmware_running";
+        }
+    }
+
+    cJSON* root = cJSON_CreateObject();
+    cJSON_AddBoolToObject(root, "record_found", record_found);
+    cJSON_AddStringToObject(root, "effective_status", effective_status);
+    if (record_found) {
+        cJSON* saved = cJSON_AddObjectToObject(root, "record");
+        cJSON_AddStringToObject(saved, "status", record.status);
+        cJSON_AddStringToObject(saved, "stage", record.stage);
+        cJSON_AddStringToObject(saved, "filename", record.filename);
+        cJSON_AddStringToObject(saved, "expected_version", record.expected_version);
+        cJSON_AddStringToObject(saved, "image_version", record.image_version);
+        cJSON_AddStringToObject(saved, "project_name", record.project_name);
+        cJSON_AddStringToObject(saved, "target_partition", record.target_partition);
+        cJSON_AddNumberToObject(saved, "target_address", record.target_address);
+        cJSON_AddNumberToObject(saved, "target_size", record.target_size);
+        cJSON_AddNumberToObject(saved, "image_size", record.image_size);
+        cJSON_AddNumberToObject(saved, "bytes_written", record.bytes_written);
+        cJSON_AddNumberToObject(saved, "reset_reason_at_upload", record.reset_reason_at_upload);
+        cJSON_AddStringToObject(saved, "error", record.error);
+    }
+    cJSON_AddBoolToObject(root, "target_partition_found", target != nullptr);
+    cJSON_AddBoolToObject(root, "target_state_available", target_state_available);
+    cJSON_AddStringToObject(root, "target_ota_state",
+        target_state_available ? OtaImageStateName(target_state) : "unavailable");
+    cJSON_AddStringToObject(root, "running_partition", running != nullptr ? running->label : "unknown");
+    cJSON_AddStringToObject(root, "boot_partition", boot != nullptr ? boot->label : "unknown");
+    cJSON_AddNumberToObject(root, "reset_reason", static_cast<int>(esp_reset_reason()));
+
+    if (running != nullptr) {
+        esp_app_desc_t running_desc{};
+        if (esp_ota_get_partition_description(running, &running_desc) == ESP_OK) {
+            cJSON_AddStringToObject(root, "running_version", running_desc.version);
+            cJSON_AddStringToObject(root, "running_project", running_desc.project_name);
+        } else {
+            cJSON_AddStringToObject(root, "running_version", "unavailable");
+            cJSON_AddStringToObject(root, "running_project", "unavailable");
+        }
+    } else {
+        cJSON_AddStringToObject(root, "running_version", "unavailable");
+        cJSON_AddStringToObject(root, "running_project", "unavailable");
+    }
+    SendJson(req, root);
+    return ESP_OK;
+}
+
 esp_err_t OtaUploadHandler(httpd_req_t* req) {
     if (!IsSameOrigin(req)) {
         SendError(req, "403 Forbidden", "Cross-origin request rejected");
@@ -2695,10 +2873,25 @@ esp_err_t OtaUploadHandler(httpd_req_t* req) {
         return ESP_OK;
     }
 
+    OtaDiagnosticRecord diagnostic{};
+    SetOtaDiagnosticText(diagnostic.status, sizeof(diagnostic.status), "uploading");
+    SetOtaDiagnosticText(diagnostic.stage, sizeof(diagnostic.stage), "begin");
+    SetOtaDiagnosticText(diagnostic.filename, sizeof(diagnostic.filename), filename);
+    const std::string expected_version = ExtractOtaFilenameVersion(filename);
+    SetOtaDiagnosticText(diagnostic.expected_version, sizeof(diagnostic.expected_version), expected_version.c_str());
+    SetOtaDiagnosticText(diagnostic.target_partition, sizeof(diagnostic.target_partition), target->label);
+    diagnostic.target_address = target->address;
+    diagnostic.target_size = target->size;
+    diagnostic.image_size = static_cast<uint32_t>(image_size);
+    diagnostic.reset_reason_at_upload = static_cast<uint32_t>(esp_reset_reason());
+    diagnostic.bytes_written = 0;
+    PersistOtaDiagnosticRecord(diagnostic);
+
     esp_ota_handle_t ota_handle = 0;
     esp_err_t result = esp_ota_begin(target, image_size, &ota_handle);
     if (result != ESP_OK) {
         ESP_LOGE(TAG, "esp_ota_begin failed: %s", esp_err_to_name(result));
+        SetOtaDiagnosticFailure(diagnostic, "begin", esp_err_to_name(result), 0);
         SendError(req, "500 Internal Server Error", "Không thể bắt đầu ghi firmware");
         return ESP_OK;
     }
@@ -2712,6 +2905,7 @@ esp_err_t OtaUploadHandler(httpd_req_t* req) {
         if (received <= 0) {
             esp_ota_abort(ota_handle);
             ESP_LOGE(TAG, "OTA interrupted after %u bytes", static_cast<unsigned>(written));
+            SetOtaDiagnosticFailure(diagnostic, "receive", "httpd_req_recv_failed", written);
             SendError(req, "400 Bad Request", "Tải firmware bị gián đoạn; firmware cũ vẫn được giữ");
             return ESP_OK;
         }
@@ -2719,6 +2913,7 @@ esp_err_t OtaUploadHandler(httpd_req_t* req) {
         if (result != ESP_OK) {
             esp_ota_abort(ota_handle);
             ESP_LOGE(TAG, "esp_ota_write failed: %s", esp_err_to_name(result));
+            SetOtaDiagnosticFailure(diagnostic, "write", esp_err_to_name(result), written);
             SendError(req, "500 Internal Server Error", "Không thể ghi firmware vào phân vùng OTA");
             return ESP_OK;
         }
@@ -2729,18 +2924,47 @@ esp_err_t OtaUploadHandler(httpd_req_t* req) {
     result = esp_ota_end(ota_handle);
     if (result != ESP_OK) {
         ESP_LOGE(TAG, "OTA image validation failed: %s", esp_err_to_name(result));
+        SetOtaDiagnosticFailure(diagnostic, "image_validation", esp_err_to_name(result), written);
         SendError(req, "400 Bad Request", "BIN không phải ESP-IDF application image hợp lệ");
         return ESP_OK;
     }
+
+    esp_app_desc_t image_desc{};
+    result = esp_ota_get_partition_description(target, &image_desc);
+    if (result != ESP_OK) {
+        ESP_LOGE(TAG, "OTA app descriptor read failed: %s", esp_err_to_name(result));
+        SetOtaDiagnosticFailure(diagnostic, "descriptor_read", esp_err_to_name(result), written);
+        SendError(req, "400 Bad Request", "Không đọc được descriptor của firmware vừa ghi");
+        return ESP_OK;
+    }
+    SetOtaDiagnosticText(diagnostic.image_version, sizeof(diagnostic.image_version), image_desc.version);
+    SetOtaDiagnosticText(diagnostic.project_name, sizeof(diagnostic.project_name), image_desc.project_name);
+    diagnostic.bytes_written = static_cast<uint32_t>(written);
+    if (!expected_version.empty() && expected_version != diagnostic.image_version) {
+        const std::string mismatch = "BIN descriptor version " + diagnostic.image_version +
+            " does not match filename version " + expected_version;
+        SetOtaDiagnosticText(diagnostic.status, sizeof(diagnostic.status), "version_mismatch");
+        SetOtaDiagnosticText(diagnostic.stage, sizeof(diagnostic.stage), "descriptor_check");
+        SetOtaDiagnosticText(diagnostic.error, sizeof(diagnostic.error), mismatch.c_str());
+        PersistOtaDiagnosticRecord(diagnostic);
+        SendError(req, "400 Bad Request", "Phiên bản bên trong BIN không khớp phiên bản trên tên file; firmware mới chưa được chọn khởi động");
+        return ESP_OK;
+    }
+
     result = esp_ota_set_boot_partition(target);
     if (result != ESP_OK) {
         ESP_LOGE(TAG, "esp_ota_set_boot_partition failed: %s", esp_err_to_name(result));
+        SetOtaDiagnosticFailure(diagnostic, "boot_partition_select", esp_err_to_name(result), written);
         SendError(req, "500 Internal Server Error", "Không thể chọn firmware mới để khởi động");
         return ESP_OK;
     }
 
-    ESP_LOGI(TAG, "OTA accepted %s: %u bytes -> %s", filename,
-             static_cast<unsigned>(written), target->label);
+    SetOtaDiagnosticText(diagnostic.status, sizeof(diagnostic.status), "boot_pending");
+    SetOtaDiagnosticText(diagnostic.stage, sizeof(diagnostic.stage), "boot_partition_selected");
+    diagnostic.bytes_written = static_cast<uint32_t>(written);
+    PersistOtaDiagnosticRecord(diagnostic);
+    ESP_LOGI(TAG, "OTA accepted %s: %u bytes -> %s (descriptor=%s project=%s)", filename,
+             static_cast<unsigned>(written), target->label, diagnostic.image_version, diagnostic.project_name);
     cJSON* root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "message", "BIN đã được xác thực, ghi thành công và chọn làm phân vùng khởi động. Thiết bị đang khởi động lại; hãy kiểm tra lại phiên bản sau khi kết nối trở lại.");
     cJSON_AddStringToObject(root, "firmware", filename);
@@ -2992,6 +3216,7 @@ void WebAdminServer::Start() {
     const httpd_uri_t routes[] = {
         {.uri = "/", .method = HTTP_GET, .handler = IndexHandler, .user_ctx = nullptr},
         {.uri = "/api/status", .method = HTTP_GET, .handler = StatusHandler, .user_ctx = nullptr},
+        {.uri = "/api/ota/diagnostics", .method = HTTP_GET, .handler = OtaDiagnosticsGetHandler, .user_ctx = nullptr},
         {.uri = "/api/wifi/scan", .method = HTTP_POST, .handler = WifiScanHandler, .user_ctx = nullptr},
         {.uri = "/api/wifi/config", .method = HTTP_POST, .handler = WifiConfigPostHandler, .user_ctx = nullptr},
         {.uri = "/api/bluetooth/status", .method = HTTP_GET, .handler = BluetoothStatusHandler, .user_ctx = nullptr},

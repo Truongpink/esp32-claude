@@ -470,29 +470,40 @@ replace_once(
     '    InitializeProtocol();\n',
 )
 
-# Confirm an OTA image only after the application activation path has completed.
+# Confirm OTA only after protocol activation reports no startup error.
+# Keep the image pending-verify when initialization has raised MAIN_EVENT_ERROR.
 replace_once(
     UPSTREAM / "main" / "application.cc",
-    'void Application::HandleActivationDoneEvent() {\n    ESP_LOGI(TAG, "Activation done");\n',
-    'void Application::HandleActivationDoneEvent() {\n'
-    '    // Confirm OTA only after the application has completed its activation path.\n'
-    '    // This preserves rollback protection during early startup, but prevents a\n'
-    '    // later reset from reverting firmware that reached its usable state.\n'
-    '    const esp_partition_t* running_partition = esp_ota_get_running_partition();\n'
-    '    esp_ota_img_states_t ota_state;\n'
-    '    if (running_partition != nullptr &&\n'
-    '        esp_ota_get_state_partition(running_partition, &ota_state) == ESP_OK &&\n'
-    '        ota_state == ESP_OTA_IMG_PENDING_VERIFY) {\n'
-    '        const esp_err_t confirm_result = esp_ota_mark_app_valid_cancel_rollback();\n'
-    '        if (confirm_result == ESP_OK) {\n'
-    '            ESP_LOGI(TAG, "OTA firmware confirmed after application activation");\n'
-    '        } else {\n'
-    '            ESP_LOGE(TAG, "Failed to confirm OTA firmware: %s", esp_err_to_name(confirm_result));\n'
+    '    if (!has_error) {\n'
+    '        auto display = Board::GetInstance().GetDisplay();\n'
+    '        std::string message = std::string(Lang::Strings::VERSION) + ota_->GetCurrentVersion();\n'
+    '        display->ShowNotification(message.c_str());\n'
+    '        display->SetChatMessage("system", "");\n'
+    '    }\n'
+    '\n'
+    '    // Release OTA object after activation is complete\n',
+    '    if (!has_error) {\n'
+    '        auto display = Board::GetInstance().GetDisplay();\n'
+    '        std::string message = std::string(Lang::Strings::VERSION) + ota_->GetCurrentVersion();\n'
+    '        display->ShowNotification(message.c_str());\n'
+    '        display->SetChatMessage("system", "");\n'
+    '        const esp_partition_t* running_partition = esp_ota_get_running_partition();\n'
+    '        esp_ota_img_states_t ota_state{};\n'
+    '        if (running_partition != nullptr &&\n'
+    '            esp_ota_get_state_partition(running_partition, &ota_state) == ESP_OK &&\n'
+    '            ota_state == ESP_OTA_IMG_PENDING_VERIFY) {\n'
+    '            const esp_err_t confirm_result = esp_ota_mark_app_valid_cancel_rollback();\n'
+    '            if (confirm_result == ESP_OK) {\n'
+    '                ESP_LOGI(TAG, "OTA confirmed after activation completed without startup error");\n'
+    '            } else {\n'
+    '                ESP_LOGE(TAG, "OTA confirmation failed: %s", esp_err_to_name(confirm_result));\n'
+    '            }\n'
     '        }\n'
     '    }\n'
-    '    ESP_LOGI(TAG, "Activation done");\n',
+    '\n'
+    '    // Release OTA object after activation is complete\n',
 )
-
+ 
 # Show the ChatAI TPIOS wordmark briefly before the ready status.
 replace_once(
     UPSTREAM / "main" / "application.cc",

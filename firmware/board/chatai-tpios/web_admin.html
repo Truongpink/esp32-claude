@@ -355,8 +355,18 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
  <progress id="assetsProgress" value="0" max="100" style="width:100%;height:9px;margin-top:12px"></progress>
  <div id="assetsUploadResult" role="status" aria-live="polite">Chỉ chọn file Speech Assets BIN; không chọn firmware BIN/ZIP tại đây.</div>
 </div>
+<details id="otaDiagnosticsDetails" class="ota-log-details">
+ <summary><span>Chẩn đoán OTA</span><small>Lần cập nhật gần nhất · lưu bền vững trong NVS</small></summary>
+ <div class="ota-log-content">
+  <p>Nhật ký OTA ghi lại BIN, phiên bản descriptor, phân vùng đích và kết quả boot/rollback. Dữ liệu được lưu trước khi ghi firmware và vẫn còn sau khi ESP32 khởi động lại.</p>
+  <div class="actions"><button id="refreshOtaDiagnostics" class="secondary" type="button">Làm mới</button><button id="copyOtaDiagnostics" class="secondary" type="button">Sao chép JSON</button></div>
+  <small id="otaDiagnosticsCopyStatus" aria-live="polite"></small>
+  <div id="otaDiagnosticsSummary" class="wifi-status" style="margin-top:12px">Chưa tải chẩn đoán OTA.</div>
+  <pre id="otaDiagnosticsData" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto;margin-top:10px">Chưa có dữ liệu.</pre>
+ </div>
+</details>
 <details id="otaLogDetails" class="ota-log-details">
- <summary><span>Nhật ký chẩn đoán</span><small>Tối đa 32 sự kiện Gemini gần nhất · lưu trong RAM</small></summary>
+ <summary><span>Nhật ký Gemini</span><small>Tối đa 32 sự kiện gần nhất · lưu trong RAM</small></summary>
  <div class="ota-log-content">
   <p>Nhật ký này là sự kiện chẩn đoán Gemini mà firmware hiện cung cấp qua API; không phải toàn bộ log khởi động UART. Dữ liệu mất khi ESP32 khởi động lại.</p>
   <div class="actions"><button id="refreshGeminiLogs" class="secondary" type="button">Làm mới</button><button id="copyGeminiLogs" class="secondary" type="button">Sao chép tất cả</button><button id="clearGeminiLogs" class="secondary" type="button">Xóa nhật ký</button></div>
@@ -1490,6 +1500,63 @@ $('restartEsp32').addEventListener('click',async()=>{
  }
 });
 $('clearGeminiLogs').addEventListener('click',async()=>{try{const r=await fetch('/api/gemini/logs/clear',{method:'POST'});if(!r.ok)throw Error('HTTP '+r.status);await loadGeminiLogs();}catch(e){$('geminiLogs').textContent='Không xóa được nhật ký: '+e.message;}});
+
+let otaDiagnosticsCopyText='';
+let otaDiagnosticsRequestInFlight=false;
+async function loadOtaDiagnostics(){
+ if(otaInProgress||otaRestartPending||otaDiagnosticsRequestInFlight)return;
+ const target=$('otaDiagnosticsData');if(!target)return;
+ otaDiagnosticsRequestInFlight=true;
+ try{
+  const response=await fetch('/api/ota/diagnostics',{cache:'no-store'});
+  if(!response.ok)throw Error('HTTP '+response.status);
+  const data=await response.json(),record=data.record||{};
+  const summary=[
+   'Kết quả: '+(data.effective_status||'unknown'),
+   'BIN: '+(record.filename||'chưa có'),
+   'Phiên bản trong tên file: '+(record.expected_version||'không xác định'),
+   'Phiên bản descriptor: '+(record.image_version||'không xác định'),
+   'Phân vùng đích: '+(record.target_partition||'không xác định'),
+   'Phân vùng đang chạy: '+(data.running_partition||'unknown'),
+   'Phân vùng boot: '+(data.boot_partition||'unknown'),
+   'Trạng thái image đích: '+(data.target_ota_state||'unknown'),
+   'Firmware đang chạy: '+(data.running_version||'unknown'),
+   'Reset reason hiện tại: '+(data.reset_reason??'unknown'),
+   'Lỗi gần nhất: '+(record.error||'không có')
+  ];
+  $('otaDiagnosticsSummary').textContent=summary.join('\n');
+  otaDiagnosticsCopyText=JSON.stringify(data,null,2);
+  target.textContent=otaDiagnosticsCopyText;
+  $('otaDiagnosticsCopyStatus').textContent='';
+ }catch(error){
+  target.textContent='Không tải được chẩn đoán OTA: '+error.message;
+  $('otaDiagnosticsSummary').textContent='Không đọc được trạng thái OTA.';
+ }finally{
+  otaDiagnosticsRequestInFlight=false;
+ }
+}
+async function copyOtaDiagnostics(){
+ if(!otaDiagnosticsCopyText){$('otaDiagnosticsCopyStatus').textContent='Chưa có dữ liệu để sao chép.';return;}
+ try{
+  if(navigator.clipboard&&window.isSecureContext){
+   await navigator.clipboard.writeText(otaDiagnosticsCopyText);
+  }else{
+   const area=document.createElement('textarea');
+   area.value=otaDiagnosticsCopyText;area.setAttribute('readonly','');
+   area.style.position='fixed';area.style.opacity='0';area.style.left='-9999px';
+   document.body.appendChild(area);area.select();area.setSelectionRange(0,area.value.length);
+   const copied=document.execCommand('copy');area.remove();
+   if(!copied)throw Error('Trình duyệt không cấp quyền sao chép.');
+  }
+  $('otaDiagnosticsCopyStatus').textContent='Đã sao chép JSON chẩn đoán OTA.';
+ }catch(error){
+  $('otaDiagnosticsCopyStatus').textContent='Không sao chép được: '+error.message;
+ }
+}
+$('refreshOtaDiagnostics').addEventListener('click',loadOtaDiagnostics);
+$('copyOtaDiagnostics').addEventListener('click',copyOtaDiagnostics);
+$('otaDiagnosticsDetails').addEventListener('toggle',()=>{if($('otaDiagnosticsDetails').open)loadOtaDiagnostics();});
+
 let modelListRequestInFlight=false;
 function renderGeminiModels(models, selected, verified){
  const select=$('model');
