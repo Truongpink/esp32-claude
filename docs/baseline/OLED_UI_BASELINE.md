@@ -16,27 +16,27 @@
 - Display the router-assigned IP instead of generic “wifi ok”.
 - Show meaningful listening, waiting and speaking states.
 
-## Known uncertainty
+## Flip-clock implementation
 
-The user reported clock offset/jump after Wi-Fi time synchronization (examples: 22:00 becoming 05:00, 06:00 becoming 13:00). A complete fix has not been confirmed. Battery percentage/low-battery notification is paused due lack of a confirmed measurement signal and no additional hardware allowed.
-
-Do not mark the requested final layout as fully implemented/verified unless current source and a device test prove each element.
-
-## Flip-clock reference implementation — source updated 2026-12-13
-
-- Reference: `IMG_0423.jpeg` in the repository. Layout uses six large digit cells grouped as HH / MM / SS, with a visible gap between groups.
-- Six digit labels use compact 13×18px layout boxes with the existing Noto Sans 14px font. The glyph/tile presentation scales horizontally to 1.25× and vertically to 1.75× (448/256), keeping the six cells and HH / MM / SS group gaps within the 128px display width. Flip animation collapses/expands against the same 448 scale (0→896).
+- Six digit labels use compact 13×18px layout boxes with the existing Noto Sans font. The glyph/tile presentation scales horizontally to 1.25× and vertically to 1.75× (448/256), keeping the six cells and HH / MM / SS group gaps within the 128px display width. Flip animation collapses/expands against the same 448 scale (0→896).
 - This deliberately reuses the existing 1bpp Noto Sans font instead of linking the 30px 4bpp font asset, avoiding an approximately 1.46 MB font object that could consume OTA application-partition headroom.
 - The 128×64 idle layout reserves 16px for the top status row, 32px for the six-digit clock row, and 8px each for two compact calendar lines (64px total). LVGL flex layout excludes hidden children, so the conversation panel is hidden while idle without changing its active-state layout. Calendar text uses 0.5× scaling.
-- The SSD1306 is monochrome: the flip tiles use a solid white fill with black digits for maximum contrast. A true green tile cannot be produced on this hardware.
+- The SSD1306 is monochrome: flip tiles use a solid white fill with black digits; a true green tile cannot be produced on this hardware. The corner radius remains zero because the monochrome I1 LVGL software draw unit does not support the rounded-rectangle fill used by the earlier implementation.
 - First calendar line: Gregorian date plus Vietnamese lunar day/month. A trailing `*` marks a leap lunar month.
 - Second calendar line: Vietnamese weekday plus the lunar-year Can Chi name.
 - Lunar conversion uses the Vietnam UTC+7 timezone and the standard new-moon / solar-longitude method, including leap-month detection.
-- Existing one-second OLED update path, Wi-Fi/battery status icons, audio, buttons and OTA partition/update flow remain unchanged. SNTP initialization now uses the ESP-IDF default auto-start configuration rather than setting `start=false` and making a second explicit start call.
-- Firmware version metadata is now sourced from `CHATAI_FIRMWARE_VERSION` via the root ESP-IDF `PROJECT_VER`, so `esp_app_desc->version` matches the OTA filename/release version. The previous component-only compile definition did not update the application descriptor used by `SystemInfo::GetUserAgent()`.
+- Existing one-second `MAIN_EVENT_CLOCK_TICK` calls `UpdateStatusBar()`; the OLED override updates the clock and calendar without creating another timer or task. Existing Wi-Fi/battery status icons, audio, buttons and OTA partition/update flow remain unchanged.
+- SNTP initialization uses the ESP-IDF default auto-start configuration rather than setting `start=false` and making a second explicit start call.
 
-### Verification status
+## Build and device verification status — 2026-12-13
 
-- VERIFIED: the patch script is called by `prepare_upstream.py` before the build; the pinned upstream OLED setup and update anchors are unique; the ChatAI board instantiates `OledDisplay`; the Kconfig patch enables the 128×64 OLED choice for this board; LVGL flex excludes hidden children; idle layout geometry is 16+32+8+8=64px; font scaling and monochrome tile styling are explicit; the existing one-second `MAIN_EVENT_CLOCK_TICK` calls `UpdateStatusBar()`.
-- VERIFIED (algorithm spot checks in a local calculation): 2024-02-10 → lunar 01/01/2024; 2025-07-25 → lunar 01/06/2025 leap month; 2025-08-23 → lunar 01/07/2025.
-- NOT TESTED: ESP-IDF compile, firmware image size, physical OLED appearance, Vietnamese glyph rendering after scaling, and actual on-device leap-month display. The reported absence of the clock is not yet explained by a confirmed source-level runtime failure; the firmware version mismatch must be resolved and the next build tested on-device. GitHub Actions/build/flash were not run.
+- Firmware 106 was successfully built and published by Actions run #144 from source commit `4db5ef7d032d73bd7d1adfe269ffedead7d78dd6`. Its source includes the corrected flip-clock geometry and monochrome tile radius.
+- The user's latest Web Admin snapshot still reports firmware 102 running from `ota_1`. Firmware 102 was built earlier by run #140 from `6c31b4e4ff63a75ce01a285c83a2ddafb212b519`; that source predates the latest geometry and monochrome rendering corrections.
+- This reconciles why the device can show no visible change from the latest OLED correction: the latest 106 image has not yet been confirmed installed. Building or publishing 106 does not update the device automatically.
+- VERIFIED from source/workflow: the patch script is called before the build; the pinned upstream OLED setup/update anchors are unique; the ChatAI board instantiates `OledDisplay`; Kconfig enables the 128×64 profile; LVGL flex excludes hidden children; idle geometry is 16+32+8+8=64px; and the existing one-second event calls the display update method.
+- BUILD VERIFIED: GitHub Actions run #144 completed successfully and published the 106 BIN/ZIP.
+- NOT VERIFIED: physical OLED appearance, Vietnamese glyph rendering on the actual panel, clock correctness after real SNTP synchronization, or successful on-device OTA to firmware 106. These require the user's manual OTA and a post-reboot Web Admin check.
+
+## Hardware constraints
+
+Battery percentage/low-battery notification remains paused because there is no confirmed battery measurement signal. Do not add hardware or change the current power wiring for this UI work.
