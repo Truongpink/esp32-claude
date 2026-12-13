@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <atomic>
 #include <mutex>
+#include <memory>
 #include <string>
 #include <vector>
 #include <utility>
@@ -2896,12 +2897,20 @@ esp_err_t OtaUploadHandler(httpd_req_t* req) {
         return ESP_OK;
     }
 
-    uint8_t buffer[1024];
+    constexpr size_t kOtaReceiveBufferSize = 1024;
+    std::unique_ptr<uint8_t, decltype(&std::free)> buffer(
+        static_cast<uint8_t*>(std::malloc(kOtaReceiveBufferSize)), &std::free);
+    if (!buffer) {
+        esp_ota_abort(ota_handle);
+        SetOtaDiagnosticFailure(diagnostic, "receive_buffer", "out_of_memory", 0);
+        SendError(req, "500 Internal Server Error", "Không đủ bộ nhớ để nhận firmware");
+        return ESP_OK;
+    }
     size_t remaining = image_size;
     size_t written = 0;
     while (remaining > 0) {
-        const size_t wanted = std::min(remaining, sizeof(buffer));
-        const int received = httpd_req_recv(req, reinterpret_cast<char*>(buffer), wanted);
+        const size_t wanted = std::min(remaining, kOtaReceiveBufferSize);
+        const int received = httpd_req_recv(req, reinterpret_cast<char*>(buffer.get()), wanted);
         if (received <= 0) {
             esp_ota_abort(ota_handle);
             ESP_LOGE(TAG, "OTA interrupted after %u bytes", static_cast<unsigned>(written));
@@ -2909,7 +2918,7 @@ esp_err_t OtaUploadHandler(httpd_req_t* req) {
             SendError(req, "400 Bad Request", "Tải firmware bị gián đoạn; firmware cũ vẫn được giữ");
             return ESP_OK;
         }
-        result = esp_ota_write(ota_handle, buffer, static_cast<size_t>(received));
+        result = esp_ota_write(ota_handle, buffer.get(), static_cast<size_t>(received));
         if (result != ESP_OK) {
             esp_ota_abort(ota_handle);
             ESP_LOGE(TAG, "esp_ota_write failed: %s", esp_err_to_name(result));
