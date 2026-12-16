@@ -296,3 +296,16 @@
 - **DESIGN GUARANTEE:** adding a route to the single route table automatically increases handler capacity; developers no longer need to manually synchronize a separate numeric limit. Four reserve slots provide explicit headroom.
 - **NOT TESTED:** ESP-IDF compilation, device startup, actual HTTP registration, iPhone Web Admin rendering and injected registration-failure behavior. No GitHub Actions, build, flash or OTA was run by the assistant.
 - **USER VERIFICATION:** after build/install, System Overview → HTTP Router should show registered == declared, failures == 0, four reserve slots and STABLE. A registration failure should show a critical warning and the last failed URI/error; server should continue instead of being stopped by the first failed route.
+
+
+## 2026-12-16 — OLED standby clock golden baseline recorded
+
+- **USER-CONFIRMED:** user reports the current OLED clock presentation is OK.
+- **SOURCE BASELINE:** `4b47b7c8dbac48ebda063a2c82422f578b26e311` — restores the per-digit flip animation in `scripts/apply_upstream_patches.py`.
+- **APPROVED CLOCK GEOMETRY:** row translate Y = 4; each digit label width = 15 and height = 32; X transform scale = 384; Y transform scale = 320.
+- **REQUIRED ANIMATION:** independent per-digit flip; vertical collapse 320→0, update character at midpoint, expand 0→320; 260 ms linear animation over values 0–512. Preserve reset/cancellation behavior for non-idle state, invalid time and initialization.
+- **DATE:** preserve the current DD/MM/YYYY label and its existing dimensions/scales; do not redesign it as part of clock-only work.
+- **CHANGE CONTROL:** these geometry and animation values are now the approved OLED clock reference. No removal, replacement, resizing, repositioning or timing/easing change without explicit approval. Keep all unrelated working firmware paths untouched.
+- **DOCUMENTATION:** `docs/baseline/OLED_UI_BASELINE.md` updated in commit `715e7093cb306bacb1f2ee2e2ad0f10e5c865bf8`.
+- **VERIFICATION LIMIT:** source values and patch behavior were inspected. User reports the display is OK. Exact installed artifact correspondence and any fresh build are not independently verified in this documentation task. The observed release metadata commit `7878479c011134f4eb0bf0d47cf67687235f0b6c` only reserved firmware version 121; it is not evidence of a build or installation.
+- No firmware source, Actions workflow, build, flash or OTA was changed or run for this documentation update.
