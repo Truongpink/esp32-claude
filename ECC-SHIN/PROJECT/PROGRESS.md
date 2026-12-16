@@ -309,3 +309,15 @@
 - **DOCUMENTATION:** `docs/baseline/OLED_UI_BASELINE.md` updated in commit `715e7093cb306bacb1f2ee2e2ad0f10e5c865bf8`.
 - **VERIFICATION LIMIT:** source values and patch behavior were inspected. User reports the display is OK. Exact installed artifact correspondence and any fresh build are not independently verified in this documentation task. The observed release metadata commit `7878479c011134f4eb0bf0d47cf67687235f0b6c` only reserved firmware version 121; it is not evidence of a build or installation.
 - No firmware source, Actions workflow, build, flash or OTA was changed or run for this documentation update.
+## 2026-12-16 — Roboto Condensed Bold clock font trial
+
+- **IMPLEMENTED — SOURCE:** added firmware/board/chatai-tpios/roboto_condensed_bold_20.c as a dedicated LVGL 9.5 font (20 px, 4 bpp).
+- **GLYPH SUBSET:** exactly 11 glyphs (digits 0–9 and colon); 742 bytes of bitmap data. The source's extra punctuation glyphs were removed and cmap/glyph indices remapped.
+- **CLOCK-ONLY ASSIGNMENT:** LV_FONT_DECLARE(roboto_condensed_bold_20) and lv_obj_set_style_text_font() are inserted for the existing eight clock labels only. BUILTIN_TEXT_FONT, date and other labels are unchanged.
+- **BUILD INTEGRATION:** confirmed the pinned upstream main/CMakeLists.txt includes board-local *.c files; no CMake or dependency changes are needed.
+- **LICENSING:** retained Roboto Project copyright and SIL OFL 1.1 in OFL-RobotoCondensed.txt.
+- **PRESERVED:** approved geometry, placement, DD/MM/YYYY date, digit-flip behavior and 260 ms animation; no unrelated firmware changes.
+- **SOURCE REVIEW:** exact patch anchors checked; font contains one cmap covering U+0030–U+003A and 12 descriptors (reserved + 11 glyphs); no percent or hyphen glyph mapping remains.
+- **NOT TESTED:** patch script execution against a full prepared upstream checkout, ESP-IDF compile, device install and physical OLED appearance. No Actions/build/flash/OTA was run.
+- **USER HANDOFF:** after the user runs the normal firmware workflow and installs it, evaluate the clock appearance before any further font tuning.
+

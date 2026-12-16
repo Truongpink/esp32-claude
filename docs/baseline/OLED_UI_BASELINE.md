@@ -44,6 +44,17 @@ The scale values are LVGL transform-scale units used by the source; do not reint
 - Do not independently redesign, reposition, resize, restyle, or remove the date label as part of a clock-only change unless separately approved.
 - Preserve the existing Wi-Fi/status/network indicators and non-idle display behavior.
 
+
+### Clock font trial — Roboto Condensed Bold
+
+- **SOURCE IMPLEMENTED:** firmware/board/chatai-tpios/roboto_condensed_bold_20.c provides a dedicated LVGL 9.5 font at 20 px / 4 bpp.
+- The font subset contains exactly 11 glyphs: digits 0–9 and colon only. Bitmap data is 742 bytes; unused punctuation glyphs and their mapping are excluded.
+- Only the eight existing clock digit/colon labels receive this font through lv_obj_set_style_text_font(). BUILTIN_TEXT_FONT, date font, other OLED labels and system fonts are unchanged.
+- The board overlay's existing CMake source glob includes board-local *.c files, so no CMake or dependency changes are required.
+- Font copyright and SIL Open Font License 1.1 are retained in OFL-RobotoCondensed.txt.
+- **PRESERVED:** clock geometry, position, date, per-digit flip animation, 260 ms duration, midpoint switch and all surrounding OLED/firmware behavior.
+- **NOT TESTED:** fresh ESP-IDF build, installed firmware and physical OLED rendering. This is a source-level font trial pending user visual evaluation.
+
 ## Change-control rules for future OLED work
 
 1. Treat the geometry and digit-flip behavior above as the approved golden reference for the 128×64 OLED standby clock.

@@ -897,6 +897,7 @@ def patch_oled_digital_clock() -> None:
         oled_source,
         '#include "oled_display.h"\n',
         '#include "oled_display.h"\n'
+        'LV_FONT_DECLARE(roboto_condensed_bold_20);\n'
         '#include "application.h"\n'
         '#include <cstdio>\n'
         '#include <ctime>\n'
@@ -947,6 +948,7 @@ def patch_oled_digital_clock() -> None:
         "    lv_obj_set_flex_align(digital_clock_row_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);\n"
         "    for (int i = 0; i < 8; ++i) {\n"
         "        digital_clock_digits_[i] = lv_label_create(digital_clock_row_);\n"
+        "        lv_obj_set_style_text_font(digital_clock_digits_[i], &roboto_condensed_bold_20, 0);\n"
         "        lv_obj_set_width(digital_clock_digits_[i], 15);\n"
         "        lv_obj_set_height(digital_clock_digits_[i], 32);\n"
         "        lv_obj_set_style_text_align(digital_clock_digits_[i], LV_TEXT_ALIGN_CENTER, 0);\n"
