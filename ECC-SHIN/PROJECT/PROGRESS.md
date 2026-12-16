@@ -318,8 +318,8 @@
 - **LICENSING:** retained Roboto Project copyright and SIL OFL 1.1 in OFL-RobotoCondensed.txt.
 - **PRESERVED:** approved geometry, placement, DD/MM/YYYY date, digit-flip behavior and 260 ms animation; no unrelated firmware changes.
 - **SOURCE REVIEW:** exact patch anchors checked; font contains one cmap covering U+0030–U+003A and 12 descriptors (reserved + 11 glyphs); no percent or hyphen glyph mapping remains.
-- **NOT TESTED:** patch script execution against a full prepared upstream checkout, ESP-IDF compile, device install and physical OLED appearance. No Actions/build/flash/OTA was run.
-- **USER HANDOFF:** after the user runs the normal firmware workflow and installs it, evaluate the clock appearance before any further font tuning.
+- **NOT TESTED BY ASSISTANT:** patch script execution against a full prepared upstream checkout and an independent ESP-IDF compile. **USER-CONFIRMED:** the user installed the firmware and reports the Roboto Condensed Bold font displays successfully and looks very good on the physical OLED. No Actions/build/flash/OTA was run by the assistant.
+- **USER HANDOFF — COMPLETE:** the user has evaluated and accepted the physical OLED font. Reuse Roboto Condensed Bold as the standard clock font, together with the existing 260 ms per-digit flip animation; do not tune or replace either without explicit approval.
 
 
 
