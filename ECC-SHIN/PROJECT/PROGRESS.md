@@ -321,3 +321,13 @@
 - **NOT TESTED:** patch script execution against a full prepared upstream checkout, ESP-IDF compile, device install and physical OLED appearance. No Actions/build/flash/OTA was run.
 - **USER HANDOFF:** after the user runs the normal firmware workflow and installs it, evaluate the clock appearance before any further font tuning.
 
+
+
+## 2026-12-16 — Roboto Condensed Bold accepted as the OLED clock standard
+
+- **USER-CONFIRMED:** after installing the firmware containing commit `b9443da9aaf9580eaf470a434ea77a19d7504cab`, the user reports the font change succeeded on the physical OLED and the clock font looks very good.
+- **DECISION:** Roboto Condensed Bold is no longer an unverified font trial. It is the approved standard font for the OLED clock and must be reused for future clock changes.
+- **COMBINED BASELINE:** preserve this font together with the existing independent per-digit flip animation (260 ms, vertical collapse/swap/expand), geometry, position and date configuration documented in `docs/baseline/OLED_UI_BASELINE.md`.
+- **CHANGE CONTROL:** do not replace or restyle the clock font, remove/change the flip animation, or alter the other baseline properties unless the user explicitly approves that specific change. A request to change one property does not authorize changing the others.
+- **SOURCE REFERENCE:** font implementation commit `b9443da9aaf9580eaf470a434ea77a19d7504cab`; animation baseline commit `4b47b7c8dbac48ebda063a2c82422f578b26e311`.
+- **VERIFICATION LABEL:** physical OLED appearance is USER-REPORTED / USER-CONFIRMED. No new build, GitHub Actions run, flash or OTA was performed for this documentation update.
