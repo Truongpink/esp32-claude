@@ -45,19 +45,23 @@ The scale values are LVGL transform-scale units used by the source; do not reint
 - Preserve the existing Wi-Fi/status/network indicators and non-idle display behavior.
 
 
-### Clock font trial — Roboto Condensed Bold
+### Approved clock font — Roboto Condensed Bold (golden baseline)
 
-- **SOURCE IMPLEMENTED:** firmware/board/chatai-tpios/roboto_condensed_bold_20.c provides a dedicated LVGL 9.5 font at 20 px / 4 bpp.
+- **USER-CONFIRMED — GOLDEN FONT:** after installing the firmware, the user confirmed the Roboto Condensed Bold clock font displays successfully on the physical OLED and looks very good. This is the approved standard clock font for all future OLED clock work.
 - The font subset contains exactly 11 glyphs: digits 0–9 and colon only. Bitmap data is 742 bytes; unused punctuation glyphs and their mapping are excluded.
 - Only the eight existing clock digit/colon labels receive this font through lv_obj_set_style_text_font(). BUILTIN_TEXT_FONT, date font, other OLED labels and system fonts are unchanged.
 - The board overlay's existing CMake source glob includes board-local *.c files, so no CMake or dependency changes are required.
 - Font copyright and SIL Open Font License 1.1 are retained in OFL-RobotoCondensed.txt.
 - **PRESERVED:** clock geometry, position, date, per-digit flip animation, 260 ms duration, midpoint switch and all surrounding OLED/firmware behavior.
-- **NOT TESTED:** fresh ESP-IDF build, installed firmware and physical OLED rendering. This is a source-level font trial pending user visual evaluation.
+- **USER-REPORTED HARDWARE RESULT:** the user confirms the font change succeeded on the installed device and the OLED appearance is visually pleasing. Treat this as the accepted physical-display reference; no independent instrumented measurement was performed.
+
+### Combined golden baseline — font + flip animation
+
+The approved clock baseline is the combination of **Roboto Condensed Bold** and the per-digit flip animation described above. Future work must preserve both together. A change request affecting the font does not authorize changing the animation, and a request affecting the animation does not authorize changing the font. Any replacement requires explicit user approval after the proposed alternative is described.
 
 ## Change-control rules for future OLED work
 
-1. Treat the geometry and digit-flip behavior above as the approved golden reference for the 128×64 OLED standby clock.
+1. Treat the Roboto Condensed Bold font, geometry and digit-flip behavior above as one approved golden reference for the 128×64 OLED standby clock.
 2. Any proposed change to digit width/height, row translation, transform scale, animation callback, duration, midpoint behavior, date configuration, or standby layout must be described before editing and approved explicitly.
 3. A request to adjust one clock property does not authorize changes to other properties or removal of existing behavior.
 4. Keep changes minimal and isolated to the OLED clock. Do not modify Wi-Fi, audio/microphone, Xiaozhi, MQTT/TLS, GPIO, OTA, Web Admin, or other working firmware paths for a clock task.
