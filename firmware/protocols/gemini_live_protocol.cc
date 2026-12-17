@@ -65,6 +65,47 @@ esp_err_t TavilyHttpEventHandler(esp_http_client_event_t* event) {
     }
     return ESP_OK;
 }
+std::string ExtractTavilyErrorDetail(const std::string& body) {
+    if (body.empty()) return {};
+    cJSON* root = cJSON_ParseWithLength(body.data(), body.size());
+    if (!root) return {};
+
+    std::string detail_text;
+    const cJSON* detail = cJSON_GetObjectItemCaseSensitive(root, "detail");
+    if (cJSON_IsString(detail) && detail->valuestring) {
+        detail_text = detail->valuestring;
+    } else if (cJSON_IsObject(detail)) {
+        const cJSON* error = cJSON_GetObjectItemCaseSensitive(detail, "error");
+        const cJSON* message = cJSON_GetObjectItemCaseSensitive(detail, "message");
+        if (cJSON_IsString(error) && error->valuestring) detail_text = error->valuestring;
+        else if (cJSON_IsString(message) && message->valuestring) detail_text = message->valuestring;
+    } else if (cJSON_IsArray(detail)) {
+        const cJSON* item = nullptr;
+        cJSON_ArrayForEach(item, detail) {
+            const cJSON* location = cJSON_GetObjectItemCaseSensitive(item, "loc");
+            const cJSON* message = cJSON_GetObjectItemCaseSensitive(item, "msg");
+            std::string field;
+            if (cJSON_IsArray(location)) {
+                const cJSON* part = nullptr;
+                cJSON_ArrayForEach(part, location) {
+                    if (!cJSON_IsString(part) || !part->valuestring) continue;
+                    if (!field.empty()) field += ".";
+                    field += part->valuestring;
+                }
+            }
+            if (!detail_text.empty()) detail_text += "; ";
+            if (!field.empty()) detail_text += field + ": ";
+            if (cJSON_IsString(message) && message->valuestring) detail_text += message->valuestring;
+            if (detail_text.size() >= 180) break;
+        }
+    }
+    cJSON_Delete(root);
+
+    detail_text.erase(std::remove_if(detail_text.begin(), detail_text.end(),
+        [](unsigned char ch) { return ch < 0x20 && ch != '\\t'; }), detail_text.end());
+    if (detail_text.size() > 180) detail_text.resize(180);
+    return detail_text;
+}
 const char kB64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 std::string Encode64(const uint8_t* data, size_t size) {
     std::string out;
@@ -982,12 +1023,14 @@ void GeminiLiveProtocol::RunTavilySearch(uint32_t generation, const std::string&
         return;
     }
     if (status_code != 200) {
+        const std::string detail = ExtractTavilyErrorDetail(context.body);
         std::string message = "Tavily trả về HTTP " + std::to_string(status_code) + ".";
+        if (!detail.empty()) message += " Chi tiết: " + detail;
         if (status_code == 401) message += " API Key không hợp lệ.";
         else if (status_code == 429) message += " Đã vượt giới hạn tốc độ; hãy thử lại sau.";
         else if (status_code == 432) message += " Đã hết hạn mức sử dụng của gói.";
         send_result(false, message, nullptr);
-        WebAdminServer::AddGeminiDiagnosticLog("tavily_search_failed", "Tavily HTTP " + std::to_string(status_code));
+        WebAdminServer::AddGeminiDiagnosticLog("tavily_search_failed", message.substr(0, 180));
         return;
     }
 
