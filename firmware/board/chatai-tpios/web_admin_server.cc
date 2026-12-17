@@ -1412,7 +1412,7 @@ esp_err_t TavilyConfigPostHandler(httpd_req_t* req) {
         return ESP_OK;
     }
     std::unique_lock<std::mutex> operation_lock(ota_mutex, std::try_to_lock);
-    if (!operation_lock.owns_lock() || IsOtaBusy()) {
+    if (!operation_lock.owns_lock()) {
         SendError(req, "409 Conflict", "Không thay đổi Tavily API Key trong khi OTA đang chạy.");
         return ESP_OK;
     }
