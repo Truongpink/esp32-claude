@@ -1026,6 +1026,7 @@ void GeminiLiveProtocol::RunTavilySearch(uint32_t generation, const std::string&
     cJSON_AddBoolToObject(request, "include_answer", false);
     cJSON_AddBoolToObject(request, "include_raw_content", false);
     cJSON_AddBoolToObject(request, "include_usage", true);
+    cJSON_AddBoolToObject(request, "include_published_date", true);
     cJSON_AddStringToObject(request, "topic", topic);
     cJSON_AddStringToObject(request, "language", "vi");
     cJSON_AddBoolToObject(request, "filter_by_language", false);
