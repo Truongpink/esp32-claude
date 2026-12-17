@@ -464,6 +464,14 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
 <button type="submit">Lưu cấu hình</button>
 <div id="result"></div>
 </form>
+<div class="audio-settings-card" id="tavilySettings" style="margin-top:16px">
+ <div class="overview-card-title"><span class="overview-icon icon-orange">⌕</span><div><h3>Tìm kiếm Internet · Tavily</h3><small>Gemini Live tìm nguồn web khi câu hỏi cần thông tin bên ngoài hoặc cập nhật</small></div></div>
+ <label for="tavilyKey">Tavily API Key</label>
+ <input id="tavilyKey" type="password" maxlength="256" autocomplete="off" placeholder="Nhập Tavily API Key · để trống nếu chưa thay đổi">
+ <small id="tavilyKeyStatus" role="status" aria-live="polite">Đang kiểm tra API Key...</small>
+ <div class="actions"><button id="saveTavilyKey" type="button">Lưu Tavily API Key</button><button id="clearTavilyKey" class="secondary" type="button">Xóa API Key</button></div>
+ <p class="music-lock-note">Bảo mật: Web Admin hiện dùng HTTP nội bộ và NVS encryption chưa được bật. Chỉ nhập key khi iPhone và ESP32 đang ở mạng LAN đáng tin cậy; không mở Web Admin ra Internet. API Key được lưu trong NVS, không hiển thị lại và không ghi vào log.</p>
+</div>
 <p><small>Cấu hình đã lưu được đọc ở lần kết nối Gemini tiếp theo; không cần khởi động lại thiết bị.</small></p>
 </section>
 
@@ -1686,6 +1694,7 @@ async function loadAdmin(loadConfig=false){
    await loadPromptProfile();
    await loadGeminiModels(false);
    await loadWakeWordConfig();
+   await loadTavilyConfig();
   }catch(e){$('result').textContent='Không tải được cấu hình Gemini: '+e.message;}
  }
 }
@@ -1778,6 +1787,42 @@ $('config').addEventListener('submit',async e=>{
   await loadAdmin(true);
  }catch(e){$('result').textContent=e.message;}
 });
+
+async function loadTavilyConfig(){
+ const status=$('tavilyKeyStatus');
+ try{
+  const response=await fetch('/api/tavily/config',{cache:'no-store'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||'HTTP '+response.status);
+  status.textContent=data.key_configured?'Tavily API Key đã được lưu trên ESP32. Key không được đọc ngược về trình duyệt.':'Chưa cấu hình Tavily API Key.';
+ }catch(error){status.textContent='Không đọc được cấu hình Tavily: '+error.message;}
+}
+async function saveTavilyConfig(clear=false){
+ const input=$('tavilyKey'),save=$('saveTavilyKey'),remove=$('clearTavilyKey');
+ const value=input.value.trim();
+ if(clear){
+  if(value){$('tavilyKeyStatus').textContent='Hãy xóa nội dung ô API Key mới trước khi xóa key đã lưu.';return;}
+  if(!confirm('Xóa Tavily API Key đã lưu trên ESP32? Tìm kiếm Internet sẽ ngừng hoạt động.'))return;
+ }else if(!value){
+  $('tavilyKeyStatus').textContent='Nhập Tavily API Key trước khi lưu.';
+  return;
+ }
+ save.disabled=true;remove.disabled=true;
+ $('tavilyKeyStatus').textContent=clear?'Đang xóa Tavily API Key...':'Đang lưu Tavily API Key vào NVS...';
+ try{
+  const body=clear?{clear_api_key:true}:{api_key:value};
+  const response=await fetch('/api/tavily/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||'HTTP '+response.status);
+  input.value='';
+  $('tavilyKeyStatus').textContent=data.message||'Đã cập nhật Tavily API Key.';
+  await loadTavilyConfig();
+ }catch(error){$('tavilyKeyStatus').textContent='Không cập nhật được Tavily API Key: '+error.message;}
+ finally{save.disabled=false;remove.disabled=false;}
+}
+$('saveTavilyKey').addEventListener('click',()=>saveTavilyConfig(false));
+$('clearTavilyKey').addEventListener('click',()=>saveTavilyConfig(true));
+
 (async()=>{
  try{
   const apResponse=await fetch('/scan',{cache:'no-store'});

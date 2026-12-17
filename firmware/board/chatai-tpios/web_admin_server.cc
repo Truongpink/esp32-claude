@@ -1341,6 +1341,106 @@ esp_err_t GeminiModelsGetHandler(httpd_req_t* req) {
     return ESP_OK;
 }
 
+
+esp_err_t TavilyConfigGetHandler(httpd_req_t* req) {
+    if (!IsSameOrigin(req)) {
+        SendError(req, "403 Forbidden", "Cross-origin request rejected");
+        return ESP_OK;
+    }
+    Settings settings("tavily", false);
+    std::string stored_key = settings.GetString("api_key");
+    const bool configured = !stored_key.empty();
+    std::fill(stored_key.begin(), stored_key.end(), '\0');
+    cJSON* root = cJSON_CreateObject();
+    if (!root) {
+        SendError(req, "500 Internal Server Error", "Không đủ bộ nhớ để đọc cấu hình Tavily.");
+        return ESP_OK;
+    }
+    cJSON_AddBoolToObject(root, "key_configured", configured);
+    SendJson(req, root);
+    return ESP_OK;
+}
+
+esp_err_t TavilyConfigPostHandler(httpd_req_t* req) {
+    if (!IsSameOriginBrowserRequest(req)) {
+        SendError(req, "403 Forbidden", "Same-origin browser request required");
+        return ESP_OK;
+    }
+    if (req->content_len == 0 || req->content_len > 512) {
+        SendError(req, "400 Bad Request", "Dữ liệu Tavily không hợp lệ hoặc vượt giới hạn.");
+        return ESP_OK;
+    }
+    std::string body(req->content_len, '\0');
+    size_t received = 0;
+    while (received < body.size()) {
+        const int count = httpd_req_recv(req, body.data() + received, body.size() - received);
+        if (count <= 0) {
+            std::fill(body.begin(), body.end(), '\0');
+            SendError(req, "400 Bad Request", "Không nhận đủ dữ liệu cấu hình Tavily.");
+            return ESP_OK;
+        }
+        received += static_cast<size_t>(count);
+    }
+    cJSON* root = cJSON_ParseWithLength(body.data(), body.size());
+    if (!cJSON_IsObject(root)) {
+        if (root) cJSON_Delete(root);
+        std::fill(body.begin(), body.end(), '\0');
+        SendError(req, "400 Bad Request", "JSON cấu hình Tavily không hợp lệ.");
+        return ESP_OK;
+    }
+    const cJSON* key = cJSON_GetObjectItemCaseSensitive(root, "api_key");
+    const cJSON* clear_key = cJSON_GetObjectItemCaseSensitive(root, "clear_api_key");
+    const bool key_valid = !key || cJSON_IsString(key);
+    const bool clear_valid = !clear_key || cJSON_IsBool(clear_key);
+    const bool clear = cJSON_IsTrue(clear_key);
+    std::string submitted = cJSON_IsString(key) && key->valuestring ? key->valuestring : "";
+    if (cJSON_IsString(key) && key->valuestring)
+        std::fill(key->valuestring, key->valuestring + std::strlen(key->valuestring), '\0');
+    std::fill(body.begin(), body.end(), '\0');
+    cJSON_Delete(root);
+    struct WipeSubmitted { std::string& value; ~WipeSubmitted() { std::fill(value.begin(), value.end(), '\0'); } } wipe{submitted};
+
+    if (!key_valid || !clear_valid ||
+        (!clear && submitted.empty()) || (clear && !submitted.empty())) {
+        SendError(req, "400 Bad Request", "Hãy nhập API Key mới hoặc chọn xóa key đã lưu.");
+        return ESP_OK;
+    }
+    if (submitted.size() > 256 ||
+        std::any_of(submitted.begin(), submitted.end(),
+                    [](unsigned char ch) { return std::isspace(ch) != 0; })) {
+        SendError(req, "400 Bad Request", "Tavily API Key tối đa 256 ký tự và không chứa khoảng trắng.");
+        return ESP_OK;
+    }
+    std::unique_lock<std::mutex> operation_lock(ota_mutex, std::try_to_lock);
+    if (!operation_lock.owns_lock() || IsOtaBusy()) {
+        SendError(req, "409 Conflict", "Không thay đổi Tavily API Key trong khi OTA đang chạy.");
+        return ESP_OK;
+    }
+    {
+        Settings settings("tavily", true);
+        settings.SetString("api_key", clear ? "" : submitted);
+    }
+    Settings verify("tavily", false);
+    std::string verified_key = verify.GetString("api_key");
+    const bool saved = verified_key == (clear ? "" : submitted);
+    std::fill(verified_key.begin(), verified_key.end(), '\0');
+    if (!saved) {
+        SendError(req, "500 Internal Server Error", "Không xác minh được Tavily API Key sau khi lưu NVS.");
+        return ESP_OK;
+    }
+    cJSON* response = cJSON_CreateObject();
+    if (!response) {
+        SendError(req, "500 Internal Server Error", "Không đủ bộ nhớ để xác nhận cấu hình Tavily.");
+        return ESP_OK;
+    }
+    cJSON_AddBoolToObject(response, "key_configured", !clear);
+    cJSON_AddStringToObject(response, "message", clear
+        ? "Đã xóa Tavily API Key khỏi NVS."
+        : "Đã lưu và xác minh Tavily API Key trong NVS. Key không được trả lại cho trình duyệt.");
+    SendJson(req, response);
+    return ESP_OK;
+}
+
 esp_err_t GeminiModelsRefreshHandler(httpd_req_t* req) {
     if (!IsSameOrigin(req)) {
         SendError(req, "403 Forbidden", "Cross-origin request rejected");
@@ -3174,6 +3274,10 @@ esp_err_t ConfigPostHandler(httpd_req_t* req) {
 
 } // namespace
 
+bool WebAdminServerIsOtaBusyForTavily() {
+    return IsOtaBusy();
+}
+
 void WebAdminServer::AddGeminiDiagnosticLog(const std::string& event, const std::string& detail) {
     GeminiDiagnosticEntry entry;
     entry.time_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
@@ -3247,6 +3351,8 @@ void WebAdminServer::Start() {
         {.uri = "/api/gemini/prompts", .method = HTTP_GET, .handler = PromptProfileGetHandler, .user_ctx = nullptr},
         {.uri = "/api/gemini/prompts", .method = HTTP_POST, .handler = PromptProfilePostHandler, .user_ctx = nullptr},
         {.uri = "/api/gemini/models", .method = HTTP_GET, .handler = GeminiModelsGetHandler, .user_ctx = nullptr},
+        {.uri = "/api/tavily/config", .method = HTTP_GET, .handler = TavilyConfigGetHandler, .user_ctx = nullptr},
+        {.uri = "/api/tavily/config", .method = HTTP_POST, .handler = TavilyConfigPostHandler, .user_ctx = nullptr},
         {.uri = "/api/gemini/models/refresh", .method = HTTP_POST, .handler = GeminiModelsRefreshHandler, .user_ctx = nullptr},
         {.uri = "/api/gemini/logs", .method = HTTP_GET, .handler = GeminiLogsGetHandler, .user_ctx = nullptr},
         {.uri = "/api/gemini/logs/clear", .method = HTTP_POST, .handler = GeminiLogsClearHandler, .user_ctx = nullptr},

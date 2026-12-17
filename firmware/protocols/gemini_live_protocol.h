@@ -40,6 +40,7 @@ private:
     std::atomic<bool> resume_listening_after_recovery_{false};
     std::atomic<uint32_t> session_generation_{0};
     std::atomic<bool> output_turn_started_{false};
+    std::atomic<bool> tavily_search_running_{false};
     size_t output_samples_received_ = 0;
     size_t output_samples_queued_ = 0;
     uint32_t output_buffer_rejects_ = 0;
@@ -58,6 +59,10 @@ private:
     bool SendAudioStreamEnd();
     void HandleServerMessage(const cJSON* root);
     void HandleToolCall(const cJSON* tool_call);
+    bool StartTavilySearch(const std::string& call_id, const std::string& query);
+    static void TavilySearchTaskEntry(void* arg);
+    void RunTavilySearch(uint32_t generation, const std::string& call_id,
+                         const std::string& query, bool schedule_when_idle);
     void SendToolCallUnavailable(const cJSON* tool_call);
     void HandleServerContent(const cJSON* content);
     void HandleAudioPart(const cJSON* part);
