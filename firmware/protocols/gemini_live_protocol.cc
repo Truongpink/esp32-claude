@@ -102,7 +102,7 @@ std::string ExtractTavilyErrorDetail(const std::string& body) {
     cJSON_Delete(root);
 
     detail_text.erase(std::remove_if(detail_text.begin(), detail_text.end(),
-        [](unsigned char ch) { return ch < 0x20 && ch != '\\t'; }), detail_text.end());
+        [](unsigned char ch) { return ch < 0x20 && ch != '\t'; }), detail_text.end());
     if (detail_text.size() > 180) detail_text.resize(180);
     return detail_text;
 }
