@@ -17,6 +17,8 @@
 #include <cstring>
 #include <utility>
 #define TAG "GeminiLive"
+std::mutex GeminiLiveProtocol::active_instance_mutex_;
+GeminiLiveProtocol* GeminiLiveProtocol::active_instance_ = nullptr;
 bool WebAdminServerIsOtaBusyForTavily();
 namespace {
 constexpr char kUrl[] = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
@@ -230,14 +232,63 @@ const char* TavilySearchDepthForTopic(const char* topic) {
 GeminiLiveProtocol::GeminiLiveProtocol(AudioService& audio)
     : audio_service_(audio) {
     event_group_ = xEventGroupCreate();
+    std::lock_guard<std::mutex> lock(active_instance_mutex_);
+    active_instance_ = this;
 }
 GeminiLiveProtocol::~GeminiLiveProtocol() {
+    {
+        std::lock_guard<std::mutex> lock(active_instance_mutex_);
+        if (active_instance_ == this) active_instance_ = nullptr;
+    }
     CloseAudioChannel(false);
     while (recovery_task_running_.load() || tavily_search_running_.load())
         vTaskDelay(pdMS_TO_TICKS(10));
     if (event_group_) vEventGroupDelete(event_group_);
 }
-bool GeminiLiveProtocol::Start() { return true; }
+bool GeminiLiveProtocol::IsSessionReady() {
+    std::lock_guard<std::mutex> lock(active_instance_mutex_);
+    return active_instance_ && active_instance_->IsAudioChannelOpened();
+}
+bool GeminiLiveProtocol::SendUserTextMessage(const std::string& text) {
+    if (text.empty() || text.size() > 1024) return false;
+    std::lock_guard<std::mutex> lock(active_instance_mutex_);
+    if (!active_instance_ || !active_instance_->IsAudioChannelOpened()) return false;
+
+    cJSON* root = cJSON_CreateObject();
+    if (!root) return false;
+    cJSON* content = cJSON_AddObjectToObject(root, "clientContent");
+    cJSON* turns = content ? cJSON_AddArrayToObject(content, "turns") : nullptr;
+    cJSON* turn = turns ? cJSON_CreateObject() : nullptr;
+    cJSON* parts = turn ? cJSON_AddArrayToObject(turn, "parts") : nullptr;
+    cJSON* part = parts ? cJSON_CreateObject() : nullptr;
+    if (!content || !turns || !turn || !parts || !part ||
+        !cJSON_AddStringToObject(turn, "role", "user") ||
+        !cJSON_AddStringToObject(part, "text", text.c_str())) {
+        cJSON_Delete(part);
+        cJSON_Delete(turn);
+        cJSON_Delete(root);
+        return false;
+    }
+    if (!cJSON_AddItemToArray(parts, part)) {
+        cJSON_Delete(part);
+        cJSON_Delete(turn);
+        cJSON_Delete(root);
+        return false;
+    }
+    if (!cJSON_AddItemToArray(turns, turn)) {
+        cJSON_Delete(turn);
+        cJSON_Delete(root);
+        return false;
+    }
+    if (!cJSON_AddBoolToObject(content, "turnComplete", true)) {
+        cJSON_Delete(root);
+        return false;
+    }
+    const std::string payload = PrintJson(root);
+    cJSON_Delete(root);
+    return !payload.empty() && active_instance_->SendText(payload);
+}
+bool GeminiLiveProtocol::Start() { return true;}
 bool GeminiLiveProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packet) { (void)packet; return false; }
 bool GeminiLiveProtocol::IsAudioChannelOpened() const {
     std::lock_guard<std::mutex> lock(websocket_send_mutex_);
@@ -267,6 +318,7 @@ bool GeminiLiveProtocol::SendSetup() {
     cJSON_AddStringToObject(setup, "model", model_.c_str());
     cJSON* gen = cJSON_AddObjectToObject(setup, "generationConfig");
     cJSON* modes = cJSON_AddArrayToObject(gen, "responseModalities"); cJSON_AddItemToArray(modes, cJSON_CreateString("AUDIO"));
+    cJSON_AddObjectToObject(setup, "outputAudioTranscription");
     cJSON* speech = cJSON_AddObjectToObject(gen, "speechConfig");
     cJSON* voice = cJSON_AddObjectToObject(speech, "voiceConfig");
     cJSON* prebuilt = cJSON_AddObjectToObject(voice, "prebuiltVoiceConfig"); cJSON_AddStringToObject(prebuilt, "voiceName", "Kore");
@@ -1138,10 +1190,11 @@ void GeminiLiveProtocol::HandleServerContent(const cJSON* content) {
     const cJSON* input = cJSON_GetObjectItem(content, "inputTranscription");
     if (cJSON_IsObject(input)) { const cJSON* t = cJSON_GetObjectItem(input, "text"); if (cJSON_IsString(t)) EmitTranscript("stt", nullptr, t->valuestring); }
     const cJSON* output = cJSON_GetObjectItem(content, "outputTranscription");
-    if (cJSON_IsObject(output)) { const cJSON* t = cJSON_GetObjectItem(output, "text"); if (cJSON_IsString(t)) { if (!output_turn_started_) { output_turn_started_ = true; EmitTranscript("tts", "start", ""); WebAdminServer::SetGeminiRuntimeStatus("speaking", "connected", "complete", "speaking"); } EmitTranscript("tts", "sentence_start", t->valuestring); } }
+    if (cJSON_IsObject(output)) { const cJSON* t = cJSON_GetObjectItem(output, "text"); if (cJSON_IsString(t)) { WebAdminServer::AddGeminiChatAssistantText(t->valuestring, false); if (!output_turn_started_) { output_turn_started_ = true; EmitTranscript("tts", "start", ""); WebAdminServer::SetGeminiRuntimeStatus("speaking", "connected", "complete", "speaking"); } EmitTranscript("tts", "sentence_start", t->valuestring); } }
     const cJSON* turn = cJSON_GetObjectItem(content, "modelTurn"); const cJSON* parts = cJSON_IsObject(turn) ? cJSON_GetObjectItem(turn, "parts") : nullptr;
     if (cJSON_IsArray(parts)) { const cJSON* part = nullptr; cJSON_ArrayForEach(part, parts) HandleAudioPart(part); }
     if (cJSON_IsTrue(cJSON_GetObjectItem(content, "turnComplete"))) {
+        WebAdminServer::AddGeminiChatAssistantText("", true);
         if (output_samples_received_ || output_buffer_rejects_) {
             char detail[192]{};
             std::snprintf(detail, sizeof(detail), "pcm_samples=%u pcm_ms=%u queued_samples=%u buffer_rejects=%lu",

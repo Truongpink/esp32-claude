@@ -393,12 +393,17 @@ body:has(#otaSection:target) .dock a[href="#otaSection"]{background:rgba(255,173
 </div>
 </div>
 <div class="audio-settings-card gemini-wake-panel">
- <div class="overview-card-title"><span class="overview-icon icon-orange">🎙</span><div><h3>Điều khiển hội thoại</h3><small>Đánh thức Gemini từ iPhone khi ESP32 đang Standby</small></div></div>
+ <div class="overview-card-title"><span class="overview-icon icon-orange">🎙</span><div><h3>Điều khiển hội thoại</h3><small>Đánh thức Gemini hoặc nhắn tin từ iPhone</small></div></div>
  <button id="geminiWakeButton" type="button" disabled>ĐANG ĐỌC TRẠNG THÁI...</button>
  <div id="geminiWakeResult" role="status" aria-live="polite" style="margin-top:10px">Nút chỉ hoạt động khi ESP32 ở Standby và Gemini đã được bật, có API Key.</div>
- <div id="multinetDiagnostics" role="status" aria-live="polite" style="margin-top:12px;padding:12px;border:1px solid rgba(255,255,255,.12);border-radius:12px;font-size:13px;line-height:1.55">
-  Đang đọc thông tin model nhận diện từ khóa...
+ <div id="geminiChatMessages" role="log" aria-live="polite" aria-relevant="additions text" style="display:flex;flex-direction:column;gap:8px;height:260px;overflow-y:auto;margin-top:12px;padding:12px;border:1px solid rgba(255,255,255,.12);border-radius:12px;font-size:14px;line-height:1.5">
+  <div style="color:var(--muted, #94a3b8)">Bấm “Đánh thức Gemini”, chờ kết nối rồi nhập tin nhắn tại đây.</div>
  </div>
+ <div style="display:flex;gap:8px;margin-top:10px;align-items:stretch">
+  <input id="geminiChatInput" type="text" maxlength="300" autocomplete="off" placeholder="Nhập tin nhắn cho Gemini..." aria-label="Tin nhắn gửi Gemini" style="flex:1;min-width:0">
+  <button id="geminiChatSend" type="button" disabled style="flex:0 0 auto">Gửi</button>
+ </div>
+ <div id="geminiChatStatus" role="status" aria-live="polite" style="margin-top:8px;font-size:12px;color:var(--muted, #94a3b8)">Chờ phiên Gemini Live sẵn sàng.</div>
 </div>
 <div class="audio-settings-card" id="wakeWordSettings">
  <div class="overview-card-title"><span class="overview-icon icon-orange">✦</span><div><h3>Đánh thức bằng giọng nói</h3><small>ESP-SR MultiNet6 · nhận lệnh tiếng Anh</small></div></div>
@@ -1267,6 +1272,81 @@ async function sendGeminiWakeRequest(){
  }
 }
 $('geminiWakeButton').addEventListener('click',sendGeminiWakeRequest);
+
+let geminiChatRequestInFlight=false;
+let geminiChatSendInFlight=false;
+let geminiChatRenderedSignature='';
+function renderGeminiChat(data){
+ const target=$('geminiChatMessages');if(!target)return;
+ const entries=Array.isArray(data.messages)?data.messages.slice():[];
+ if(data.pending)entries.push({role:'assistant',text:data.pending,pending:true});
+ const signature=JSON.stringify(entries.map(entry=>[entry.role,entry.text,!!entry.pending]));
+ if(signature!==geminiChatRenderedSignature){
+  target.replaceChildren();
+  if(!entries.length){
+   const empty=document.createElement('div');empty.style.color='var(--muted, #94a3b8)';
+   empty.textContent='Chưa có tin nhắn. Hãy nhập câu hỏi sau khi Gemini kết nối.';
+   target.appendChild(empty);
+  }else{
+   for(const entry of entries){
+    const row=document.createElement('div');
+    row.style.display='flex';
+    row.style.justifyContent=entry.role==='user'?'flex-end':'flex-start';
+    const bubble=document.createElement('div');
+    bubble.style.maxWidth='88%';
+    bubble.style.padding='9px 12px';
+    bubble.style.borderRadius='14px';
+    bubble.style.whiteSpace='pre-wrap';
+    bubble.style.overflowWrap='anywhere';
+    bubble.style.background=entry.role==='user'?'var(--accent, #2563eb)':'rgba(255,255,255,.09)';
+    bubble.style.color=entry.role==='user'?'#fff':'var(--text, inherit)';
+    bubble.textContent=(entry.role==='user'?'Bạn: ':'Gemini: ')+String(entry.text||'')+(entry.pending?' …':'');
+    row.appendChild(bubble);target.appendChild(row);
+   }
+  }
+  target.scrollTop=target.scrollHeight;
+  geminiChatRenderedSignature=signature;
+ }
+ const ready=data.session_ready===true;
+ $('geminiChatSend').disabled=!ready||geminiChatSendInFlight;
+ $('geminiChatStatus').textContent=ready?'Gemini Live đã sẵn sàng. Tin nhắn sẽ được gửi vào phiên hiện tại.':'Hãy bấm “Đánh thức Gemini” và chờ phiên Live kết nối.';
+}
+async function loadGeminiChat(){
+ if(geminiChatRequestInFlight||otaInProgress||otaRestartPending||assetsUploadInProgress)return;
+ geminiChatRequestInFlight=true;
+ try{
+  const response=await fetch('/api/gemini/chat',{cache:'no-store'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||'HTTP '+response.status);
+  renderGeminiChat(data);
+ }catch(error){
+  $('geminiChatStatus').textContent='Không tải được hội thoại: '+error.message;
+ }finally{geminiChatRequestInFlight=false;}
+}
+async function sendGeminiChatMessage(){
+ const input=$('geminiChatInput'),button=$('geminiChatSend');
+ const message=input.value.trim();
+ if(!message||geminiChatSendInFlight)return;
+ geminiChatSendInFlight=true;button.disabled=true;
+ $('geminiChatStatus').textContent='Đang gửi tin nhắn đến Gemini...';
+ try{
+  const response=await fetch('/api/gemini/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message}),cache:'no-store'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||'HTTP '+response.status);
+  input.value='';geminiChatRenderedSignature='';
+  $('geminiChatStatus').textContent=data.message||'Đã gửi tin nhắn.';
+  await loadGeminiChat();
+ }catch(error){
+  $('geminiChatStatus').textContent='Không gửi được tin nhắn: '+error.message;
+ }finally{
+  geminiChatSendInFlight=false;
+  button.disabled=true;
+  await loadGeminiChat();
+ }
+}
+$('geminiChatSend').addEventListener('click',sendGeminiChatMessage);
+$('geminiChatInput').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();sendGeminiChatMessage();}});
+
 function renderGeminiLiveStatus(status){
  geminiDeviceState=String(status.device_state||'unknown');
  if(geminiWakePending&&geminiDeviceState!=='idle')geminiWakePending=false;
@@ -1683,6 +1763,7 @@ async function loadAdmin(loadConfig=false){
  $('status').classList.add('hidden');
  renderGeminiLiveStatus(status);
  renderMultiNetDiagnostics(status);
+ loadGeminiChat();
  syncAudioControls(status,audioRevisionAtRequest);
  if(loadConfig&&!otaInProgress&&!otaRestartPending){
   try{

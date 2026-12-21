@@ -25,10 +25,14 @@ public:
     void SendAbortSpeaking(AbortReason reason) override;
     void SendWakeWordDetected(const std::string& wake_word) override;
     bool IsRecovering() const override { return recovering_.load(); }
+    static bool IsSessionReady();
+    static bool SendUserTextMessage(const std::string& text);
 private:
     static constexpr EventBits_t kSetupComplete = BIT0;
     static constexpr EventBits_t kSetupFailed = BIT1;
     static constexpr size_t kInputChunkSamples = 320;
+    static std::mutex active_instance_mutex_;
+    static GeminiLiveProtocol* active_instance_;
     AudioService& audio_service_;
     std::shared_ptr<WebSocket> websocket_;
     mutable std::mutex websocket_send_mutex_;

@@ -24,4 +24,5 @@ public:
                                        const std::string& last_error = "");
     static GeminiRuntimeStatus GetGeminiRuntimeStatus();
     static void AddGeminiDiagnosticLog(const std::string& event, const std::string& detail = "");
+    static void AddGeminiChatAssistantText(const std::string& text, bool turn_complete);
 };

@@ -8,6 +8,7 @@
 #include "application.h"
 #include "device_state.h"
 #include "audio_codec.h"
+#include "../../protocols/gemini_live_protocol.h"
 #include <esp_http_server.h>
 #include <esp_http_client.h>
 #include <esp_crt_bundle.h>
@@ -83,6 +84,19 @@ std::deque<GeminiDiagnosticEntry> gemini_diagnostic_log;
 constexpr size_t kMaxGeminiLogEntries = 32;
 constexpr size_t kMaxGeminiLogDetail = 180;
 constexpr size_t kMaxGeminiModelResponse = 96 * 1024;
+constexpr size_t kMaxGeminiChatMessages = 20;
+constexpr size_t kMaxGeminiChatMessageBytes = 1024;
+constexpr size_t kMaxGeminiChatPendingBytes = 4096;
+struct GeminiChatEntry { uint64_t time_ms; std::string role; std::string text; };
+std::mutex gemini_chat_mutex;
+std::deque<GeminiChatEntry> gemini_chat_messages;
+std::string gemini_chat_pending;
+uint64_t gemini_chat_pending_time_ms = 0;
+void PushGeminiChatEntryLocked(const std::string& role, const std::string& text) {
+    if (text.empty()) return;
+    if (gemini_chat_messages.size() >= kMaxGeminiChatMessages) gemini_chat_messages.pop_front();
+    gemini_chat_messages.push_back({static_cast<uint64_t>(esp_timer_get_time() / 1000), role, text});
+}
 
 struct GeminiModelOption {
     std::string id;
@@ -1555,6 +1569,108 @@ esp_err_t GeminiWakeHandler(httpd_req_t* req) {
     cJSON_AddBoolToObject(response, "accepted", true);
     cJSON_AddStringToObject(response, "device_state", "connecting");
     cJSON_AddStringToObject(response, "message", "ESP32 đã nhận lệnh. Đang mở phiên Gemini Live...");
+    SendJson(req, response, "202 Accepted");
+    return ESP_OK;
+}
+
+esp_err_t GeminiChatHandler(httpd_req_t* req) {
+    if (req->method == HTTP_GET) {
+        if (!IsSameOrigin(req)) {
+            SendError(req, "403 Forbidden", "Yêu cầu đọc hội thoại không cùng nguồn Web Admin.");
+            return ESP_OK;
+        }
+        std::deque<GeminiChatEntry> messages;
+        std::string pending;
+        uint64_t pending_time_ms = 0;
+        {
+            std::lock_guard<std::mutex> lock(gemini_chat_mutex);
+            messages = gemini_chat_messages;
+            pending = gemini_chat_pending;
+            pending_time_ms = gemini_chat_pending_time_ms;
+        }
+        cJSON* root = cJSON_CreateObject();
+        cJSON* entries = root ? cJSON_AddArrayToObject(root, "messages") : nullptr;
+        if (!root || !entries) {
+            cJSON_Delete(root);
+            SendError(req, "500 Internal Server Error", "Không đủ bộ nhớ để đọc hội thoại Gemini.");
+            return ESP_OK;
+        }
+        for (const auto& message : messages) {
+            cJSON* item = cJSON_CreateObject();
+            if (!item ||
+                !cJSON_AddStringToObject(item, "role", message.role.c_str()) ||
+                !cJSON_AddStringToObject(item, "text", message.text.c_str()) ||
+                !cJSON_AddNumberToObject(item, "time_ms", static_cast<double>(message.time_ms)) ||
+                !cJSON_AddItemToArray(entries, item)) {
+                cJSON_Delete(item);
+                cJSON_Delete(root);
+                SendError(req, "500 Internal Server Error", "Không thể tạo danh sách hội thoại.");
+                return ESP_OK;
+            }
+        }
+        cJSON_AddBoolToObject(root, "session_ready", GeminiLiveProtocol::IsSessionReady());
+        cJSON_AddStringToObject(root, "pending", pending.c_str());
+        cJSON_AddNumberToObject(root, "pending_time_ms", static_cast<double>(pending_time_ms));
+        SendJson(req, root);
+        return ESP_OK;
+    }
+    if (!IsSameOriginBrowserRequest(req)) {
+        SendError(req, "403 Forbidden", "Yêu cầu gửi tin nhắn không cùng nguồn Web Admin.");
+        return ESP_OK;
+    }
+    if (IsOtaBusy()) {
+        SendError(req, "409 Conflict", "Không thể gửi tin nhắn trong khi OTA đang chạy.");
+        return ESP_OK;
+    }
+    if (req->content_len <= 0 || req->content_len > 2048) {
+        SendError(req, "400 Bad Request", "Tin nhắn không hợp lệ hoặc vượt giới hạn.");
+        return ESP_OK;
+    }
+    std::string body(static_cast<size_t>(req->content_len), '\0');
+    size_t received = 0;
+    while (received < body.size()) {
+        const int count = httpd_req_recv(req, body.data() + received, body.size() - received);
+        if (count <= 0) {
+            SendError(req, "400 Bad Request", "Không nhận đủ dữ liệu tin nhắn.");
+            return ESP_OK;
+        }
+        received += static_cast<size_t>(count);
+    }
+    cJSON* root = cJSON_ParseWithLength(body.data(), body.size());
+    std::fill(body.begin(), body.end(), '\0');
+    const cJSON* message_item = cJSON_IsObject(root)
+        ? cJSON_GetObjectItemCaseSensitive(root, "message") : nullptr;
+    if (!cJSON_IsString(message_item) || !message_item->valuestring) {
+        cJSON_Delete(root);
+        SendError(req, "400 Bad Request", "Thiếu nội dung tin nhắn hợp lệ.");
+        return ESP_OK;
+    }
+    std::string message = message_item->valuestring;
+    cJSON_Delete(root);
+    const auto first = std::find_if_not(message.begin(), message.end(),
+        [](unsigned char ch) { return std::isspace(ch); });
+    const auto last = std::find_if_not(message.rbegin(), message.rend(),
+        [](unsigned char ch) { return std::isspace(ch); }).base();
+    message = first < last ? std::string(first, last) : std::string();
+    if (message.empty() || message.size() > kMaxGeminiChatMessageBytes) {
+        SendError(req, "400 Bad Request", "Tin nhắn phải có từ 1 đến 1024 bytes.");
+        return ESP_OK;
+    }
+    if (!GeminiLiveProtocol::SendUserTextMessage(message)) {
+        SendError(req, "409 Conflict", "Gemini Live chưa sẵn sàng. Hãy đánh thức Gemini và chờ phiên kết nối hoàn tất.");
+        return ESP_OK;
+    }
+    {
+        std::lock_guard<std::mutex> lock(gemini_chat_mutex);
+        PushGeminiChatEntryLocked("user", message);
+    }
+    cJSON* response = cJSON_CreateObject();
+    if (!response) {
+        SendError(req, "500 Internal Server Error", "Không đủ bộ nhớ để xác nhận tin nhắn.");
+        return ESP_OK;
+    }
+    cJSON_AddBoolToObject(response, "accepted", true);
+    cJSON_AddStringToObject(response, "message", "Đã gửi tin nhắn đến phiên Gemini Live.");
     SendJson(req, response, "202 Accepted");
     return ESP_OK;
 }
@@ -3288,6 +3404,23 @@ void WebAdminServer::AddGeminiDiagnosticLog(const std::string& event, const std:
     if (gemini_diagnostic_log.size() >= kMaxGeminiLogEntries) gemini_diagnostic_log.pop_front();
     gemini_diagnostic_log.push_back(entry);
 }
+void WebAdminServer::AddGeminiChatAssistantText(const std::string& text, bool turn_complete) {
+    std::lock_guard<std::mutex> lock(gemini_chat_mutex);
+    if (!text.empty()) {
+        if (gemini_chat_pending.empty())
+            gemini_chat_pending_time_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
+        if (gemini_chat_pending.size() < kMaxGeminiChatPendingBytes) {
+            const size_t remaining = kMaxGeminiChatPendingBytes - gemini_chat_pending.size();
+            gemini_chat_pending.append(text.data(), std::min(text.size(), remaining));
+        }
+    }
+    if (turn_complete && !gemini_chat_pending.empty()) {
+        PushGeminiChatEntryLocked("assistant", gemini_chat_pending);
+        gemini_chat_pending.clear();
+        gemini_chat_pending_time_ms = 0;
+    }
+}
+
 void WebAdminServer::SetGeminiRuntimeStatus(const std::string& phase,
                                             const std::string& transport,
                                             const std::string& setup,
@@ -3337,6 +3470,8 @@ void WebAdminServer::Start() {
         {.uri = "/api/bluetooth/scan/start", .method = HTTP_POST, .handler = BluetoothScanStartHandler, .user_ctx = nullptr},
         {.uri = "/api/bluetooth/scan/stop", .method = HTTP_POST, .handler = BluetoothScanStopHandler, .user_ctx = nullptr},
         {.uri = "/api/gemini/wake", .method = HTTP_POST, .handler = GeminiWakeHandler, .user_ctx = nullptr},
+        {.uri = "/api/gemini/chat", .method = HTTP_GET, .handler = GeminiChatHandler, .user_ctx = nullptr},
+        {.uri = "/api/gemini/chat", .method = HTTP_POST, .handler = GeminiChatHandler, .user_ctx = nullptr},
         {.uri = "/api/wake-word/config", .method = HTTP_GET, .handler = WakeWordConfigHandler, .user_ctx = nullptr},
         {.uri = "/api/wake-word/config", .method = HTTP_POST, .handler = WakeWordConfigHandler, .user_ctx = nullptr},
         {.uri = "/api/wake-word/sensitivity", .method = HTTP_GET, .handler = WakeWordSensitivityHandler, .user_ctx = nullptr},

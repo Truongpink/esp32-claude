@@ -14,6 +14,9 @@ The AP-mode Wi-Fi provisioning server and station-mode Web Admin are separate HT
 - `POST /api/config` stores Gemini settings in NVS. A blank API-key field preserves the previously saved key.
 - `POST /api/config` also accepts `clear_api_key: true` to explicitly erase the saved key; the browser asks for confirmation. The key is never returned.
 - `POST /api/audio` validates and stores speaker volume (0–100) and microphone sensitivity level (1–10, default 5) in the audio codec's NVS namespace.
+- `POST /api/gemini/wake` reuses the physical BOOT-button state transition to open the configured Gemini Live session; it does not create a separate session.
+- `GET /api/gemini/chat` returns the current boot's bounded chat history and whether the Gemini Live session is ready.
+- `POST /api/gemini/chat` sends a UTF-8 text turn (maximum 1,024 bytes) to the active Gemini Live session. Both chat endpoints are same-origin Web Admin routes; chat history is held in RAM only (up to 20 messages) and is cleared on reboot.
 - `POST /api/ota` accepts a raw application-only ESP-IDF BIN and streams it to the inactive OTA partition.
 
 The OTA UI accepts both `.bin` and `.zip`. ZIP extraction happens in the browser; only the extracted application BIN is sent to the ESP32. Do not upload the merged USB-FLASH BIN. See [OTA_WEB_UPLOAD.md](OTA_WEB_UPLOAD.md) for artifact naming, validation and partition details.
