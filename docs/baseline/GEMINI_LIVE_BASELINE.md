@@ -49,3 +49,28 @@ Treat the new ring implementation as BUILD VERIFIED plus general user-reported r
 ## Security and reliability limitations
 
 The long-lived API key is stored in NVS and used in the WebSocket URL; query-string debug redaction is applied, but physical extraction remains possible. A short-lived token broker is preferred for production. Bounded reconnect and robust session resumption remain outstanding in design notes. Do not log keys, tokens, full credential URLs or audio.
+
+## Text chat from Web Admin
+
+Implementation reference: [Gemini Live text chat](../GEMINI_LIVE_TEXT_CHAT.md).
+
+The station-mode Web Admin includes a text conversation panel in the Gemini settings area. It reuses the active Gemini Live WebSocket session; it does not create a second Gemini session or a separate backend.
+
+- The existing **Đánh thức Gemini** control remains the entry point for opening the Live session.
+- The browser sends a same-origin `POST /api/gemini/chat` request containing a UTF-8 `message`.
+- The server validates the request, rejects OTA-busy state, requires a ready Live session, and limits a user message to 1,024 bytes.
+- `GeminiLiveProtocol::SendUserTextMessage()` serializes the text as a Gemini Live `clientContent.turns[].parts[].text` user turn with `turnComplete=true`.
+- Setup continues to request AUDIO responses and enables `outputAudioTranscription`; assistant transcription is collected for the Web Admin transcript while the existing audio response path remains active.
+- `GET /api/gemini/chat` returns the bounded transcript, pending assistant text, and Live-session readiness.
+- Transcript storage is RAM-only: at most 20 messages, with pending assistant text bounded to 4,096 bytes. It is cleared on reboot. It is not the persistent LongTermMemory store.
+- The browser refreshes the transcript and enables/disables the send control according to Live-session readiness. Enter sends the text message.
+- This feature does not replace microphone input, PCM audio playback, wake controls, or Gemini Function Calling tools.
+
+### Evidence and status
+
+- Source implementation is present in `firmware/board/chatai-tpios/web_admin.html`, `firmware/board/chatai-tpios/web_admin_server.cc/.h`, and `firmware/protocols/gemini_live_protocol.cc/.h`.
+- Implementation commit: `c53400674d1138f2b7a403cb53865a59125142a5`.
+- User-reported hardware result: the user deployed the firmware and confirmed that text chat works on the ESP32 device.
+- Verification boundary: this documentation update does not run GitHub Actions, build firmware, flash, or perform OTA. The hardware result above is recorded as user-reported, not independently reproduced in this documentation task.
+- Maintenance rule: preserve the existing Gemini Live WebSocket lifecycle, setup gate, AUDIO response modality, Kore voice configuration, PCM playback pipeline, microphone path, wake control, and existing function-calling tools when changing text chat.
+
